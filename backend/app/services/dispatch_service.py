@@ -1,15 +1,22 @@
 """Dispatch service — Redis cart reservations + atomic SQL checkout."""
+
 from __future__ import annotations
 
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import redis.asyncio as aioredis
 
 from app.core.config import settings
-from app.core.problems import invalid_credentials, lock_conflict, not_found, out_of_stock, validation_error
+from app.core.problems import (
+    invalid_credentials,
+    lock_conflict,
+    not_found,
+    out_of_stock,
+    validation_error,
+)
 from app.db.uow import AsyncUnitOfWork
 from app.models.movimiento_kardex import MovimientoKardex
 
@@ -36,7 +43,7 @@ class DispatchService:
 
     async def create_cart(self, usuario_id: uuid.UUID) -> dict:
         cart_id = str(uuid.uuid4())
-        meta = {"usuarioId": str(usuario_id), "createdAt": datetime.now(timezone.utc).isoformat()}
+        meta = {"usuarioId": str(usuario_id), "createdAt": datetime.now(UTC).isoformat()}
         await self.redis.setex(CART_KEY.format(cart_id=cart_id), CART_TTL, json.dumps(meta))
         return {"cartId": cart_id, "expiresIn": CART_TTL}
 
@@ -44,7 +51,9 @@ class DispatchService:
         meta_raw = await self.redis.get(CART_KEY.format(cart_id=cart_id))
         if not meta_raw:
             raise not_found("Carrito")
-        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
+        # redis-py types hash commands as `Awaitable[T] | T` so one class can serve
+        # both the sync and async clients; on aioredis.Redis they are always awaitable.
+        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))  # type: ignore[misc]
         items = [json.loads(v) for v in items_raw.values()]
         return {**json.loads(meta_raw), "cartId": cart_id, "items": items}
 
@@ -65,9 +74,13 @@ class DispatchService:
             raise not_found("Producto")
 
         lotes = await self.uow.lotes.list_active_for_product(producto_id)
-        total_disponible = sum(l.cantidad_actual for l in lotes)
+        total_disponible = sum(lote.cantidad_actual for lote in lotes)
 
-        unidades_solicitadas = cantidad if unit == "unidad" else cantidad * (lotes[0].unidades_por_caja if lotes else 1)
+        unidades_solicitadas = (
+            cantidad
+            if unit == "unidad"
+            else cantidad * (lotes[0].unidades_por_caja if lotes else 1)
+        )
         if unidades_solicitadas > total_disponible:
             raise out_of_stock(f"Solo hay {total_disponible} unidades disponibles.")
 
@@ -86,11 +99,13 @@ class DispatchService:
                     await self.redis.delete(k)
                 raise lock_conflict(f"Stock del lote {lote.id} reservado por otro usuario.")
             rollback_keys.append(lock_key)
-            reserved.append({"loteId": str(lote.id), "cantidad": qty, "costoUnitario": str(lote.costo_unitario)})
+            reserved.append(
+                {"loteId": str(lote.id), "cantidad": qty, "costoUnitario": str(lote.costo_unitario)}
+            )
             remaining -= qty
 
         line_id = str(uuid.uuid4())
-        expires_at = datetime.now(timezone.utc).timestamp() + CART_TTL
+        expires_at = datetime.now(UTC).timestamp() + CART_TTL
         item = {
             "lineId": line_id,
             "productoId": str(producto_id),
@@ -100,24 +115,28 @@ class DispatchService:
             "lotes": reserved,
             "expiresAt": expires_at,
         }
-        await self.redis.hset(ITEMS_KEY.format(cart_id=cart_id), line_id, json.dumps(item))
+        await self.redis.hset(ITEMS_KEY.format(cart_id=cart_id), line_id, json.dumps(item))  # type: ignore[misc]
         return item
 
     async def remove_item(self, cart_id: str, line_id: str) -> None:
         items_key = ITEMS_KEY.format(cart_id=cart_id)
-        raw = await self.redis.hget(items_key, line_id)
+        raw = await self.redis.hget(items_key, line_id)  # type: ignore[misc]
         if raw:
             item = json.loads(raw)
             for lot_entry in item.get("lotes", []):
-                await self.redis.delete(LOCK_KEY.format(lote_id=lot_entry["loteId"], cart_id=cart_id))
-            await self.redis.hdel(items_key, line_id)
+                await self.redis.delete(
+                    LOCK_KEY.format(lote_id=lot_entry["loteId"], cart_id=cart_id)
+                )
+            await self.redis.hdel(items_key, line_id)  # type: ignore[misc]
 
     async def delete_cart(self, cart_id: str) -> None:
-        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
+        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))  # type: ignore[misc]
         for raw in items_raw.values():
             item = json.loads(raw)
             for lot_entry in item.get("lotes", []):
-                await self.redis.delete(LOCK_KEY.format(lote_id=lot_entry["loteId"], cart_id=cart_id))
+                await self.redis.delete(
+                    LOCK_KEY.format(lote_id=lot_entry["loteId"], cart_id=cart_id)
+                )
         await self.redis.delete(ITEMS_KEY.format(cart_id=cart_id))
         await self.redis.delete(CART_KEY.format(cart_id=cart_id))
 
@@ -263,9 +282,8 @@ class DispatchService:
         for producto in touched_products.values():
             if not producto.activo or producto.stock_actual > producto.stock_minimo:
                 continue
-            is_critical = (
-                producto.stock_actual == 0
-                or producto.stock_actual <= (producto.stock_minimo * 0.5)
+            is_critical = producto.stock_actual == 0 or producto.stock_actual <= (
+                producto.stock_minimo * 0.5
             )
             severidad = "CRITICAL" if is_critical else "WARNING"
             await self.uow.alertas.upsert_for_day(

@@ -23,6 +23,7 @@ class AddItemRequest(BaseModel):
 @router.post("", status_code=201)
 async def create_cart(current_user: OperatorOrAdmin) -> dict:
     import uuid as _uuid
+
     async with AsyncUnitOfWork() as uow:
         return {"data": await DispatchService(uow).create_cart(_uuid.UUID(current_user.id))}
 
@@ -42,6 +43,7 @@ async def delete_cart(cart_id: str, _: OperatorOrAdmin) -> None:
 @router.post("/{cart_id}/items", status_code=201)
 async def add_item(cart_id: str, body: AddItemRequest, current_user: OperatorOrAdmin) -> dict:
     import uuid as _uuid
+
     async with AsyncUnitOfWork() as uow:
         result = await DispatchService(uow).add_item(
             cart_id=cart_id,
@@ -62,6 +64,7 @@ async def remove_item(cart_id: str, line_id: str, _: OperatorOrAdmin) -> None:
 @router.post("/{cart_id}/checkout")
 async def checkout(cart_id: str, current_user: OperatorOrAdmin) -> dict:
     import uuid as _uuid
+
     async with AsyncUnitOfWork() as uow:
         result = await DispatchService(uow).checkout(
             cart_id,

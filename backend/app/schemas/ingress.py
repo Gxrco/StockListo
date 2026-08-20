@@ -21,7 +21,7 @@ class StockIngressCreate(CamelModel):
     descripcion: str | None = None
 
     @model_validator(mode="after")
-    def check_cost_mutually_exclusive(self) -> "StockIngressCreate":
+    def check_cost_mutually_exclusive(self) -> StockIngressCreate:
         if self.costo_total is None and self.costo_unitario is None:
             raise ValueError("Se requiere costo_total o costo_unitario.")
         if self.costo_total is not None and self.costo_unitario is not None:

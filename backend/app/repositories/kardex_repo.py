@@ -1,4 +1,5 @@
 """Kardex repository — append-only reads and inserts."""
+
 from __future__ import annotations
 
 import uuid
@@ -79,7 +80,9 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
     ) -> list[MovimientoKardex]:
         q = (
             select(MovimientoKardex)
-            .options(selectinload(MovimientoKardex.producto), selectinload(MovimientoKardex.usuario))
+            .options(
+                selectinload(MovimientoKardex.producto), selectinload(MovimientoKardex.usuario)
+            )
             .order_by(MovimientoKardex.fecha_movimiento.desc())
             .limit(limit)
         )

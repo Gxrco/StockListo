@@ -1,4 +1,5 @@
 """RFC 7807 Problem Details catalog."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -7,7 +8,6 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 
@@ -39,6 +39,7 @@ class Problem(Exception):
 
 
 # ── Catalog ──────────────────────────────────────────────────────────────────
+
 
 def invalid_credentials(detail: str = "Credenciales inválidas.") -> Problem:
     return Problem("invalid_credentials", "Credenciales Inválidas", 401, detail)
@@ -77,6 +78,7 @@ def server_error(detail: str = "Error interno del servidor.") -> Problem:
 
 
 # ── Exception handlers ────────────────────────────────────────────────────────
+
 
 async def problem_exception_handler(request: Request, exc: Problem) -> JSONResponse:
     return exc.response()

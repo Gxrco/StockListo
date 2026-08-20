@@ -1,11 +1,8 @@
 """Shared response envelope and pagination models."""
+
 from __future__ import annotations
 
-from typing import Any, Generic, TypeVar
-
 from pydantic import BaseModel, ConfigDict
-
-T = TypeVar("T")
 
 
 def to_camel(s: str) -> str:
@@ -17,7 +14,7 @@ class CamelModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
-class DataResponse(BaseModel, Generic[T]):
+class DataResponse[T](BaseModel):
     data: T
 
 
@@ -28,6 +25,6 @@ class PaginatedMeta(BaseModel):
     pages: int
 
 
-class PaginatedResponse(BaseModel, Generic[T]):
+class PaginatedResponse[T](BaseModel):
     data: list[T]
     meta: PaginatedMeta

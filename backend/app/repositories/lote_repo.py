@@ -24,7 +24,9 @@ class LoteRepository(BaseRepository[Lote]):
         )
         return list(result.scalars().all())
 
-    async def list_for_product(self, producto_id: uuid.UUID, active_only: bool = False) -> list[Lote]:
+    async def list_for_product(
+        self, producto_id: uuid.UUID, active_only: bool = False
+    ) -> list[Lote]:
         stmt = select(Lote).where(Lote.id_producto == producto_id)
         if active_only:
             stmt = stmt.where(Lote.cantidad_actual > 0, Lote.activo.is_(True))

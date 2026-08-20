@@ -5,6 +5,7 @@ from datetime import date
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.alerta_sistema import AlertaSistema
 from app.models.producto import Producto
@@ -15,10 +16,10 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
     model = AlertaSistema
     auth_alert_types = ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE")
 
-    def _is_auth_type(self):
+    def _is_auth_type(self) -> ColumnElement[bool]:
         return AlertaSistema.tipo.in_(self.auth_alert_types)
 
-    def _is_non_auth_type(self):
+    def _is_non_auth_type(self) -> ColumnElement[bool]:
         return AlertaSistema.tipo.notin_(self.auth_alert_types)
 
     async def list_paginated(
@@ -125,29 +126,35 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         detalle: str,
         dia: date,
     ) -> None:
-        from sqlalchemy.dialects.postgresql import insert as pg_insert
         import uuid as _uuid
-        stmt = pg_insert(AlertaSistema).values(
-            id=_uuid.uuid4(),
-            id_producto=producto_id,
-            tipo=tipo,
-            severidad=severidad,
-            detalle=detalle,
-            leida=False,
-            estado="PENDIENTE",
-            fecha_evaluacion_dia=dia,
-        ).on_conflict_do_update(
-            constraint="uq_alerta_dia",
-            set_={
-                "severidad": severidad,
-                "detalle": detalle,
-                "leida": False,
-                "estado": "PENDIENTE",
-            },
-            where=and_(
-                AlertaSistema.estado == "PENDIENTE",
-                AlertaSistema.leida.is_(False),
-            ),
+
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        stmt = (
+            pg_insert(AlertaSistema)
+            .values(
+                id=_uuid.uuid4(),
+                id_producto=producto_id,
+                tipo=tipo,
+                severidad=severidad,
+                detalle=detalle,
+                leida=False,
+                estado="PENDIENTE",
+                fecha_evaluacion_dia=dia,
+            )
+            .on_conflict_do_update(
+                constraint="uq_alerta_dia",
+                set_={
+                    "severidad": severidad,
+                    "detalle": detalle,
+                    "leida": False,
+                    "estado": "PENDIENTE",
+                },
+                where=and_(
+                    AlertaSistema.estado == "PENDIENTE",
+                    AlertaSistema.leida.is_(False),
+                ),
+            )
         )
         await self.session.execute(stmt)
 
@@ -162,6 +169,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         id_producto: uuid.UUID | None = None,
     ) -> AlertaSistema:
         from datetime import date as _date
+
         alert_product_id = None if tipo in self.auth_alert_types else id_producto
         alerta = AlertaSistema(
             id_producto=alert_product_id,

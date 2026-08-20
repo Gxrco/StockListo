@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
-from app.schemas.ingress import StockIngressCreate, StockIngressResponse
+from app.schemas.ingress import StockIngressCreate
 from app.services.ingress_service import IngressService
 
 router = APIRouter()
@@ -15,6 +15,7 @@ OperatorOrAdmin = Annotated[CurrentUser, Depends(require_role("ADMIN", "OPERATOR
 async def register_ingress(body: StockIngressCreate, current_user: OperatorOrAdmin) -> dict:
     async with AsyncUnitOfWork() as uow:
         import uuid as _uuid
+
         result = await IngressService(uow).register(
             producto_id=body.producto_id,
             usuario_id=_uuid.UUID(current_user.id),
