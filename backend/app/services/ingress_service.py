@@ -1,10 +1,11 @@
 """Stock ingress service — smart quantification and atomic Kardex append."""
+
 from __future__ import annotations
 
 import json
 import uuid
-from datetime import date, datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.core.problems import invalid_credentials, not_found, validation_error
 from app.db.uow import AsyncUnitOfWork
@@ -96,6 +97,7 @@ class IngressService:
     async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
         """Execute a previously stored pending ingress payload."""
         from decimal import Decimal
+
         return await self._execute_ingress(
             producto_id=uuid.UUID(payload["productoId"]),
             usuario_id=uuid.UUID(payload["usuarioId"]),
@@ -104,8 +106,12 @@ class IngressService:
             cantidad_cajas=payload["cantidadCajas"],
             unidades_por_caja=payload["unidadesPorCaja"],
             costo_total=Decimal(payload["costoTotal"]) if payload.get("costoTotal") else None,
-            costo_unitario=Decimal(payload["costoUnitario"]) if payload.get("costoUnitario") else None,
-            fecha_vencimiento=date.fromisoformat(payload["fechaVencimiento"]) if payload.get("fechaVencimiento") else None,
+            costo_unitario=Decimal(payload["costoUnitario"])
+            if payload.get("costoUnitario")
+            else None,
+            fecha_vencimiento=date.fromisoformat(payload["fechaVencimiento"])
+            if payload.get("fechaVencimiento")
+            else None,
             numero_factura=payload.get("numeroFactura"),
             descripcion=payload.get("descripcion"),
         )
@@ -171,8 +177,12 @@ class IngressService:
         old_wac = producto.costo_promedio_ponderado
         new_stock = old_stock + cantidad_unidades
         new_wac = (
-            (old_wac * old_stock + cu * cantidad_unidades) / new_stock
-        ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) if new_stock > 0 else cu
+            ((old_wac * old_stock + cu * cantidad_unidades) / new_stock).quantize(
+                Decimal("0.0001"), rounding=ROUND_HALF_UP
+            )
+            if new_stock > 0
+            else cu
+        )
 
         producto.stock_actual = new_stock
         producto.costo_promedio_ponderado = new_wac

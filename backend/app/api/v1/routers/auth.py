@@ -1,4 +1,5 @@
 """Auth endpoints: login, refresh, logout, me."""
+
 from __future__ import annotations
 
 from typing import Annotated
@@ -9,7 +10,7 @@ from slowapi.util import get_remote_address
 
 from app.core.security import CurrentUser, get_current_user
 from app.db.uow import AsyncUnitOfWork
-from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, TokenResponse, UserRead
+from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, UserRead
 from app.services.auth_service import AuthService
 
 router = APIRouter()
@@ -37,9 +38,11 @@ async def logout(body: LogoutRequest) -> None:
 @router.get("/me", response_model=UserRead)
 async def me(current_user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict:
     import uuid as _uuid
+
     async with AsyncUnitOfWork() as uow:
         user = await uow.usuarios.find_by_id(_uuid.UUID(current_user.id))
         if not user:
             from app.core.problems import not_found
+
             raise not_found("Usuario")
         return {"id": str(user.id), "email": user.email, "rol": user.rol, "nombre": user.nombre}

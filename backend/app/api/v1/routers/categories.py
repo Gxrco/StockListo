@@ -31,7 +31,11 @@ class CategoriaUpdate(BaseModel):
 async def list_categories(_: AnyAuth) -> dict:
     async with AsyncUnitOfWork() as uow:
         cats = await uow.categorias.list_active()
-        return {"data": [{"id": str(c.id), "nombre": c.nombre, "descripcion": c.descripcion} for c in cats]}
+        return {
+            "data": [
+                {"id": str(c.id), "nombre": c.nombre, "descripcion": c.descripcion} for c in cats
+            ]
+        }
 
 
 @router.post("", status_code=201)

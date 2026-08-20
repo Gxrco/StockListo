@@ -1,13 +1,13 @@
 """Reports endpoints — stock snapshot, movements, expiry, valuation, dashboard."""
+
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select, and_, case
+from sqlalchemy import and_, func, select
 
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
@@ -24,7 +24,7 @@ async def report_stock(
 ) -> dict:
     cat = category_id or category
     async with AsyncUnitOfWork() as uow:
-        products, _ = await uow.productos.list_paginated(categoria_id=cat, limit=500)
+        products, _count = await uow.productos.list_paginated(categoria_id=cat, limit=500)
         return {
             "data": [
                 {
@@ -77,13 +77,16 @@ async def report_expiry(
     within_days: int = Query(default=30, alias="withinDays"),
 ) -> dict:
     from datetime import timedelta
+
     from sqlalchemy import select
+
     from app.models.lote import Lote
     from app.models.producto import Producto
 
-    cutoff = datetime.now(timezone.utc).date() + timedelta(days=within_days)
+    cutoff = datetime.now(UTC).date() + timedelta(days=within_days)
     async with AsyncUnitOfWork() as uow:
         from sqlalchemy import and_
+
         result = await uow.session.execute(
             select(Lote, Producto)
             .join(Producto, Lote.id_producto == Producto.id)
@@ -114,7 +117,7 @@ async def report_expiry(
 @router.get("/valuation")
 async def report_valuation(_: AdminOnly) -> dict:
     async with AsyncUnitOfWork() as uow:
-        products, _ = await uow.productos.list_paginated(limit=1000)
+        products, _count = await uow.productos.list_paginated(limit=1000)
         total = sum(p.costo_promedio_ponderado * p.stock_actual for p in products)
         return {
             "data": {
@@ -138,22 +141,23 @@ async def report_valuation(_: AdminOnly) -> dict:
 async def report_dashboard(_: AdminOnly) -> dict:
     """Aggregated KPIs + last-30-day daily chart data for the dashboard."""
     from app.models.movimiento_kardex import MovimientoKardex
-    from app.models.producto import Producto
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     thirty_days_ago = now - timedelta(days=30)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
     async with AsyncUnitOfWork() as uow:
         # KPIs
         products, total_productos = await uow.productos.list_paginated(limit=1)
-        _, total_productos_real = await uow.productos.list_paginated(limit=1000)
-        all_products, _ = await uow.productos.list_paginated(limit=1000)
+        _products, total_productos_real = await uow.productos.list_paginated(limit=1000)
+        all_products, _count = await uow.productos.list_paginated(limit=1000)
         total_valor = sum(p.costo_promedio_ponderado * p.stock_actual for p in all_products)
 
         # Despachos del mes
         result_despachos = await uow.session.execute(
-            select(func.count()).select_from(MovimientoKardex).where(
+            select(func.count())
+            .select_from(MovimientoKardex)
+            .where(
                 and_(
                     MovimientoKardex.tipo == "DESPACHO",
                     MovimientoKardex.fecha_movimiento >= month_start,
@@ -163,7 +167,9 @@ async def report_dashboard(_: AdminOnly) -> dict:
         despachos_mes = result_despachos.scalar_one()
 
         # Daily chart: ingresos and despachos per day for last 30 days
-        from sqlalchemy import cast, Date as SADate
+        from sqlalchemy import Date as SADate
+        from sqlalchemy import cast
+
         chart_result = await uow.session.execute(
             select(
                 cast(MovimientoKardex.fecha_movimiento, SADate).label("dia"),

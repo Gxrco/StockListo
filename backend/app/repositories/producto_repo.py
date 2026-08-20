@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from decimal import Decimal
 
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.models.producto import Producto

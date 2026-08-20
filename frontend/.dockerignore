@@ -1,0 +1,19 @@
+# Host dependencies — darwin/arm64 binaries break esbuild + rollup inside the image
+node_modules/
+
+# Build output — the image builds its own
+dist/
+.vite/
+*.tsbuildinfo
+
+# Local overrides
+.env
+.env.*
+*.local
+
+# VCS / editors
+.git/
+.gitignore
+.vscode/
+.idea/
+*.swp
