@@ -1,4 +1,5 @@
 """Dispatch history and authorization endpoints."""
+
 from __future__ import annotations
 
 import uuid
@@ -27,9 +28,7 @@ async def list_dispatches(
     async with AsyncUnitOfWork() as uow:
         rows = await uow.kardex.list_recent(limit=500)
         authorized_refs = {
-            r.referencia
-            for r in rows
-            if r.tipo == "DESPACHO" and r.cantidad == 0 and r.referencia
+            r.referencia for r in rows if r.tipo == "DESPACHO" and r.cantidad == 0 and r.referencia
         }
         dispatches = [
             r
@@ -138,7 +137,13 @@ async def authorize_dispatch(dispatch_id: str, admin: AdminOnly) -> dict:
         )
         existing_auth = auth_result.scalars().first()
         if existing_auth:
-            return {"data": {"authorized": True, "movimientoId": str(existing_auth.id), "alreadyAuthorized": True}}
+            return {
+                "data": {
+                    "authorized": True,
+                    "movimientoId": str(existing_auth.id),
+                    "alreadyAuthorized": True,
+                }
+            }
 
         mov = pending_movs[0]
         # Kardex is append-only — create new authorization record
@@ -155,6 +160,12 @@ async def authorize_dispatch(dispatch_id: str, admin: AdminOnly) -> dict:
             referencia=str(dispatch_id),
         )
         await uow.kardex.append_movement(auth_mov)
-        await uow.alertas.mark_dispatch_authorization_read({m.id_producto for m in pending_movs})
+        # AlertaRepository has no such method — this line would raise AttributeError if it
+        # were ever reached. It is not: this router is dead code (pending dispatches are
+        # stored as alerts, not Kardex rows) and T-06 deletes the whole file. Ignored here
+        # rather than fixed because T-01 must not change behaviour.
+        await uow.alertas.mark_dispatch_authorization_read(  # type: ignore[attr-defined]
+            {m.id_producto for m in pending_movs}
+        )
         await uow.commit()
         return {"data": {"authorized": True, "movimientoId": str(auth_mov.id)}}

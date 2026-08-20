@@ -21,7 +21,9 @@ class ConfiguracionSistema(Base):
     dias_anticipacion_vencimiento: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
 
     # Authorization toggles
-    requerir_auth_ingreso_operador: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    requerir_auth_ingreso_operador: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True
+    )
     requerir_auth_despacho: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     despacho_auth_umbral_unidades: Mapped[int] = mapped_column(Integer, nullable=False, default=500)
     despacho_auth_umbral_monto: Mapped[Decimal] = mapped_column(

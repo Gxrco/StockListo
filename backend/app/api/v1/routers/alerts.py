@@ -6,15 +6,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.security import CurrentUser, require_role
 from app.core.problems import not_found, validation_error
+from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
+from app.models.alerta_sistema import AlertaSistema
 
 router = APIRouter()
 AdminOnly = Annotated[CurrentUser, Depends(require_role("ADMIN"))]
 
 
-def _payload_product_name(a) -> str | None:
+def _payload_product_name(a: AlertaSistema) -> str | None:
     if a.producto:
         return a.producto.nombre
     if not a.payload_json:
@@ -27,23 +28,21 @@ def _payload_product_name(a) -> str | None:
         return payload["productoNombre"]
     items = payload.get("items")
     if isinstance(items, list):
-        names = [
-            item.get("productoNombre")
-            for item in items
-            if isinstance(item, dict) and isinstance(item.get("productoNombre"), str)
-        ]
+        names: list[str] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            nombre = item.get("productoNombre")
+            if isinstance(nombre, str):
+                names.append(nombre)
         if names:
             return ", ".join(names)
     return None
 
 
-def _serialize_alert(a) -> dict:
+def _serialize_alert(a: AlertaSistema) -> dict:
     is_auth = a.tipo in ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE")
-    is_archived = (
-        a.estado != "PENDIENTE"
-        if is_auth
-        else a.leida or a.estado != "PENDIENTE"
-    )
+    is_archived = a.estado != "PENDIENTE" if is_auth else a.leida or a.estado != "PENDIENTE"
     return {
         "id": str(a.id),
         "tipo": a.tipo,
@@ -101,6 +100,7 @@ async def mark_all_read(_: AdminOnly) -> None:
 @router.post("/{alert_id}/approve")
 async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
     import uuid as _uuid
+
     async with AsyncUnitOfWork() as uow:
         alerta = await uow.alertas.find_by_id(alert_id)
         if not alerta:
@@ -117,9 +117,11 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
 
         if alerta.tipo == "INGRESO_PENDIENTE":
             from app.services.ingress_service import IngressService
+
             result = await IngressService(uow).execute_from_payload(payload, approver_id)
         else:
             from app.services.dispatch_service import DispatchService
+
             result = await DispatchService(uow).execute_from_payload(payload, approver_id)
 
         await uow.alertas.set_estado(alert_id, "APROBADA")
@@ -144,8 +146,8 @@ async def reject_alert(alert_id: uuid.UUID, _: AdminOnly) -> dict:
 
 @router.post("/run-evaluation", status_code=202)
 async def run_evaluation(_: AdminOnly) -> dict:
-    from app.tasks.low_stock import run_low_stock_evaluation
     from app.tasks.expiring_lots import _run as run_expiring_lots_evaluation
+    from app.tasks.low_stock import run_low_stock_evaluation
 
     await run_low_stock_evaluation()
     await run_expiring_lots_evaluation()

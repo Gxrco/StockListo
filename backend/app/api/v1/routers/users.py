@@ -6,10 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, EmailStr
 
-from app.core.security import CurrentUser, require_role
 from app.core.problems import not_found
+from app.core.security import CurrentUser, hash_password, require_role
 from app.db.uow import AsyncUnitOfWork
-from app.core.security import hash_password
 
 router = APIRouter()
 AdminOnly = Annotated[CurrentUser, Depends(require_role("ADMIN"))]
@@ -32,13 +31,25 @@ class UserUpdate(BaseModel):
 async def list_users(_: AdminOnly) -> dict:
     async with AsyncUnitOfWork() as uow:
         users = await uow.usuarios.list_all()
-        return {"data": [{"id": str(u.id), "nombre": u.nombre, "email": u.email, "rol": u.rol, "activo": u.activo} for u in users]}
+        return {
+            "data": [
+                {
+                    "id": str(u.id),
+                    "nombre": u.nombre,
+                    "email": u.email,
+                    "rol": u.rol,
+                    "activo": u.activo,
+                }
+                for u in users
+            ]
+        }
 
 
 @router.post("", status_code=201)
 async def create_user(body: UserCreate, _: AdminOnly) -> dict:
     async with AsyncUnitOfWork() as uow:
         from app.models.usuario import Usuario
+
         user = Usuario(
             nombre=body.nombre,
             email=body.email,

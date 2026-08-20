@@ -1,0 +1,29 @@
+# Virtualenvs — 285 MB of macOS binaries that must never enter a linux image
+.venv/
+venv/
+
+# Python build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+htmlcov/
+.coverage
+.coverage.*
+
+# Local overrides — the compose file supplies the real values
+.env
+.env.*
+
+# VCS / editors
+.git/
+.gitignore
+.vscode/
+.idea/
+*.swp

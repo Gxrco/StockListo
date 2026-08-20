@@ -4,9 +4,8 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
 
-from app.core.problems import not_found, conflict
+from app.core.problems import conflict, not_found
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.producto import Producto
@@ -75,7 +74,9 @@ async def update_product(product_id: uuid.UUID, body: ProductoUpdate, _: AdminOr
 
 
 @router.delete("/{product_id}", status_code=204)
-async def delete_product(product_id: uuid.UUID, _: Annotated[CurrentUser, Depends(require_role("ADMIN"))]) -> None:
+async def delete_product(
+    product_id: uuid.UUID, _: Annotated[CurrentUser, Depends(require_role("ADMIN"))]
+) -> None:
     async with AsyncUnitOfWork() as uow:
         p = await uow.productos.find_by_id(product_id)
         if not p:
@@ -116,15 +117,17 @@ async def get_product_lots(
         return {
             "data": [
                 {
-                    "id": str(l.id),
-                    "cantidadActual": l.cantidad_actual,
-                    "cantidadInicial": l.cantidad_inicial,
-                    "unidadesPorCaja": l.unidades_por_caja,
-                    "costoUnitario": str(l.costo_unitario),
-                    "fechaVencimiento": l.fecha_vencimiento.isoformat() if l.fecha_vencimiento else None,
-                    "fechaIngreso": l.fecha_ingreso.isoformat(),
-                    "numeroFactura": l.numero_factura,
+                    "id": str(lote.id),
+                    "cantidadActual": lote.cantidad_actual,
+                    "cantidadInicial": lote.cantidad_inicial,
+                    "unidadesPorCaja": lote.unidades_por_caja,
+                    "costoUnitario": str(lote.costo_unitario),
+                    "fechaVencimiento": lote.fecha_vencimiento.isoformat()
+                    if lote.fecha_vencimiento
+                    else None,
+                    "fechaIngreso": lote.fecha_ingreso.isoformat(),
+                    "numeroFactura": lote.numero_factura,
                 }
-                for l in lotes
+                for lote in lotes
             ]
         }
