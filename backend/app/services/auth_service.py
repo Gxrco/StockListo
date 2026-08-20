@@ -1,7 +1,8 @@
 """Authentication service — login, refresh, logout."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.core.config import settings
 from app.core.problems import forbidden, invalid_credentials
@@ -28,7 +29,7 @@ class AuthService:
 
         access = create_access_token(str(user.id), user.rol)
         refresh, jti = create_refresh_token(str(user.id))
-        expires_at = datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TTL_DAYS)
+        expires_at = datetime.now(UTC) + timedelta(days=settings.JWT_REFRESH_TTL_DAYS)
         self.uow.refresh_tokens.create(user.id, jti, expires_at)
         await self.uow.commit()
 
@@ -53,7 +54,7 @@ class AuthService:
                 await self.uow.commit()
             raise invalid_credentials("Refresh token inválido o revocado.")
 
-        if stored.expires_at < datetime.now(timezone.utc):
+        if stored.expires_at < datetime.now(UTC):
             raise invalid_credentials("Refresh token expirado.")
 
         # Rotate: revoke old, issue new
@@ -64,7 +65,7 @@ class AuthService:
 
         access = create_access_token(str(user.id), user.rol)
         new_refresh, new_jti = create_refresh_token(str(user.id))
-        expires_at = datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TTL_DAYS)
+        expires_at = datetime.now(UTC) + timedelta(days=settings.JWT_REFRESH_TTL_DAYS)
         self.uow.refresh_tokens.create(user.id, new_jti, expires_at)
         await self.uow.commit()
 

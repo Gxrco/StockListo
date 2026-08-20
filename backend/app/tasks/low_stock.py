@@ -1,12 +1,15 @@
 """Periodic task: evaluate products below minimum stock."""
+
 import asyncio
-from datetime import date, timezone, datetime
+from datetime import date
+
+from celery import Task
 
 from app.worker import celery_app
 
 
 @celery_app.task(name="app.tasks.low_stock.evaluate_low_stock", bind=True, max_retries=3)
-def evaluate_low_stock(self) -> None:
+def evaluate_low_stock(self: Task) -> None:
     asyncio.run(run_low_stock_evaluation())
 
 
@@ -21,9 +24,7 @@ async def run_low_stock_evaluation() -> None:
         for p in low:
             is_critical = p.stock_actual <= (p.stock_minimo * 0.5)
             severidad = "CRITICAL" if is_critical else "WARNING"
-            detalle = (
-                f"{p.nombre}: stock actual {p.stock_actual}, mínimo {p.stock_minimo}."
-            )
+            detalle = f"{p.nombre}: stock actual {p.stock_actual}, mínimo {p.stock_minimo}."
             await uow.alertas.upsert_for_day(
                 producto_id=p.id,
                 tipo="STOCK_MINIMO",

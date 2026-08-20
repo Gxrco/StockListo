@@ -21,7 +21,9 @@ class Producto(UUIDMixin, TimestampMixin, Base):
 
     # Materialized computed fields — updated by services inside UoW
     stock_actual: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    costo_promedio_ponderado: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=Decimal("0"))
+    costo_promedio_ponderado: Mapped[Decimal] = mapped_column(
+        Numeric(14, 4), nullable=False, default=Decimal("0")
+    )
 
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
@@ -29,12 +31,14 @@ class Producto(UUIDMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("categorias.id"), nullable=False
     )
     categoria: Mapped[Categoria] = relationship(back_populates="productos")
-    lotes: Mapped[list[Lote]] = relationship(back_populates="producto", cascade="all, delete-orphan")
+    lotes: Mapped[list[Lote]] = relationship(
+        back_populates="producto", cascade="all, delete-orphan"
+    )
     movimientos: Mapped[list[MovimientoKardex]] = relationship(back_populates="producto")
     alertas: Mapped[list[AlertaSistema]] = relationship(back_populates="producto")
 
 
+from app.models.alerta_sistema import AlertaSistema  # noqa: E402
 from app.models.categoria import Categoria  # noqa: E402
 from app.models.lote import Lote  # noqa: E402
 from app.models.movimiento_kardex import MovimientoKardex  # noqa: E402
-from app.models.alerta_sistema import AlertaSistema  # noqa: E402

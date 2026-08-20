@@ -4,25 +4,29 @@ Revision ID: 0002
 Revises: 0001
 Create Date: 2026-05-31
 """
-from typing import Sequence, Union
-import uuid
-from datetime import datetime, timezone
 
-from alembic import op
+import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime
+
 import sqlalchemy as sa
 
+from alembic import op
+
 revision: str = "0002"
-down_revision: Union[str, None] = "0001"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0001"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 ADMIN_EMAIL = "admin@stocklisto.dev"
 
 
 def _get_password() -> str:
     import os
+
     plain = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "Admin1234!")
     from argon2 import PasswordHasher
+
     return PasswordHasher().hash(plain)
 
 
@@ -38,14 +42,20 @@ def upgrade() -> None:
 
     hashed = _get_password()
     admin_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     conn.execute(
         sa.text(
             "INSERT INTO usuarios (id, nombre, email, hashed_password, rol, activo, created_at, updated_at) "
             "VALUES (:id, :nombre, :email, :pwd, 'ADMIN', true, :now, :now)"
         ),
-        {"id": admin_id, "nombre": "Administrador", "email": ADMIN_EMAIL, "pwd": hashed, "now": now},
+        {
+            "id": admin_id,
+            "nombre": "Administrador",
+            "email": ADMIN_EMAIL,
+            "pwd": hashed,
+            "now": now,
+        },
     )
 
     # Default categories

@@ -1,4 +1,5 @@
 """FastAPI application factory."""
+
 from __future__ import annotations
 
 import time
@@ -6,7 +7,7 @@ import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -17,8 +18,8 @@ from app.core.problems import (
     Problem,
     http_exception_handler,
     problem_exception_handler,
-    unhandled_exception_handler,
     rate_limited,
+    unhandled_exception_handler,
 )
 
 configure_logging(debug=settings.DEBUG)
@@ -61,14 +62,27 @@ def create_app() -> FastAPI:
 
     # ── Exception handlers ────────────────────────────────────────────────────
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, lambda req, exc: rate_limited().response())  # type: ignore[arg-type]
+    app.add_exception_handler(RateLimitExceeded, lambda req, exc: rate_limited().response())
     app.add_exception_handler(Problem, problem_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
-    app.add_exception_handler(Exception, unhandled_exception_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(Exception, unhandled_exception_handler)
 
     # ── Routers ───────────────────────────────────────────────────────────────
-    from app.api.v1.routers import health, auth, users, categories, suppliers, products
-    from app.api.v1.routers import stock_ingress, dispatch_carts, dispatches, kardex, reports, alerts, config
+    from app.api.v1.routers import (
+        alerts,
+        auth,
+        categories,
+        config,
+        dispatch_carts,
+        dispatches,
+        health,
+        kardex,
+        products,
+        reports,
+        stock_ingress,
+        suppliers,
+        users,
+    )
 
     app.include_router(health.router)
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
@@ -77,7 +91,9 @@ def create_app() -> FastAPI:
     app.include_router(suppliers.router, prefix="/api/v1/suppliers", tags=["suppliers"])
     app.include_router(products.router, prefix="/api/v1/products", tags=["products"])
     app.include_router(stock_ingress.router, prefix="/api/v1/stock-ingress", tags=["stock-ingress"])
-    app.include_router(dispatch_carts.router, prefix="/api/v1/dispatch-carts", tags=["dispatch-carts"])
+    app.include_router(
+        dispatch_carts.router, prefix="/api/v1/dispatch-carts", tags=["dispatch-carts"]
+    )
     app.include_router(dispatches.router, prefix="/api/v1/dispatches", tags=["dispatches"])
     app.include_router(kardex.router, prefix="/api/v1/kardex", tags=["kardex"])
     app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
@@ -88,6 +104,7 @@ def create_app() -> FastAPI:
     if settings.OTEL_EXPORTER_OTLP_ENDPOINT:
         try:
             from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
             FastAPIInstrumentor.instrument_app(app)
         except ImportError:
             log.warning("otel_not_available")

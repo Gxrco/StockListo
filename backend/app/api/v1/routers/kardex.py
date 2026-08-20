@@ -1,8 +1,9 @@
 """Kardex per-product endpoint with running-balance window function."""
+
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -34,7 +35,7 @@ async def get_kardex(
             raise not_found("Producto")
 
         from_dt = datetime.fromisoformat(from_) if from_ else datetime.fromisoformat(_DEFAULT_FROM)
-        to_dt = datetime.fromisoformat(to) if to else datetime.now(timezone.utc)
+        to_dt = datetime.fromisoformat(to) if to else datetime.now(UTC)
         cursor_dt = datetime.fromisoformat(cursor) if cursor else None
 
         rows = await uow.kardex.list_with_running_balance(

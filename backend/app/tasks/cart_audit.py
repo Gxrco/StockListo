@@ -1,4 +1,5 @@
 """Periodic task: audit expired Redis cart keys (logs only — TTL releases locks)."""
+
 import asyncio
 
 from app.worker import celery_app
@@ -11,5 +12,6 @@ def audit_expired_carts() -> None:
 
 async def _run() -> None:
     from app.core.logging import get_logger
+
     log = get_logger("cart_audit")
     log.info("cart_audit_sweep_complete")

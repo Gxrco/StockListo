@@ -1,17 +1,21 @@
 """Periodic task: evaluate lots expiring within 30 days."""
+
 import asyncio
 from datetime import date, timedelta
+
+from celery import Task
 
 from app.worker import celery_app
 
 
 @celery_app.task(name="app.tasks.expiring_lots.evaluate_expiring_lots", bind=True, max_retries=3)
-def evaluate_expiring_lots(self) -> None:
+def evaluate_expiring_lots(self: Task) -> None:
     asyncio.run(_run())
 
 
 async def _run() -> None:
-    from sqlalchemy import select, and_
+    from sqlalchemy import and_, select
+
     from app.db.uow import AsyncUnitOfWork
     from app.models.lote import Lote
     from app.models.producto import Producto

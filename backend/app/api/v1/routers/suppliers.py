@@ -35,7 +35,17 @@ class ProveedorUpdate(BaseModel):
 async def list_suppliers(_: AnyAuth) -> dict:
     async with AsyncUnitOfWork() as uow:
         provs = await uow.proveedores.list_active()
-        return {"data": [{"id": str(p.id), "nombre": p.nombre, "contacto": p.contacto, "telefono": p.telefono} for p in provs]}
+        return {
+            "data": [
+                {
+                    "id": str(p.id),
+                    "nombre": p.nombre,
+                    "contacto": p.contacto,
+                    "telefono": p.telefono,
+                }
+                for p in provs
+            ]
+        }
 
 
 @router.post("", status_code=201)
