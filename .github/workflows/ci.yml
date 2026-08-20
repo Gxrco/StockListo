@@ -36,7 +36,12 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: ruff check .
-      - run: mypy app --ignore-missing-imports
+      - run: mypy app
+      - run: alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+asyncpg://stocklisto:stocklisto@localhost:5432/stocklisto_test
+          JWT_SECRET: test-secret
+          BOOTSTRAP_ADMIN_PASSWORD: Test1234!
       - run: pytest -x --cov=app --cov-report=term-missing
         env:
           DATABASE_URL: postgresql+asyncpg://stocklisto:stocklisto@localhost:5432/stocklisto_test
