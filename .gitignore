@@ -1,46 +1,59 @@
-# Python
+# ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
 .venv/
 *.egg-info/
-dist/
+backend/dist/
+backend/build/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
 htmlcov/
 .coverage
 
-# Node
+# ── Node ──────────────────────────────────────────────────────────────────────
 node_modules/
 frontend/dist/
 frontend/.vite/
 *.tsbuildinfo
 *.local
 
-# Env
+# ── Entorno ───────────────────────────────────────────────────────────────────
 .env
 .env.*
 !.env.example
 !infra/.env.example
 
-# IDE
+# ── Editores ──────────────────────────────────────────────────────────────────
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# Docker
+# ── Docker ────────────────────────────────────────────────────────────────────
 backups/
 
-# OS
+# ── SO ────────────────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 
-# Celery
+# ── Celery ────────────────────────────────────────────────────────────────────
 celerybeat-schedule
 celerybeat.pid
 
+# ── Documentación ─────────────────────────────────────────────────────────────
+# Se ignoran todos los .md y se exceptúan los cuatro que forman la documentación
+# oficial. Si añades un doc nuevo, AÑADE TAMBIÉN SU EXCEPCIÓN o nunca se commiteará
+# — así se perdieron BACKEND.md, FRONTEND.md y DEV_SETUP.md.
+#   README.md  operación: cómo levantar y usar el sistema
+#   CLAUDE.md  contrato del repo para agentes
+#   FUTURE.md  qué falta o está roto, con veredicto
+#   plan.md    tablero ejecutable de tareas
 *.md
-StockListo Wireframe.html
 !README.md
+!CLAUDE.md
+!FUTURE.md
+!plan.md
+
+StockListo Wireframe.html
 .claude
