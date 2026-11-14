@@ -1,19 +1,73 @@
-"""Reports endpoints — stock snapshot, movements, expiry, valuation, dashboard."""
+"""ADMIN reports; existing JSON shapes and optional pagination metadata."""
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
-from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from collections.abc import AsyncIterator
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, select
+from fastapi.responses import StreamingResponse
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 
+from app.core.problems import validation_error
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
+from app.repositories.report_repo import ReportRepository
 
 router = APIRouter()
 AdminOnly = Annotated[CurrentUser, Depends(require_role("ADMIN"))]
+Limit = Annotated[int | None, Query(ge=1, le=10000)]
+Report = Literal["stock", "movements", "expiry", "valuation"]
+
+
+def wire(row: dict) -> dict:
+    return {
+        key: value.isoformat()
+        if isinstance(value, (date, datetime))
+        else str(value)
+        if isinstance(value, (Decimal, uuid.UUID))
+        else value
+        for key, value in row.items()
+    }
+
+
+def dates(from_: datetime | None, to: datetime | None) -> None:
+    if from_ and to:
+        # Naive input retains the old DB/session interpretation.
+        if (from_.tzinfo is None) != (to.tzinfo is None):
+            raise validation_error("Las fechas deben usar la misma zona horaria.")
+        if from_ > to:
+            raise validation_error("from debe ser anterior a to.")
+
+
+async def page(report: Report, limit: int | None, cursor: str | None, **filters: object) -> dict:
+    defaults = {"stock": 500, "movements": 500, "expiry": None, "valuation": 1000}
+    async with AsyncUnitOfWork() as uow:
+        rows, next_cursor = await ReportRepository(uow.session).page(
+            report, limit if limit is not None else defaults[report], cursor, **filters
+        )
+    data: list | dict = [wire(row) for row in rows]
+    if report == "valuation":
+        data = {
+            "totalValuacion": str(sum((r["valorTotal"] for r in rows), Decimal(0)))
+            if rows
+            else "0",
+            "productos": len(rows),
+            "detalle": data,
+        }
+    response = {"data": data}
+    if limit is not None or cursor is not None:
+        response["meta"] = {
+            "limit": limit if limit is not None else defaults[report],
+            "nextCursor": next_cursor,
+        }
+    return response
 
 
 @router.get("/stock")
@@ -21,197 +75,131 @@ async def report_stock(
     _: AdminOnly,
     category: uuid.UUID | None = None,
     category_id: uuid.UUID | None = None,
+    limit: Limit = None,
+    cursor: str | None = None,
 ) -> dict:
-    cat = category_id or category
-    async with AsyncUnitOfWork() as uow:
-        products, _count = await uow.productos.list_paginated(categoria_id=cat, limit=500)
-        return {
-            "data": [
-                {
-                    "id": str(p.id),
-                    "codigo": p.codigo,
-                    "nombre": p.nombre,
-                    "stockActual": p.stock_actual,
-                    "costoPromedio": str(p.costo_promedio_ponderado),
-                    "valorTotal": str(p.costo_promedio_ponderado * p.stock_actual),
-                    "categoria": p.categoria.nombre if p.categoria else None,
-                }
-                for p in products
-            ]
-        }
+    return await page("stock", limit, cursor, category=category_id or category)
 
 
 @router.get("/movements")
 async def report_movements(
     _: AdminOnly,
-    from_: str | None = Query(default=None, alias="from"),
-    to: str | None = None,
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+    to: datetime | None = None,
     type_: str | None = Query(default=None, alias="type"),
+    limit: Limit = None,
+    cursor: str | None = None,
 ) -> dict:
-    from_dt = datetime.fromisoformat(from_) if from_ else None
-    to_dt = datetime.fromisoformat(to) if to else None
-    async with AsyncUnitOfWork() as uow:
-        rows = await uow.kardex.list_recent(limit=500, from_dt=from_dt, to_dt=to_dt)
-        if type_:
-            rows = [r for r in rows if r.tipo == type_]
-        return {
-            "data": [
-                {
-                    "id": str(r.id),
-                    "tipo": r.tipo,
-                    "productoId": str(r.id_producto),
-                    "productoNombre": r.producto.nombre if r.producto else None,
-                    "cantidad": r.cantidad,
-                    "costoUnitario": str(r.costo_unitario),
-                    "saldo": r.saldo_post_movimiento,
-                    "fecha": r.fecha_movimiento.isoformat(),
-                }
-                for r in rows
-            ]
-        }
+    dates(from_, to)
+    return await page("movements", limit, cursor, from_dt=from_, to_dt=to, type_=type_)
 
 
 @router.get("/expiry")
 async def report_expiry(
     _: AdminOnly,
     within_days: int = Query(default=30, alias="withinDays"),
+    limit: Limit = None,
+    cursor: str | None = None,
 ) -> dict:
-    from datetime import timedelta
-
-    from sqlalchemy import select
-
-    from app.models.lote import Lote
-    from app.models.producto import Producto
-
-    cutoff = datetime.now(UTC).date() + timedelta(days=within_days)
-    async with AsyncUnitOfWork() as uow:
-        from sqlalchemy import and_
-
-        result = await uow.session.execute(
-            select(Lote, Producto)
-            .join(Producto, Lote.id_producto == Producto.id)
-            .where(
-                and_(
-                    Lote.fecha_vencimiento.is_not(None),
-                    Lote.fecha_vencimiento <= cutoff,
-                    Lote.cantidad_actual > 0,
-                )
-            )
-            .order_by(Lote.fecha_vencimiento.asc())
-        )
-        rows = result.all()
-        return {
-            "data": [
-                {
-                    "loteId": str(lote.id),
-                    "productoId": str(lote.id_producto),
-                    "productoNombre": prod.nombre,
-                    "cantidadActual": lote.cantidad_actual,
-                    "fechaVencimiento": lote.fecha_vencimiento.isoformat(),
-                }
-                for lote, prod in rows
-                if lote.fecha_vencimiento is not None
-            ]
-        }
+    return await page("expiry", limit, cursor, within_days=within_days)
 
 
 @router.get("/valuation")
-async def report_valuation(_: AdminOnly) -> dict:
-    async with AsyncUnitOfWork() as uow:
-        products, _count = await uow.productos.list_paginated(limit=1000)
-        total = sum(p.costo_promedio_ponderado * p.stock_actual for p in products)
-        return {
-            "data": {
-                "totalValuacion": str(total),
-                "productos": len(products),
-                "detalle": [
-                    {
-                        "id": str(p.id),
-                        "nombre": p.nombre,
-                        "stockActual": p.stock_actual,
-                        "costoPromedio": str(p.costo_promedio_ponderado),
-                        "valorTotal": str(p.costo_promedio_ponderado * p.stock_actual),
-                    }
-                    for p in products
-                ],
-            }
-        }
+async def report_valuation(_: AdminOnly, limit: Limit = None, cursor: str | None = None) -> dict:
+    return await page("valuation", limit, cursor)
 
 
 @router.get("/dashboard")
 async def report_dashboard(_: AdminOnly) -> dict:
-    """Aggregated KPIs + last-30-day daily chart data for the dashboard."""
-    from app.models.movimiento_kardex import MovimientoKardex
-
-    now = datetime.now(UTC)
-    thirty_days_ago = now - timedelta(days=30)
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-
     async with AsyncUnitOfWork() as uow:
-        # KPIs
-        products, total_productos = await uow.productos.list_paginated(limit=1)
-        _products, total_productos_real = await uow.productos.list_paginated(limit=1000)
-        all_products, _count = await uow.productos.list_paginated(limit=1000)
-        total_valor = sum(p.costo_promedio_ponderado * p.stock_actual for p in all_products)
+        return {"data": await ReportRepository(uow.session).dashboard()}
 
-        # Despachos del mes
-        result_despachos = await uow.session.execute(
-            select(func.count())
-            .select_from(MovimientoKardex)
-            .where(
-                and_(
-                    MovimientoKardex.tipo == "DESPACHO",
-                    MovimientoKardex.fecha_movimiento >= month_start,
-                )
-            )
-        )
-        despachos_mes = result_despachos.scalar_one()
 
-        # Daily chart: ingresos and despachos per day for last 30 days
-        from sqlalchemy import Date as SADate
-        from sqlalchemy import cast
+_HEADERS = {
+    "stock": ["id", "codigo", "nombre", "stockActual", "costoPromedio", "valorTotal", "categoria"],
+    "movements": [
+        "id",
+        "tipo",
+        "productoId",
+        "productoNombre",
+        "cantidad",
+        "costoUnitario",
+        "saldo",
+        "fecha",
+    ],
+    "expiry": ["loteId", "productoId", "productoNombre", "cantidadActual", "fechaVencimiento"],
+    "valuation": ["id", "nombre", "stockActual", "costoPromedio", "valorTotal"],
+}
 
-        chart_result = await uow.session.execute(
-            select(
-                cast(MovimientoKardex.fecha_movimiento, SADate).label("dia"),
-                MovimientoKardex.tipo,
-                func.sum(func.abs(MovimientoKardex.cantidad)).label("total"),
-            )
-            .where(
-                and_(
-                    MovimientoKardex.fecha_movimiento >= thirty_days_ago,
-                    MovimientoKardex.tipo.in_(["INGRESO", "DESPACHO"]),
-                )
-            )
-            .group_by("dia", MovimientoKardex.tipo)
-            .order_by("dia")
-        )
-        chart_rows = chart_result.all()
 
-        # Build chart dict indexed by date
-        chart_map: dict[str, dict] = {}
-        for row in chart_rows:
-            dia = str(row.dia)
-            if dia not in chart_map:
-                chart_map[dia] = {"fecha": dia, "ingresos": 0, "despachos": 0}
-            if row.tipo == "INGRESO":
-                chart_map[dia]["ingresos"] = int(row.total)
-            else:
-                chart_map[dia]["despachos"] = int(row.total)
+async def export_rows(report: Report, filters: dict) -> AsyncIterator[dict]:
+    # The generator owns its session throughout streaming; JSON caps do not apply.
+    async with AsyncUnitOfWork() as uow:
+        repo = ReportRepository(uow.session)
+        cursor = None
+        while True:
+            rows, cursor = await repo.page(report, 1000, cursor, **filters)
+            for row in rows:
+                yield wire(row)
+            if cursor is None:
+                break
 
-        chart_data = list(chart_map.values())
 
-        # Unread alerts count
-        unread_alertas = await uow.alertas.count_unread()
-        low_stock_count = len(await uow.productos.find_low_stock())
+@router.get("/{report}/export")
+async def export_report(
+    report: Report,
+    _: AdminOnly,
+    format_: Literal["csv", "xlsx"] = Query(default="csv", alias="format"),
+    category: uuid.UUID | None = None,
+    category_id: uuid.UUID | None = None,
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+    to: datetime | None = None,
+    type_: str | None = Query(default=None, alias="type"),
+    within_days: int = Query(default=30, alias="withinDays"),
+) -> StreamingResponse:
+    dates(from_, to)
+    filters = {
+        "category": category_id or category,
+        "from_dt": from_,
+        "to_dt": to,
+        "type_": type_,
+        "within_days": within_days,
+    }
+    headers = _HEADERS[report]
+    attachment = {"Content-Disposition": f'attachment; filename="{report}.{format_}"'}
+    if format_ == "csv":
 
-        return {
-            "data": {
-                "totalProductos": total_productos_real,
-                "totalValorInventario": str(total_valor),
-                "despachosMes": despachos_mes,
-                "alertasNoLeidas": unread_alertas,
-                "productosStockBajo": low_stock_count,
-                "chartData": chart_data,
-            }
-        }
+        async def chunks() -> AsyncIterator[str]:
+            buffer = io.StringIO(newline="")
+            writer = csv.DictWriter(buffer, fieldnames=headers)
+            writer.writeheader()
+            yield buffer.getvalue()
+            async for row in export_rows(report, filters):
+                buffer.seek(0)
+                buffer.truncate(0)
+                writer.writerow(row)
+                yield buffer.getvalue()
+
+        return StreamingResponse(chunks(), media_type="text/csv", headers=attachment)
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet(report)
+    sheet.append(headers)
+    async for row in export_rows(report, filters):
+        # Explicit string cells preserve money and avoid interpreting names as formulas.
+        cells = []
+        for key in headers:
+            value = row[key]
+            cell = WriteOnlyCell(sheet, value=value)
+            if isinstance(value, str):
+                cell.data_type = "s"
+            cells.append(cell)
+        sheet.append(cells)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    buffer.seek(0)
+    return StreamingResponse(
+        iter(lambda: buffer.read(65536), b""),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=attachment,
+    )
