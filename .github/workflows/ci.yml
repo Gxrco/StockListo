@@ -50,7 +50,7 @@ jobs:
           BOOTSTRAP_ADMIN_PASSWORD: Test1234!
 
   frontend:
-    name: Frontend — typecheck, tests
+    name: Frontend — lint, typecheck, tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -64,4 +64,5 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test -- --run

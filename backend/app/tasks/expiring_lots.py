@@ -37,6 +37,8 @@ async def _run() -> None:
             )
         )
         for lote, prod in result.all():
+            if lote.fecha_vencimiento is None:
+                continue
             dias_restantes = (lote.fecha_vencimiento - today).days
             severidad = "CRITICAL" if dias_restantes <= 7 else "WARNING"
             detalle = (

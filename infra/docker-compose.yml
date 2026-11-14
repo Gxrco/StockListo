@@ -30,9 +30,11 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379/0
     DEBUG: "true"
   volumes:
-    # Only the source trees. Mounting all of ../backend would drag the host .venv in.
+    # Source trees and test config. Mounting all of ../backend would drag the host .venv in.
     - ../backend/app:/app/app
     - ../backend/alembic:/app/alembic
+    - ../backend/tests:/app/tests
+    - ../backend/pyproject.toml:/app/pyproject.toml
   restart: unless-stopped
 
 services:

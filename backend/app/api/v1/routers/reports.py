@@ -110,6 +110,7 @@ async def report_expiry(
                     "fechaVencimiento": lote.fecha_vencimiento.isoformat(),
                 }
                 for lote, prod in rows
+                if lote.fecha_vencimiento is not None
             ]
         }
 

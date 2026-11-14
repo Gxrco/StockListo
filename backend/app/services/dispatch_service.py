@@ -51,9 +51,7 @@ class DispatchService:
         meta_raw = await self.redis.get(CART_KEY.format(cart_id=cart_id))
         if not meta_raw:
             raise not_found("Carrito")
-        # redis-py types hash commands as `Awaitable[T] | T` so one class can serve
-        # both the sync and async clients; on aioredis.Redis they are always awaitable.
-        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))  # type: ignore[misc]
+        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
         items = [json.loads(v) for v in items_raw.values()]
         return {**json.loads(meta_raw), "cartId": cart_id, "items": items}
 
@@ -115,22 +113,22 @@ class DispatchService:
             "lotes": reserved,
             "expiresAt": expires_at,
         }
-        await self.redis.hset(ITEMS_KEY.format(cart_id=cart_id), line_id, json.dumps(item))  # type: ignore[misc]
+        await self.redis.hset(ITEMS_KEY.format(cart_id=cart_id), line_id, json.dumps(item))
         return item
 
     async def remove_item(self, cart_id: str, line_id: str) -> None:
         items_key = ITEMS_KEY.format(cart_id=cart_id)
-        raw = await self.redis.hget(items_key, line_id)  # type: ignore[misc]
+        raw = await self.redis.hget(items_key, line_id)
         if raw:
             item = json.loads(raw)
             for lot_entry in item.get("lotes", []):
                 await self.redis.delete(
                     LOCK_KEY.format(lote_id=lot_entry["loteId"], cart_id=cart_id)
                 )
-            await self.redis.hdel(items_key, line_id)  # type: ignore[misc]
+            await self.redis.hdel(items_key, line_id)
 
     async def delete_cart(self, cart_id: str) -> None:
-        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))  # type: ignore[misc]
+        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
         for raw in items_raw.values():
             item = json.loads(raw)
             for lot_entry in item.get("lotes", []):

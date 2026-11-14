@@ -55,19 +55,19 @@ Local: SPA on http://localhost:5173, API on http://localhost:8000,
 | Code | Partially bind-mounted (see below) | Baked into the image |
 | Backend image | `Dockerfile` target `dev` | target `runtime`, non-root |
 | Published ports | 5173, 8000, 5432, 6379 | only `HTTP_PORT` |
-| Missing secrets | fall back to defaults | only empty `POSTGRES_PASSWORD` / `REDIS_PASSWORD` abort; `JWT_SECRET` and `BOOTSTRAP_ADMIN_PASSWORD` silently fall back to defaults |
+| Missing secrets | fall back to defaults | an empty `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET` or `BOOTSTRAP_ADMIN_PASSWORD` aborts the deploy (non-empty placeholders copied from `.env.example` are not detected) |
 
 Both run a one-shot **`migrate`** service (`alembic upgrade head`) that `api`, `worker`
 and `beat` wait on via `service_completed_successfully`. Never add `alembic upgrade head`
 back into a service command — that reintroduces the race this design removed.
 
-**What is mounted, and what is baked.** Only `backend/app` and `backend/alembic` are
-mounted into the backend containers (`infra/docker-compose.yml:34-35`). **`backend/tests/`
-and `backend/pyproject.toml` are baked in by `COPY . .`** — after editing a test or a
-`[tool.*]` section, run `dcl up -d --build api` before `dcl exec api pytest` / `mypy`, or
-you are testing the old copy. The frontend mounts only `src`, `index.html`,
-`vite.config.ts` and `tsconfig.json`. The four backend services build separate images, so
-`--build api` leaves `worker`, `beat` and `migrate` on the old image.
+**What is mounted, and what is baked.** The backend containers mount `backend/app`,
+`backend/alembic`, `backend/tests` and `backend/pyproject.toml`, so edited tests and
+`[tool.*]` config are live for `dcl exec api pytest` / `mypy`. A **dependency** change in
+`pyproject.toml` still needs `dcl up -d --build`. The frontend mounts only `src`,
+`index.html`, `vite.config.ts` and `tsconfig.json`. The four backend services build
+separate images, so `--build api` leaves `worker`, `beat` and `migrate` on the old image —
+rebuild them all.
 
 **There is no `frontend/dist` build step in local.** `npm run build` is only for the
 production image. Editing `.tsx` hot-reloads; editing `app/**.py` reloads uvicorn.
@@ -77,30 +77,25 @@ production image. Editing `.tsx` hot-reloads; editing `app/**.py` reloads uvicor
 
 ## Verification
 
-Measured on 2026-11-14 against a freshly rebuilt local stack:
+All green on a freshly rebuilt local stack (T-03 + T-15 merged):
 
 ```bash
 dcl exec api ruff check .          # clean
-dcl exec api mypy app              # 8 errors — see "Dependency drift" below
-dcl exec api pytest                # 18 passed (tests baked into the image!)
-dcl exec api alembic current       # 0005_system_config (head)
+dcl exec api mypy app              # clean (mypy 2.4)
+dcl exec api pytest                # all pass
+dcl exec api alembic current       # head
 
 cd frontend && npm ci              # host node_modules may be from another branch
-npm run typecheck                  # passes
-npm run lint                       # FAILS on main: no eslint.config.js
-npm test -- --run                  # FAILS on main: no test files
+npm run typecheck && npm run lint && npm test && npm run build
 ```
 
-The two frontend failures are fixed on the **unpushed** local branch
-`task/T-03-frontend-test-harness` (see `plan.md` § T-03). Until it merges, report
-before/after rather than claiming green.
+Keep them green. A card that leaves any of these red is not done.
 
-**Dependency drift.** `pyproject.toml` declares dev tools with lower bounds only and
-there is no backend lockfile. mypy is clean in the host `.venv` (mypy 2.1) but a rebuild
-today pulls mypy 2.4 / redis-py 8 / SQLAlchemy 2.1 and reports 8 errors: five now-unused
-`# type: ignore[misc]` on Redis hash calls in `dispatch_service.py`, and three
-`date | None` errors in `tasks/expiring_lots.py:40,44` and `routers/reports.py:110`.
-Fixing this is `plan.md` § T-15.
+**Toolchain.** Dev dependencies in `pyproject.toml` are bounded below the next major
+(`mypy>=2.4,<3`, `ruff>=0.15.15,<1`, `pytest>=9.0.3,<10`, …). There is still no backend
+lockfile, so a minor release can still surface new findings on a rebuild — fix them
+forward, never by loosening config. The host `backend/.venv` holds older tools; trust the
+container.
 
 **pytest runs against the dev database.** Under `dcl exec api pytest`, `DATABASE_URL` is
 the live dev DB `stocklisto`. Each test runs inside one outer transaction that is rolled
@@ -111,9 +106,10 @@ back, so nothing persists — but existing dev rows are visible, so assert relat
 
 **GitHub Actions is disabled at the repository level** (`gh api
 repos/Gxrco/StockListo/actions/permissions` → `{"enabled": false}`). The workflow has
-executed exactly once, on 2026-06-01, and failed. PRs #1 and #2 merged with zero checks,
-and `main` has no branch protection. Every "CI green" criterion in `plan.md` is
-unenforced until someone re-enables Actions. `ci.yml` also has no `npm run lint` step.
+executed exactly once, on 2026-06-01, and failed. PRs merge with zero checks, and `main`
+has no branch protection. Every "CI green" criterion in `plan.md` is unenforced until the
+owner re-enables Actions — run the checks locally and paste the output. `ci.yml` itself is
+correct (backend: ruff, mypy, alembic, pytest; frontend: typecheck, lint, test).
 
 ### Migrations
 
@@ -469,7 +465,8 @@ Fixtures in `tests/conftest.py` — read this before writing a test:
 | `client` | `httpx.AsyncClient` over `ASGITransport(app)`; routers' own `AsyncUnitOfWork()` also land on the shared connection |
 | `as_user(usuario)` | sets `app.dependency_overrides[get_current_user]` — no JWT involved |
 | `admin_user`, `operator_user`, `viewer_user` | **one** committed user per role (not factories) |
-| `redis_client` | opt-in; Redis db 15, flushed before/after; patches **only** `dispatch_service._redis` |
+| `redis_client` | **autouse**; Redis db 15, flushed before/after; patched into both `app.core.redis` (the shared client) and `dispatch_service._redis` |
+| `two_sessions` | two `AsyncUnitOfWork` factories on **separate connections with real commits**, for concurrency tests; teardown deletes every row inserted via the ORM. Do not modify pre-existing rows inside it |
 
 Consequences:
 - Call boundaries are exercised, but a `commit()` is a SAVEPOINT release, not a durable
@@ -478,12 +475,11 @@ Consequences:
 - `expire_on_commit=False` + `session.get()` means objects loaded through `uow` are stale
   after a `client` request changes the row — `await uow.session.refresh(obj)` before
   asserting.
-- **A two-session concurrency test is impossible with these fixtures**: every session
-  shares one connection and one transaction, so `FOR UPDATE` cannot block. It needs a
-  separate fixture with two real connections and real commits plus explicit cleanup —
-  `plan.md` § T-15 builds it.
-- `client` does not depend on `redis_client`; tests that create carts without it write to
-  the real Redis db from `REDIS_URL` (db 0 locally — the Celery broker db).
+- Concurrency (`FOR UPDATE`, double approval) can only be tested with `two_sessions`:
+  the default fixtures put every session on one connection and one transaction.
+- New code that needs Redis must use `app.core.redis.get_redis()`, which the autouse
+  fixture isolates. A client built any other way writes to the real Redis db 0 (the
+  Celery broker db locally).
 - `client` uses `raise_app_exceptions=True`: a non-`Problem` exception raised in a route
   propagates out of `await client.post(...)` instead of returning 500.
 - No `__init__.py` under `tests/`: test file basenames must be unique across directories.
@@ -492,21 +488,22 @@ Consequences:
 
 ## Frontend — vitest
 
-Nothing on `main`. The local branch `task/T-03-frontend-test-harness` adds
-`vitest.config.ts` (jsdom, `@` alias, setup file), `eslint.config.js` (flat config:
-`@eslint/js` + `typescript-eslint` recommended + `react-hooks/rules-of-hooks` and
-`exhaustive-deps` only) and 13 tests (`lib/api.test.ts`, `lib/formatters.test.ts`,
-`components/ui/Button.test.tsx`). Lint runs at **`--max-warnings 85`** — the current
-`no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 85 warnings".
-`vite.config.ts` is infra-owned; vitest config stays in its own file.
+`vitest.config.ts` (jsdom, `@` alias, setup file `src/test/setup.ts`), `eslint.config.js`
+(flat config: `@eslint/js` + `typescript-eslint` recommended + `react-hooks/rules-of-hooks`
+and `exhaustive-deps` only). Tests live next to the code as `*.test.ts(x)`. `npm test` is
+`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 85`** —
+the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 85 warnings";
+lower the ceiling when you remove `any`s. `vite.config.ts` is infra-owned; vitest config
+stays in its own file.
 
 Services take a `uow` in their constructor (`IngressService(uow)`), which is what makes
 them testable without going through HTTP.
 
 # Repository notes
 
-- **Commits**: never add a `Claude-Session:` trailer (see the top of this file). The
-  T-01, T-02 and T-03 commits carry one; do not copy their message format.
+- **Commits**: no AI attribution of any kind — no `Claude-Session:` trailer and no
+  `Co-Authored-By:` line for Claude or Codex (see the top of this file). History was
+  rewritten on 2026-11-14 to remove the ones that had slipped in.
 - **Docs**: only `README.md`, `CLAUDE.md`, `FUTURE.md` and `plan.md` exist, each with a
   distinct job. `BACKEND.md`, `FRONTEND.md` and `DEV_SETUP.md` were deleted on
   2026-08-18. Do not resurrect them; extend the four that remain.
@@ -521,7 +518,9 @@ them testable without going through HTTP.
   build context drags in `backend/.venv` (285 MB of macOS binaries) and
   `frontend/node_modules`, whose darwin-native esbuild and rollup break inside the image.
 - `frontend/package-lock.json` is the real lockfile and both CI and the Docker build
-  depend on it via `npm ci`. **There is no backend lockfile.**
+  depend on it via `npm ci`. There is no backend lockfile (dev tools are bounded ranges).
+- `app/core/redis.py` is the one shared async Redis client. `dispatch_service` still has
+  its own legacy client until T-04 moves it.
 - The host `frontend/node_modules` may have been installed from another branch; run
   `npm ci` before trusting a host `lint`/`test` result.
 - `backend/alembic.ini` has a hardcoded `sqlalchemy.url` that nothing uses —
@@ -532,17 +531,16 @@ them testable without going through HTTP.
 - **Frontend changes not showing**: they should hot-reload. Check `dcl logs -f web`;
   the compose file already sets `VITE_USE_POLLING=1` because Docker Desktop does not
   deliver fsevents reliably. Last resort: `dcl restart web`.
-- **Backend changes not showing**: `uvicorn --reload` only watches `/app`, and only
-  `backend/app` and `backend/alembic` are mounted. `pyproject.toml` and `tests/` need
-  `dcl up -d --build api`. Celery tasks need `dcl restart worker beat`.
-- **Tests pass/fail "for no reason"**: you edited `backend/tests/` and did not rebuild —
-  the container runs the baked copy.
+- **Backend changes not showing**: `uvicorn --reload` only watches `/app`. A dependency
+  change in `pyproject.toml` needs `dcl up -d --build`. Celery tasks need
+  `dcl restart worker beat`.
 - **No low-stock alerts appearing**: check `dcl logs worker` for `attached to a different
   loop`. Use `POST /api/v1/alerts/evaluate` to run the evaluation inline.
 - **Nothing starts**: check `dcl logs migrate`. If the migration fails, `api`, `worker`
   and `beat` never start — by design.
-- **Prod fails with `REDIS_PASSWORD is required`**: `infra/.env` has it empty. Note the
-  inverse: a prod deploy with the example's placeholder `JWT_SECRET` starts fine.
+- **Prod fails with `… is required`**: `infra/.env` has that secret empty. Note the
+  inverse: a prod deploy with the example's *placeholder* values starts fine — change all
+  four by hand.
 - **"El carrito expiró"**: the cart meta key's TTL (`STOCK_LOCK_TTL_SEC`, counted from
   cart *creation*, which the Despacho page does on mount) elapsed. The per-line countdown
   in the drawer counts from add time, so it can show minutes left on an expired cart. The
