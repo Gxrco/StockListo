@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint . --report-unused-disable-directives --max-warnings 85",
+    "lint": "eslint . --report-unused-disable-directives --max-warnings 56",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
