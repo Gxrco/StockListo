@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.models.lote import Lote
 from app.repositories.base_repo import BaseRepository
@@ -11,14 +12,24 @@ from app.repositories.base_repo import BaseRepository
 class LoteRepository(BaseRepository[Lote]):
     model = Lote
 
+    async def get_for_update(self, id: uuid.UUID) -> Lote | None:
+        result = await self.session.execute(
+            select(Lote)
+            .where(Lote.id == id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
+
     async def list_active_for_product(self, producto_id: uuid.UUID) -> list[Lote]:
-        """Returns active lots ordered FIFO (expiry ASC NULLS LAST, ingress ASC)."""
+        """Returns active lots ordered FEFO (expiry ASC NULLS LAST, ingress ASC)."""
         result = await self.session.execute(
             select(Lote)
             .where(
                 Lote.id_producto == producto_id,
                 Lote.cantidad_actual > 0,
                 Lote.activo.is_(True),
+                or_(Lote.fecha_vencimiento.is_(None), Lote.fecha_vencimiento >= date.today()),
             )
             .order_by(Lote.fecha_vencimiento.asc().nullslast(), Lote.fecha_ingreso.asc())
         )
