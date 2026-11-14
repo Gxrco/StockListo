@@ -4,6 +4,7 @@ import uuid
 from datetime import date
 
 from sqlalchemy import or_, select
+from sqlalchemy.orm import selectinload
 
 from app.models.lote import Lote
 from app.repositories.base_repo import BaseRepository
@@ -38,7 +39,11 @@ class LoteRepository(BaseRepository[Lote]):
     async def list_for_product(
         self, producto_id: uuid.UUID, active_only: bool = False
     ) -> list[Lote]:
-        stmt = select(Lote).where(Lote.id_producto == producto_id)
+        stmt = (
+            select(Lote)
+            .options(selectinload(Lote.proveedor))
+            .where(Lote.id_producto == producto_id)
+        )
         if active_only:
             stmt = stmt.where(Lote.cantidad_actual > 0, Lote.activo.is_(True))
         result = await self.session.execute(

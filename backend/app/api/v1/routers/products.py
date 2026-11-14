@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from collections.abc import Awaitable
+from datetime import date
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.problems import conflict, not_found
+from app.core.problems import conflict, forbidden, not_found
+from app.core.redis import get_redis
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
+from app.models.lote import Lote
 from app.models.producto import Producto
-from app.schemas.producto import ProductoCreate, ProductoRead, ProductoUpdate
+from app.schemas.producto import LoteRead, LoteUpdate, ProductoCreate, ProductoRead, ProductoUpdate
 
 router = APIRouter()
 AnyAuth = Annotated[CurrentUser, Depends(get_current_user)]
@@ -62,15 +66,19 @@ async def get_product(product_id: uuid.UUID, _: AnyAuth) -> dict:
 
 
 @router.patch("/{product_id}")
-async def update_product(product_id: uuid.UUID, body: ProductoUpdate, _: AdminOrOp) -> dict:
+async def update_product(product_id: uuid.UUID, body: ProductoUpdate, user: AdminOrOp) -> dict:
     async with AsyncUnitOfWork() as uow:
         p = await uow.productos.find_by_id(product_id)
         if not p:
             raise not_found("Producto")
+        if body.activo is not None and user.role != "ADMIN":
+            raise forbidden("Solo ADMIN puede cambiar el estado del producto.")
+        if body.id_categoria is not None and not await uow.categorias.find_by_id(body.id_categoria):
+            raise not_found("Categoría")
         for field, val in body.model_dump(exclude_none=True, by_alias=False).items():
             setattr(p, field, val)
         await uow.commit()
-        return {"data": {"id": str(p.id), "nombre": p.nombre}}
+        return {"data": {"id": str(p.id), "nombre": p.nombre, "activo": p.activo}}
 
 
 @router.delete("/{product_id}", status_code=204)
@@ -108,26 +116,69 @@ async def get_product_lots(
     product_id: uuid.UUID,
     _: AnyAuth,
     active_only: bool = Query(default=True, alias="activeOnly"),
+    include: Literal["all"] | None = None,
 ) -> dict:
     async with AsyncUnitOfWork() as uow:
         p = await uow.productos.find_by_id(product_id)
         if not p:
             raise not_found("Producto")
-        lotes = await uow.lotes.list_for_product(product_id, active_only=active_only)
-        return {
-            "data": [
-                {
-                    "id": str(lote.id),
-                    "cantidadActual": lote.cantidad_actual,
-                    "cantidadInicial": lote.cantidad_inicial,
-                    "unidadesPorCaja": lote.unidades_por_caja,
-                    "costoUnitario": str(lote.costo_unitario),
-                    "fechaVencimiento": lote.fecha_vencimiento.isoformat()
-                    if lote.fecha_vencimiento
-                    else None,
-                    "fechaIngreso": lote.fecha_ingreso.isoformat(),
-                    "numeroFactura": lote.numero_factura,
-                }
-                for lote in lotes
-            ]
-        }
+        lotes = await uow.lotes.list_for_product(
+            product_id, active_only=False if include == "all" else active_only
+        )
+        return {"data": [_lot_response(lote) for lote in lotes]}
+
+
+def _lot_response(lote: Lote) -> dict:
+    estado: Literal["ACTIVO", "AGOTADO", "VENCIDO", "INACTIVO"] = (
+        "INACTIVO"
+        if not lote.activo
+        else "AGOTADO"
+        if lote.cantidad_actual == 0
+        else "VENCIDO"
+        if lote.fecha_vencimiento and lote.fecha_vencimiento < date.today()
+        else "ACTIVO"
+    )
+    return LoteRead(
+        id=lote.id,
+        cantidad_actual=lote.cantidad_actual,
+        cantidad_inicial=lote.cantidad_inicial,
+        unidades_por_caja=lote.unidades_por_caja,
+        costo_unitario=lote.costo_unitario,
+        fecha_vencimiento=lote.fecha_vencimiento,
+        fecha_ingreso=lote.fecha_ingreso,
+        numero_factura=lote.numero_factura,
+        descripcion=lote.descripcion,
+        activo=lote.activo,
+        proveedor_nombre=lote.proveedor.nombre if lote.proveedor else None,
+        estado_lote=estado,
+    ).model_dump(by_alias=True, mode="json")
+
+
+@router.patch("/{product_id}/lots/{lote_id}")
+async def update_lot(
+    product_id: uuid.UUID,
+    lote_id: uuid.UUID,
+    body: LoteUpdate,
+    _: Annotated[CurrentUser, Depends(require_role("ADMIN"))],
+) -> dict:
+    async with AsyncUnitOfWork() as uow:
+        lote = await uow.lotes.get_for_update(lote_id)
+        if not lote or lote.id_producto != product_id:
+            raise not_found("Lote")
+        if body.activo is False:
+            redis = get_redis()
+            reservations = await cast(Awaitable[dict], redis.hgetall(f"reserva:lote:{lote_id}"))
+            live_carts = 0
+            for cart_id, units in reservations.items():
+                if isinstance(cart_id, bytes):
+                    cart_id = cart_id.decode()
+                if int(units) > 0 and await redis.exists(f"cart:{cart_id}:meta"):
+                    live_carts += 1
+            if live_carts:
+                raise conflict(f"El lote tiene reservas activas en {live_carts} carrito(s).")
+        for field, value in body.model_dump(exclude_unset=True).items():
+            setattr(lote, field, value)
+        await uow.commit()
+        # Load supplier through the repository, avoiding async lazy relationship access.
+        lotes = await uow.lotes.list_for_product(product_id)
+        return {"data": _lot_response(next(item for item in lotes if item.id == lote_id))}
