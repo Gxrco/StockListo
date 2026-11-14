@@ -1,3 +1,6 @@
+import { useCartStore } from "./cartStore";
+import { useAlertStore } from "./alertStore";
+import { queryClient } from "@/lib/queryClient";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -28,7 +31,20 @@ export const useAuthStore = create<AuthState>()(
       tokens: null,
       login: (user, tokens) => set({ user, tokens }),
       setTokens: (tokens) => set({ tokens }),
-      logout: () => set({ user: null, tokens: null }),
+      logout: () => {
+        const refreshToken = useAuthStore.getState().tokens?.refreshToken;
+        if (refreshToken) {
+          void fetch("/api/v1/auth/logout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refreshToken }),
+          }).catch(() => undefined);
+        }
+        set({ user: null, tokens: null });
+        useCartStore.getState().clearCart();
+        useAlertStore.getState().setUnreadCount(0);
+        queryClient.clear();
+      },
     }),
     { name: "stocklisto-auth" },
   ),

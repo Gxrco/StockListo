@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currency, formatDate, formatDateTime } from "./formatters";
+import { currency, decimalAdd, decimalMul, decimalDiv, compareDecimal, formatDate, formatDateTime } from "./formatters";
 
 describe("currency", () => {
   it("formats a numeric string without ever passing through a JS number for the caller", () => {
@@ -7,7 +7,8 @@ describe("currency", () => {
   });
 
   it("formats a plain number the same way", () => {
-    expect(currency(1234.5)).toBe("Q 1,234.50");
+    expect(currency(1234)).toBe("Q 1,234.00");
+    expect(currency(1234.5)).toBe("—");
   });
 
   it("accepts a custom currency symbol", () => {
@@ -29,5 +30,31 @@ describe("formatDateTime", () => {
   it("renders a date and time", () => {
     const out = formatDateTime("2026-03-05T14:30:00Z");
     expect(out).toMatch(/2026/);
+  });
+});
+
+describe("decimal helpers", () => {
+  it("adds and multiplies exactly", () => {
+    expect(decimalAdd("0.1", "0.2")).toBe("0.3");
+    expect(decimalAdd("-2.50", "1.25")).toBe("-1.25");
+    expect(decimalMul("12.5000", 3)).toBe("37.5000");
+    expect(decimalMul("-0.1", "0.2")).toBe("-0.02");
+    expect(decimalAdd("9007199254740993", "1")).toBe("9007199254740994");
+  });
+  it("rounds ties away from zero", () => {
+    expect(decimalDiv("1", "8", 2)).toBe("0.13");
+    expect(decimalDiv("-1", "8", 2)).toBe("-0.13");
+    expect(decimalDiv("1", "-8", 2)).toBe("-0.13");
+    expect(decimalDiv("1", "3", 4)).toBe("0.3333");
+    expect(currency("999.995")).toBe("Q 1,000.00");
+    expect(currency("-1.005")).toBe("Q -1.01");
+    expect(currency("x")).toBe("—");
+    expect(() => decimalDiv("1", "0", 2)).toThrow();
+  });
+  it("compares decimal values, including negative and padded values", () => {
+    expect(compareDecimal("9.0000", "12.5000")).toBe(-1);
+    expect(compareDecimal("12.5000", "9.0000")).toBe(1);
+    expect(compareDecimal("-12.5", "-9")).toBe(-1);
+    expect(compareDecimal("9.0", "9.0000")).toBe(0);
   });
 });

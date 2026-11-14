@@ -1,11 +1,11 @@
 /**
  * 4-step ingress wizard:
- *  Step 1 — Search / select product (or create new inline)
+ *  Step 1 — Search / select an existing product
  *  Step 2 — Lot details (supplier, cajas, unidades/caja, factura, vencimiento)
  *  Step 3 — Costs (toggle total ↔ unitario, live preview)
  *  Step 4 — Confirmation summary → POST /stock-ingress
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
-import { currency } from "@/lib/formatters";
+import { currency, compareDecimal, decimalDiv, decimalMul } from "@/lib/formatters";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
@@ -32,12 +32,16 @@ const step2Schema = z.object({
 
 const step3Schema = z.object({
   costMode: z.enum(["total", "unitario"]),
-  costoTotal: z.coerce.number().optional(),
-  costoUnitario: z.coerce.number().optional(),
+  costoTotal: z.string().optional(),
+  costoUnitario: z.string().optional(),
 }).refine(
-  (d) => (d.costMode === "total" ? (d.costoTotal ?? 0) > 0 : (d.costoUnitario ?? 0) > 0),
-  { message: "Ingresa un costo válido mayor a 0" },
+  (d) => validCost(d.costMode === "total" ? d.costoTotal : d.costoUnitario),
+  { message: "Ingresa un costo válido mayor a 0", path: ["costMode"] },
 );
+
+function validCost(value: string | undefined): boolean {
+  return !!value && /^\d+(?:\.\d+)?$/.test(value) && compareDecimal(value, "0") > 0;
+}
 
 type Step2Data = z.infer<typeof step2Schema>;
 type Step3Data = z.infer<typeof step3Schema>;
@@ -166,12 +170,14 @@ function Step1({
 
 function Step2({
   producto,
+  saved,
   onNext,
   onBack,
 }: {
   producto: NonNullable<WizardData["producto"]>;
+  saved: Step2Data | null;
   onNext: (data: Step2Data) => void;
-  onBack: () => void;
+  onBack: (data: Step2Data) => void;
 }) {
   const { data: suppliersData } = useQuery({
     queryKey: ["suppliers"],
@@ -182,8 +188,9 @@ function Step2({
   const {
     register,
     handleSubmit,
+    getValues,
     formState: { errors },
-  } = useForm<Step2Data>({ resolver: zodResolver(step2Schema), defaultValues: { unidadesPorCaja: 1 } });
+  } = useForm<Step2Data>({ resolver: zodResolver(step2Schema), defaultValues: saved ?? { unidadesPorCaja: 1 } });
 
   return (
     <form onSubmit={handleSubmit(onNext)} className="space-y-5">
@@ -249,7 +256,7 @@ function Step2({
       </div>
 
       <div className="flex justify-between pt-2">
-        <Button type="button" variant="ghost" onClick={onBack}>Atrás</Button>
+        <Button type="button" variant="ghost" onClick={() => onBack(getValues())}>Atrás</Button>
         <Button type="submit" variant="primary">Continuar</Button>
       </div>
     </form>
@@ -260,12 +267,14 @@ function Step2({
 
 function Step3({
   step2,
+  saved,
   onNext,
   onBack,
 }: {
   step2: Step2Data;
+  saved: Step3Data | null;
   onNext: (data: Step3Data) => void;
-  onBack: () => void;
+  onBack: (data: Step3Data) => void;
 }) {
   const totalUnidades = step2.cantidadCajas * step2.unidadesPorCaja;
 
@@ -273,21 +282,23 @@ function Step3({
     register,
     handleSubmit,
     watch,
+    getValues,
     setValue,
     formState: { errors },
   } = useForm<Step3Data>({
     resolver: zodResolver(step3Schema),
-    defaultValues: { costMode: "total" },
+    defaultValues: saved ?? { costMode: "total" },
   });
 
   const costMode = watch("costMode");
-  const costoTotal = watch("costoTotal") ?? 0;
-  const costoUnitario = watch("costoUnitario") ?? 0;
+  const costoTotal = watch("costoTotal") ?? "";
+  const costoUnitario = watch("costoUnitario") ?? "";
 
-  const preview =
-    costMode === "total"
-      ? { unitario: totalUnidades > 0 ? costoTotal / totalUnidades : 0, total: costoTotal }
-      : { unitario: costoUnitario, total: costoUnitario * totalUnidades };
+  const selectedCost = costMode === "total" ? costoTotal : costoUnitario;
+  const safeCost = validCost(selectedCost) ? selectedCost : "0";
+  const preview = costMode === "total"
+    ? { unitario: decimalDiv(safeCost, String(totalUnidades), 4), total: safeCost }
+    : { unitario: safeCost, total: decimalMul(safeCost, totalUnidades) };
 
   return (
     <form onSubmit={handleSubmit(onNext)} className="space-y-5">
@@ -320,26 +331,26 @@ function Step3({
         <Input
           label="Costo total del lote (Q)"
           type="number"
-          step="0.01"
-          min={0.01}
+          step="any"
+          min="0"
           placeholder="500.00"
-          error={errors.costoTotal?.message ?? errors.root?.message}
+          error={errors.costoTotal?.message ?? errors.costMode?.message}
           {...register("costoTotal")}
         />
       ) : (
         <Input
           label="Costo por unidad (Q)"
           type="number"
-          step="0.01"
-          min={0.01}
+          step="any"
+          min="0"
           placeholder="20.00"
-          error={errors.costoUnitario?.message ?? errors.root?.message}
+          error={errors.costoUnitario?.message ?? errors.costMode?.message}
           {...register("costoUnitario")}
         />
       )}
 
       {/* Live preview */}
-      {(preview.total > 0 || preview.unitario > 0) && (
+      {(compareDecimal(preview.total, "0") > 0 || compareDecimal(preview.unitario, "0") > 0) && (
         <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-2 gap-4">
           <div>
             <p className="text-[11px] uppercase text-gray-400 font-semibold tracking-wide">Costo unitario</p>
@@ -357,7 +368,7 @@ function Step3({
       )}
 
       <div className="flex justify-between pt-2">
-        <Button type="button" variant="ghost" onClick={onBack}>Atrás</Button>
+        <Button type="button" variant="ghost" onClick={() => onBack(getValues())}>Atrás</Button>
         <Button type="submit" variant="primary">Revisar</Button>
       </div>
     </form>
@@ -380,12 +391,12 @@ function Step4({
   const totalUnidades = wizard.step2.cantidadCajas * wizard.step2.unidadesPorCaja;
   const costoTotal =
     wizard.step3.costMode === "total"
-      ? (wizard.step3.costoTotal ?? 0)
-      : (wizard.step3.costoUnitario ?? 0) * totalUnidades;
+      ? (wizard.step3.costoTotal ?? "0")
+      : decimalMul(wizard.step3.costoUnitario ?? "0", totalUnidades);
   const costoUnitario =
     wizard.step3.costMode === "unitario"
-      ? (wizard.step3.costoUnitario ?? 0)
-      : costoTotal / totalUnidades;
+      ? (wizard.step3.costoUnitario ?? "0")
+      : decimalDiv(costoTotal, String(totalUnidades), 4);
 
   const rows = [
     { label: "Producto", value: wizard.producto.nombre },
@@ -439,11 +450,16 @@ export function IngressWizardDialog({ open, onClose }: Props) {
   const [step, setStep] = useState(0);
   const [wizard, setWizard] = useState<WizardData>({ producto: null, step2: null, step3: null });
 
-  const handleClose = () => {
-    onClose();
-    // Reset after close animation
-    setTimeout(() => { setStep(0); setWizard({ producto: null, step2: null, step3: null }); }, 300);
-  };
+  useEffect(() => {
+    if (open) return;
+    const timer = setTimeout(() => {
+      setStep(0);
+      setWizard({ producto: null, step2: null, step3: null });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  const handleClose = () => { onClose(); };
 
   const mutation = useMutation({
     mutationFn: (payload: object) => api.post("/stock-ingress", payload),
@@ -508,15 +524,17 @@ export function IngressWizardDialog({ open, onClose }: Props) {
         {step === 1 && wizard.producto && (
           <Step2
             producto={wizard.producto}
+            saved={wizard.step2}
             onNext={(data) => { setWizard((w) => ({ ...w, step2: data })); setStep(2); }}
-            onBack={() => setStep(0)}
+            onBack={(data) => { setWizard((w) => ({ ...w, step2: data })); setStep(0); }}
           />
         )}
         {step === 2 && wizard.step2 && (
           <Step3
             step2={wizard.step2}
+            saved={wizard.step3}
             onNext={(data) => { setWizard((w) => ({ ...w, step3: data })); setStep(3); }}
-            onBack={() => setStep(1)}
+            onBack={(data) => { setWizard((w) => ({ ...w, step3: data })); setStep(1); }}
           />
         )}
         {step === 3 && wizard.producto && wizard.step2 && wizard.step3 && (

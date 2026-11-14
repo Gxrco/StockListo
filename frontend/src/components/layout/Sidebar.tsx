@@ -54,7 +54,9 @@ export function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-6">
-        {NAV_SECTIONS.map((section) => (
+        {NAV_SECTIONS.map((section) => ({ ...section,
+          items: section.items.filter((item) => !item.roles || (user && item.roles.includes(user.rol))),
+        })).filter((section) => section.items.length > 0).map((section) => (
           <div key={section.label}>
             <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
               {section.label}

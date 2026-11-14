@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/stores/authStore";
+import { useCartStore } from "@/stores/cartStore";
+import { useAlertStore } from "@/stores/alertStore";
+import { queryClient } from "@/lib/queryClient";
 import { ApiError, api } from "./api";
 
 function jsonResponse(status: number, body: unknown, contentType = "application/json") {
@@ -74,11 +77,61 @@ describe("api", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(401, { type: "unauthorized" }))
-      .mockResolvedValueOnce(jsonResponse(401, { type: "invalid_credentials" }));
+      .mockResolvedValueOnce(jsonResponse(401, { type: "invalid_credentials" }))
+      .mockResolvedValue(jsonResponse(204, null));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(api.get("/products")).rejects.toBeInstanceOf(ApiError);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(useAuthStore.getState().tokens).toBeNull();
   });
+  it("shares one refresh among three concurrent 401s", async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/auth/refresh")) {
+        await Promise.resolve();
+        return jsonResponse(200, { accessToken: "access-2", refreshToken: "refresh-2" });
+      }
+      return (init.headers as Record<string, string>).Authorization === "Bearer access-1"
+        ? jsonResponse(401, { type: "unauthorized" })
+        : jsonResponse(200, { data: "ok" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(Promise.all([api.get("/a"), api.get("/b"), api.get("/c")]))
+      .resolves.toEqual([{ data: "ok" }, { data: "ok" }, { data: "ok" }]);
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/auth/refresh"))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it("logs out once after concurrent refresh failure and clears session data", async () => {
+    useCartStore.getState().setCartId("previous-cart");
+    useAlertStore.getState().setUnreadCount(5);
+    queryClient.setQueryData(["private"], "previous-user");
+    const logout = vi.spyOn(useAuthStore.getState(), "logout");
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/logout")) return jsonResponse(204, null);
+      return jsonResponse(401, { type: "unauthorized" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const results = await Promise.allSettled([api.get("/a"), api.get("/b"), api.get("/c")]);
+    expect(results.every((result) => result.status === "rejected")).toBe(true);
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/auth/refresh"))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/auth/logout"))).toHaveLength(1);
+    expect(useAuthStore.getState().tokens).toBeNull();
+    expect(useCartStore.getState().cartId).toBeNull();
+    expect(useCartStore.getState().items).toEqual([]);
+    expect(useAlertStore.getState().unreadCount).toBe(0);
+    expect(queryClient.getQueryData(["private"])).toBeUndefined();
+    expect(JSON.parse(sessionStorage.getItem("stocklisto-cart")!).state.cartId).toBeNull();
+  });
+
+  it("does not refresh again when the replay also returns 401", async () => {
+    const fetchMock = vi.fn(async (url: string) => url.endsWith("/auth/refresh")
+      ? jsonResponse(200, { accessToken: "access-2", refreshToken: "refresh-2" })
+      : jsonResponse(401, { type: "unauthorized" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.get("/products")).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
 });

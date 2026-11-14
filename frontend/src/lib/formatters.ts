@@ -1,8 +1,60 @@
 const CURRENCY_SYMBOL = import.meta.env.VITE_CURRENCY_SYMBOL ?? "Q";
 
-export function currency(amount: number | string, symbol = CURRENCY_SYMBOL): string {
-  const n = typeof amount === "string" ? parseFloat(amount) : amount;
-  return `${symbol} ${n.toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function parseDecimal(value: string): { units: bigint; scale: number } {
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(value)) throw new Error("Invalid decimal");
+  const [integer, fraction = ""] = value.split(".");
+  return { units: BigInt(integer + fraction), scale: fraction.length };
+}
+
+function power(scale: number): bigint {
+  return 10n ** BigInt(scale);
+}
+
+function decimalString(units: bigint, scale: number): string {
+  const sign = units < 0n ? "-" : "";
+  const digits = (units < 0n ? -units : units).toString().padStart(scale + 1, "0");
+  return sign + (scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits);
+}
+
+export function decimalAdd(a: string, b: string): string {
+  const x = parseDecimal(a), y = parseDecimal(b);
+  const scale = Math.max(x.scale, y.scale);
+  return decimalString(x.units * power(scale - x.scale) + y.units * power(scale - y.scale), scale);
+}
+
+export function decimalMul(a: string, intOrDecimal: string | number): string {
+  if (typeof intOrDecimal === "number" && !Number.isSafeInteger(intOrDecimal)) throw new Error("Expected safe integer");
+  const x = parseDecimal(a), y = parseDecimal(String(intOrDecimal));
+  return decimalString(x.units * y.units, x.scale + y.scale);
+}
+
+// Round to nearest, with exact ties away from zero (including negative values).
+export function decimalDiv(a: string, b: string, scale: number): string {
+  if (!Number.isSafeInteger(scale) || scale < 0) throw new Error("Invalid scale");
+  const x = parseDecimal(a), y = parseDecimal(b);
+  if (y.units === 0n) throw new Error("Division by zero");
+  const numerator = x.units * power(y.scale + scale);
+  const denominator = y.units * power(x.scale);
+  const negative = (numerator < 0n) !== (denominator < 0n);
+  const n = numerator < 0n ? -numerator : numerator;
+  const d = denominator < 0n ? -denominator : denominator;
+  const rounded = n / d + (n % d * 2n >= d ? 1n : 0n);
+  return decimalString(negative ? -rounded : rounded, scale);
+}
+
+export function compareDecimal(a: string, b: string): -1 | 0 | 1 {
+  const difference = parseDecimal(decimalAdd(a, decimalMul(b, -1))).units;
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}
+
+export function currency(value: string | number, symbol = CURRENCY_SYMBOL): string {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) return "—";
+  try {
+    const [integer, fraction] = decimalDiv(String(value), "1", 2).split(".");
+    return `${symbol} ${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
+  } catch {
+    return "—";
+  }
 }
 
 export function formatDate(iso: string): string {
