@@ -1,10 +1,4 @@
-/**
- * 4-step ingress wizard:
- *  Step 1 — Search / select an existing product
- *  Step 2 — Lot details (supplier, cajas, unidades/caja, factura, vencimiento)
- *  Step 3 — Costs (toggle total ↔ unitario, live preview)
- *  Step 4 — Confirmation summary → POST /stock-ingress
- */
+import { Title, Description } from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -16,16 +10,19 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
-import { currency, compareDecimal, decimalDiv, decimalMul } from "@/lib/formatters";
+import { currency, compareDecimal, decimalDiv, decimalMul, decimalAdd } from "@/lib/formatters";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
+
+import { Select } from "@/components/ui/Select";
+import { DataTable } from "@/components/ui/DataTable";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
 
 const step2Schema = z.object({
-  proveedorId: z.string().optional(),
   cantidadCajas: z.coerce.number({ required_error: "Requerido" }).int().positive("Debe ser > 0"),
   unidadesPorCaja: z.coerce.number({ required_error: "Requerido" }).int().min(1, "Mínimo 1"),
-  numeroFactura: z.string().optional(),
   fechaVencimiento: z.string().optional(),
   descripcion: z.string().optional(),
 });
@@ -48,6 +45,8 @@ type Step3Data = z.infer<typeof step3Schema>;
 
 // ── Wizard state ──────────────────────────────────────────────────────────────
 
+type Product = { id: string; nombre: string; codigo: string; unidadBase: string; categoria?: { nombre: string }; stockActual?: number };
+type Envelope<T> = { data: T };
 interface WizardData {
   producto: { id: string; nombre: string; codigo: string; unidadBase: string } | null;
   step2: Step2Data | null;
@@ -92,11 +91,12 @@ function Step1({
   onSelect: (p: WizardData["producto"]) => void;
 }) {
   const [q, setQ] = useState("");
+  const [creating, setCreating] = useState(false);
   const debouncedQ = useDebouncedValue(q.trim(), 300);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["products", "search", debouncedQ],
-    queryFn: () => api.get<any>(`/products?status=active&q=${encodeURIComponent(debouncedQ)}&perPage=10`),
+    queryFn: () => api.get<Envelope<Product[]>>(`/products?status=active&q=${encodeURIComponent(debouncedQ)}&perPage=10`),
     staleTime: 5_000,
   });
 
@@ -120,16 +120,16 @@ function Step1({
         />
       </div>
 
+      {isError && <p role="alert">No se pudieron cargar los productos. <Button onClick={() => void refetch()}>Reintentar</Button></p>}
+      {creating && <InlineProduct onSelect={onSelect} onCancel={() => setCreating(false)} />}
       {/* Results */}
       <div className="border border-gray-200 rounded-card divide-y divide-gray-50 max-h-64 overflow-y-auto">
         {isLoading ? (
-          <p className="px-4 py-3 text-sm text-gray-400">Buscando...</p>
+          <Skeleton className="h-16 w-full" />
         ) : products.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-gray-400">
-            {debouncedQ ? `Sin resultados para "${debouncedQ}"` : "Sin productos activos"}
-          </p>
+          <div className="p-4"><EmptyState title="Sin productos" description={debouncedQ ? `Sin resultados para "${debouncedQ}"` : "Sin productos activos"} /><Button onClick={() => setCreating(true)}>Crear producto</Button></div>
         ) : (
-          products.map((p: any) => (
+          products.map((p: Product) => (
             <button
               key={p.id}
               onClick={() =>
@@ -179,12 +179,6 @@ function Step2({
   onNext: (data: Step2Data) => void;
   onBack: (data: Step2Data) => void;
 }) {
-  const { data: suppliersData } = useQuery({
-    queryKey: ["suppliers"],
-    queryFn: () => api.get<any>("/suppliers"),
-  });
-  const suppliers = suppliersData?.data ?? [];
-
   const {
     register,
     handleSubmit,
@@ -199,26 +193,6 @@ function Step2({
         <p className="text-xs text-gray-400 mt-0.5">
           Ingresando a: <span className="font-medium text-gray-600">{producto.nombre}</span>
         </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">Proveedor</label>
-          <select
-            {...register("proveedorId")}
-            className="w-full h-10 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
-          >
-            <option value="">Sin proveedor</option>
-            {suppliers.map((s: any) => (
-              <option key={s.id} value={s.id}>{s.nombre}</option>
-            ))}
-          </select>
-        </div>
-        <Input
-          label="N° Factura"
-          placeholder="FAC-001"
-          {...register("numeroFactura")}
-        />
       </div>
 
       <div className="grid grid-cols-2 gap-4">
@@ -250,6 +224,7 @@ function Step2({
         />
         <Input
           label="Descripción (opcional)"
+          maxLength={255}
           placeholder="Notas del lote..."
           {...register("descripcion")}
         />
@@ -375,67 +350,42 @@ function Step3({
   );
 }
 
-// ── Step 4: Confirmation ──────────────────────────────────────────────────────
+type CompleteLine = { producto: NonNullable<WizardData["producto"]>; step2: Step2Data; step3: Step3Data };
+function lineTotal(line: CompleteLine) {
+  return line.step3.costMode === "total" ? line.step3.costoTotal ?? "0"
+    : decimalMul(line.step3.costoUnitario ?? "0", line.step2.cantidadCajas * line.step2.unidadesPorCaja);
+}
 
-function Step4({
-  wizard,
-  onConfirm,
-  onBack,
-  isLoading,
-}: {
-  wizard: { producto: NonNullable<WizardData["producto"]>; step2: Step2Data; step3: Step3Data };
-  onConfirm: () => void;
-  onBack: () => void;
-  isLoading: boolean;
-}) {
-  const totalUnidades = wizard.step2.cantidadCajas * wizard.step2.unidadesPorCaja;
-  const costoTotal =
-    wizard.step3.costMode === "total"
-      ? (wizard.step3.costoTotal ?? "0")
-      : decimalMul(wizard.step3.costoUnitario ?? "0", totalUnidades);
-  const costoUnitario =
-    wizard.step3.costMode === "unitario"
-      ? (wizard.step3.costoUnitario ?? "0")
-      : decimalDiv(costoTotal, String(totalUnidades), 4);
-
-  const rows = [
-    { label: "Producto", value: wizard.producto.nombre },
-    { label: "Código", value: wizard.producto.codigo },
-    { label: "Cajas", value: String(wizard.step2.cantidadCajas) },
-    { label: "Unidades/caja", value: String(wizard.step2.unidadesPorCaja) },
-    { label: "Total unidades", value: String(totalUnidades) },
-    { label: "Factura", value: wizard.step2.numeroFactura ?? "—" },
-    { label: "Vencimiento", value: wizard.step2.fechaVencimiento ?? "—" },
-    { label: "Costo unitario", value: currency(costoUnitario) },
-    { label: "Costo total", value: currency(costoTotal) },
-  ];
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-base font-semibold text-gray-800">Confirmar ingreso</h2>
-        <p className="text-xs text-gray-400 mt-0.5">Revisa los datos antes de confirmar</p>
-      </div>
-
-      <div className="border border-gray-100 rounded-card divide-y divide-gray-50">
-        {rows.map(({ label, value }) => (
-          <div key={label} className="flex items-center justify-between px-4 py-2.5">
-            <span className="text-xs text-gray-500">{label}</span>
-            <span className="text-sm font-medium text-gray-800">{value}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex justify-between pt-2">
-        <Button type="button" variant="ghost" onClick={onBack} disabled={isLoading}>
-          Atrás
-        </Button>
-        <Button variant="accent" onClick={onConfirm} loading={isLoading}>
-          Confirmar ingreso
-        </Button>
-      </div>
-    </div>
-  );
+function InlineProduct({ onSelect, onCancel }: { onSelect: (p: Product) => void; onCancel: () => void }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState("");
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["categories"], queryFn: () => api.get<Envelope<{id: string; nombre: string}[]>>("/categories"),
+  });
+  const mutation = useMutation({
+    mutationFn: (body: object) => api.post<Envelope<Product>>("/products", body),
+    onSuccess: (res) => { void qc.invalidateQueries({queryKey: ["products"]}); onSelect(res.data); },
+    onError: (e) => setError(e instanceof ApiError ? e.problem.detail : "Error al crear producto"),
+  });
+  return <form className="space-y-3 border rounded-card p-4" onSubmit={(e) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    mutation.mutate({codigo: form.get("codigo"), nombre: form.get("nombre"),
+      idCategoria: form.get("idCategoria"), unidadBase: form.get("unidadBase"),
+      stockMinimo: Number(form.get("stockMinimo"))});
+  }}>
+    <h3>Crear producto</h3>
+    <Input label="Código" name="codigo" required maxLength={60} />
+    <Input label="Nombre" name="nombre" required maxLength={200} />
+    {isLoading ? <Skeleton className="h-10" /> : <Select label="Categoría" name="idCategoria" required placeholder="Seleccionar categoría"
+      options={(data?.data ?? []).map(c => ({value:c.id, label:c.nombre}))} />}
+    {isError && <Button type="button" onClick={() => void refetch()}>Reintentar categorías</Button>}
+    <Input label="Unidad base" name="unidadBase" defaultValue="unidad" required />
+    <Input label="Stock mínimo" name="stockMinimo" type="number" min={0} step={1} defaultValue={0} required />
+    {error && <p role="alert">{error}</p>}
+    <Button type="button" onClick={onCancel}>Cancelar</Button>
+    <Button type="submit" loading={mutation.isPending} disabled={isLoading || isError}>Crear y seleccionar</Button>
+  </form>;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -448,12 +398,19 @@ interface Props {
 export function IngressWizardDialog({ open, onClose }: Props) {
   const qc = useQueryClient();
   const [step, setStep] = useState(0);
+  const [lines, setLines] = useState<CompleteLine[]>([]);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [proveedorId, setProveedorId] = useState("");
+  const [numeroFactura, setNumeroFactura] = useState("");
+  const [fecha, setFecha] = useState("");
+  const suppliers = useQuery({queryKey: ["suppliers"], queryFn: () => api.get<Envelope<{id: string; nombre: string}[]>>("/suppliers")});
   const [wizard, setWizard] = useState<WizardData>({ producto: null, step2: null, step3: null });
 
   useEffect(() => {
     if (open) return;
     const timer = setTimeout(() => {
       setStep(0);
+      setLines([]); setEditing(null); setProveedorId(""); setNumeroFactura(""); setFecha("");
       setWizard({ producto: null, step2: null, step3: null });
     }, 350);
     return () => clearTimeout(timer);
@@ -462,8 +419,8 @@ export function IngressWizardDialog({ open, onClose }: Props) {
   const handleClose = () => { onClose(); };
 
   const mutation = useMutation({
-    mutationFn: (payload: object) => api.post("/stock-ingress", payload),
-    onSuccess: (res: any) => {
+    mutationFn: (payload: object) => api.post<Envelope<{requiresAuthorization?: boolean}>>("/stock-ingress/batch", payload),
+    onSuccess: (res) => {
       if (res?.data?.requiresAuthorization) {
         toast.info("Ingreso enviado para autorización del administrador");
       } else {
@@ -481,38 +438,31 @@ export function IngressWizardDialog({ open, onClose }: Props) {
   });
 
   const handleConfirm = () => {
-    const { producto, step2, step3 } = wizard;
-    if (!producto || !step2 || !step3) return;
-
-    const payload: Record<string, unknown> = {
-      productoId: producto.id,
-      cantidadCajas: step2.cantidadCajas,
-      unidadesPorCaja: step2.unidadesPorCaja,
-      numeroFactura: step2.numeroFactura || undefined,
-      fechaVencimiento: step2.fechaVencimiento || undefined,
-      descripcion: step2.descripcion || undefined,
-      proveedorId: step2.proveedorId || undefined,
-    };
-    if (step3.costMode === "total") {
-      payload.costoTotal = step3.costoTotal;
-    } else {
-      payload.costoUnitario = step3.costoUnitario;
-    }
-    mutation.mutate(payload);
+    if (!lines.length) return;
+    mutation.mutate({
+      header: { proveedorId: proveedorId || null, numeroFactura: numeroFactura || null, fecha: fecha || null },
+      lineas: lines.map(({producto, step2, step3}) => ({
+        productoId: producto.id, cantidadCajas: step2.cantidadCajas, unidadesPorCaja: step2.unidadesPorCaja,
+        fechaVencimiento: step2.fechaVencimiento || null, descripcion: step2.descripcion || null,
+        ...(step3.costMode === "total" ? {costoTotal: step3.costoTotal} : {costoUnitario: step3.costoUnitario}),
+      })),
+    });
   };
 
   return (
     <Modal open={open} onClose={handleClose}>
       <ModalHeader>
         <div className="flex items-center justify-between pr-8">
-          <span className="text-sm font-semibold text-gray-500 uppercase tracking-wide">
-            Nuevo ingreso de producto
-          </span>
+          <Title className="text-sm font-semibold text-gray-500 uppercase tracking-wide">
+            Nuevo ingreso de productos
+          </Title>
           <StepDots current={step} total={4} />
+          <Description className="sr-only">Agrega líneas y confirma una factura de ingreso.</Description>
         </div>
       </ModalHeader>
 
       <ModalBody>
+        {step !== 3 && lines.length > 0 && <Button onClick={() => {setEditing(null); setWizard({producto:null, step2:null, step3:null}); setStep(3);}}>Volver a la factura</Button>}
         {step === 0 && (
           <Step1
             onSelect={(p) => {
@@ -533,18 +483,45 @@ export function IngressWizardDialog({ open, onClose }: Props) {
           <Step3
             step2={wizard.step2}
             saved={wizard.step3}
-            onNext={(data) => { setWizard((w) => ({ ...w, step3: data })); setStep(3); }}
+            onNext={(data) => {
+              if (!wizard.producto || !wizard.step2) return;
+              const line = {producto: wizard.producto, step2: wizard.step2, step3: data};
+              setLines(old => editing === null ? [...old, line] : old.map((l, i) => i === editing ? line : l));
+              setEditing(null); setWizard({producto: null, step2: null, step3: null}); setStep(3);
+            }}
             onBack={(data) => { setWizard((w) => ({ ...w, step3: data })); setStep(1); }}
           />
         )}
-        {step === 3 && wizard.producto && wizard.step2 && wizard.step3 && (
-          <Step4
-            wizard={{ producto: wizard.producto, step2: wizard.step2, step3: wizard.step3 }}
-            onConfirm={handleConfirm}
-            onBack={() => setStep(2)}
-            isLoading={mutation.isPending}
-          />
-        )}
+        {step === 3 && <div className="space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-gray-800">Revisar factura · {lines.length} líneas</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Proveedor, factura y líneas del ingreso</p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <div>
+              <Select label="Proveedor" value={proveedorId} onChange={e => setProveedorId(e.target.value)}
+                placeholder="Sin proveedor" options={(suppliers.data?.data ?? []).map(p => ({value:p.id, label:p.nombre}))} />
+              {suppliers.isError && <Button onClick={() => void suppliers.refetch()}>Reintentar proveedores</Button>}
+            </div>
+            <Input label="N° Factura" maxLength={60} value={numeroFactura} onChange={e => setNumeroFactura(e.target.value)} />
+            <Input label="Fecha de ingreso" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+          </div>
+          <DataTable rowKey={l => lines.indexOf(l)} rows={lines} columns={[
+            {id:"producto", header:"Producto", cell:l => l.producto.nombre},
+            {id:"unidades", header:"Unidades", cell:l => l.step2.cantidadCajas * l.step2.unidadesPorCaja},
+            {id:"unitario", header:"Costo unitario", cell:l => currency(decimalDiv(lineTotal(l), String(l.step2.cantidadCajas * l.step2.unidadesPorCaja), 4))},
+            {id:"total", header:"Total", cell:l => currency(lineTotal(l))},
+            {id:"acciones", header:"Acciones", cell:l => <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={() => {setEditing(lines.indexOf(l)); setWizard(l); setStep(0);}}>Editar</Button>
+              <Button variant="outline" size="sm" className="text-[hsl(var(--error))]" disabled={mutation.isPending} onClick={() => setLines(old => old.filter(item => item !== l))}>Quitar</Button>
+            </div>},
+          ]} />
+          <p className="text-right text-sm font-semibold">Total factura: {currency(lines.reduce((sum,l) => decimalAdd(sum, lineTotal(l)), "0"))}</p>
+          <div className="flex justify-between gap-3 pt-2">
+            <Button variant="ghost" disabled={lines.length >= 100 || mutation.isPending} onClick={() => {setWizard({producto:null, step2:null, step3:null}); setStep(0);}}>Agregar línea</Button>
+            <Button variant="accent" disabled={!lines.length} loading={mutation.isPending} onClick={handleConfirm}>Confirmar ingreso</Button>
+          </div>
+        </div>}
       </ModalBody>
     </Modal>
   );

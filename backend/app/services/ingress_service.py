@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.core.policy import load_policy, needs_authorization
@@ -12,6 +12,7 @@ from app.core.problems import invalid_credentials, not_found, validation_error
 from app.db.uow import AsyncUnitOfWork
 from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex
+from app.schemas.ingress import StockIngressBatchCreate
 
 
 class IngressService:
@@ -92,6 +93,95 @@ class IngressService:
         await self.uow.commit()
         return result
 
+    async def _validate_batch(self, body: StockIngressBatchCreate) -> None:
+        if body.header.proveedor_id and not await self.uow.proveedores.find_by_id(
+            body.header.proveedor_id
+        ):
+            raise not_found("Proveedor")
+        for line in body.lineas:
+            self._validate_ingress(
+                line.cantidad_cajas,
+                line.unidades_por_caja,
+                line.costo_total,
+                line.costo_unitario,
+                line.fecha_vencimiento,
+            )
+            producto = await self.uow.productos.find_by_id(line.producto_id)
+            if not producto or not producto.activo:
+                raise not_found("Producto")
+
+    async def register_batch(
+        self, body: StockIngressBatchCreate, usuario_id: uuid.UUID, usuario_role: str
+    ) -> dict:
+        await self._validate_batch(body)
+        totals = [
+            self._ingress_totals(
+                line.cantidad_cajas, line.unidades_por_caja, line.costo_total, line.costo_unitario
+            )
+            for line in body.lineas
+        ]
+        units = sum(item[0] for item in totals)
+        amount = sum((item[1] for item in totals), Decimal("0"))
+        policy = await load_policy(self.uow)
+        if needs_authorization(usuario_role, "INGRESO", units, amount, policy):
+            usuario = await self.uow.usuarios.find_by_id(usuario_id)
+            if not usuario or not usuario.activo:
+                raise invalid_credentials("Inicia sesión de nuevo.")
+            payload = {
+                "version": 2,
+                "tipo": "INGRESO_LOTE",
+                "usuarioId": str(usuario_id),
+                **body.model_dump(mode="json", by_alias=True),
+            }
+            detalle = (
+                f"Ingreso pendiente: {len(body.lineas)} líneas, "
+                f"factura {body.header.numero_factura or 'S/N'} — "
+                f"solicitado por {self._usuario_nombre(usuario)}"
+            )[:500]
+            alerta = await self.uow.alertas.create_auth_alert(
+                tipo="INGRESO_PENDIENTE",
+                severidad="INFO",
+                detalle=detalle,
+                payload_json=json.dumps(payload),
+                id_usuario_solicitante=usuario_id,
+                id_producto=None,
+            )
+            result = {"requiresAuthorization": True, "alertaId": str(alerta.id)}
+        else:
+            result = await self._execute_batch(body, usuario_id, None)
+        await self.uow.commit()
+        return result
+
+    async def _execute_batch(
+        self,
+        body: StockIngressBatchCreate,
+        usuario_id: uuid.UUID,
+        approver_id: uuid.UUID | None,
+    ) -> dict:
+        # Validate every line before writing, including dates at approval time.
+        await self._validate_batch(body)
+        for producto_id in sorted({line.producto_id for line in body.lineas}):
+            producto = await self.uow.productos.get_for_update(producto_id)
+            if not producto or not producto.activo:
+                raise not_found("Producto")
+        results = []
+        for line in body.lineas:
+            results.append(
+                await self._execute_ingress(
+                    **line.model_dump(),
+                    usuario_id=usuario_id,
+                    approver_id=approver_id,
+                    proveedor_id=body.header.proveedor_id,
+                    numero_factura=body.header.numero_factura,
+                    fecha=body.header.fecha,
+                )
+            )
+        return {
+            "lineas": results,
+            "cantidadUnidades": sum(line["cantidadUnidades"] for line in results),
+            "costoTotal": str(sum((Decimal(line["costoTotal"]) for line in results), Decimal("0"))),
+        }
+
     @staticmethod
     def _validate_ingress(
         cantidad_cajas: int,
@@ -108,12 +198,17 @@ class IngressService:
             raise validation_error("Se requiere costo_total o costo_unitario.")
         if costo_total is not None and costo_unitario is not None:
             raise validation_error("Proporciona solo costo_total o costo_unitario, no ambos.")
+        for cost in (costo_total, costo_unitario):
+            if cost is not None and (not cost.is_finite() or cost <= 0):
+                raise validation_error("El costo debe ser mayor a 0.")
         if fecha_vencimiento and fecha_vencimiento <= date.today():
             raise validation_error("fecha_vencimiento debe ser posterior a hoy.")
 
     async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
         """Execute a previously stored pending ingress payload."""
-        from decimal import Decimal
+        if payload.get("version") == 2 and payload.get("tipo") == "INGRESO_LOTE":
+            body = StockIngressBatchCreate.model_validate(payload)
+            return await self._execute_batch(body, uuid.UUID(payload["usuarioId"]), approver_id)
 
         return await self._execute_ingress(
             producto_id=uuid.UUID(payload["productoId"]),
@@ -147,6 +242,7 @@ class IngressService:
         fecha_vencimiento: date | None,
         numero_factura: str | None,
         descripcion: str | None,
+        fecha: date | None = None,
     ) -> dict:
         self._validate_ingress(
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
@@ -186,6 +282,8 @@ class IngressService:
             fecha_vencimiento=fecha_vencimiento,
             descripcion=descripcion,
         )
+        if fecha is not None:
+            lote.fecha_ingreso = datetime.combine(fecha, time.min, tzinfo=UTC)
         await self.uow.lotes.add(lote)
 
         old_stock = producto.stock_actual
