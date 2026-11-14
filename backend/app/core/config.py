@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,8 +25,6 @@ class Settings(BaseSettings):
 
     # Stock
     STOCK_LOCK_TTL_SEC: int = 900
-    DISPATCH_AUTH_THRESHOLD_UNITS: int = 500
-    DISPATCH_AUTH_THRESHOLD_AMOUNT: Decimal = Decimal("10000.00")
 
     # Bootstrap
     BOOTSTRAP_ADMIN_PASSWORD: str = "Admin1234!"

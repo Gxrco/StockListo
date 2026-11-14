@@ -12,6 +12,7 @@ from typing import cast
 import redis.asyncio as aioredis
 
 from app.core.config import settings
+from app.core.policy import load_policy, needs_authorization
 from app.core.problems import (
     forbidden,
     invalid_credentials,
@@ -129,7 +130,15 @@ class DispatchService:
             Awaitable[dict], self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
         )
         items = [json.loads(v) for v in items_raw.values()]
-        return {**json.loads(meta_raw), "cartId": cart_id, "items": items}
+        expires_at = await self._expires_at(cart_id)
+        return {**meta, "cartId": cart_id, "items": items, "expiresAt": expires_at}
+
+    async def _expires_at(self, cart_id: str) -> float:
+        now = datetime.now(UTC).timestamp()
+        ttl = await get_redis().ttl(CART_KEY.format(cart_id=cart_id))
+        if ttl < 0:
+            raise not_found("Carrito")
+        return now + ttl
 
     async def add_item(
         self,
@@ -182,7 +191,7 @@ class DispatchService:
             raise not_found("Carrito")
         if result == "stock":
             raise out_of_stock("No hay stock disponible para la presentación solicitada.")
-        return json.loads(result)
+        return {**json.loads(result), "expiresAt": await self._expires_at(cart_id)}
 
     @staticmethod
     def _cart_keys(cart_id: str) -> list[str]:
@@ -222,13 +231,16 @@ class DispatchService:
 
         total_unidades = sum(i["cantidad"] for i in items)
         total_costo = sum(
-            Decimal(lot["costoUnitario"]) * lot["cantidad"]
-            for item in items
-            for lot in item["lotes"]
+            (
+                Decimal(lot["costoUnitario"]) * lot["cantidad"]
+                for item in items
+                for lot in item["lotes"]
+            ),
+            Decimal("0"),
         )
 
-        # OPERATOR → create pending authorization alert, don't touch stock
-        if usuario_role != "ADMIN":
+        policy = await load_policy(self.uow)
+        if needs_authorization(usuario_role, "DESPACHO", total_unidades, total_costo, policy):
             usuario = await self.uow.usuarios.find_by_id(usuario_id)
             if not usuario or not usuario.activo:
                 raise invalid_credentials(
@@ -269,7 +281,6 @@ class DispatchService:
                 "alertaId": str(alerta.id),
             }
 
-        # ADMIN → execute immediately
         result = await self._execute_dispatch(
             items=items,
             usuario_id=usuario_id,

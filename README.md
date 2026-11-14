@@ -177,7 +177,6 @@ Un solo archivo, `infra/.env`, sirve a los dos stacks. La plantilla comentada es
 | `VITE_API_PROXY_TARGET` / `VITE_USE_POLLING` | `http://localhost:8000` / desactivado | El compose local las fija a `http://api:8000` / `1` para el proxy y el polling de Vite. |
 | `WEB_PORT` / `API_PORT` / `POSTGRES_PORT` / `REDIS_PORT` | `5173` / `8000` / `5432` / `6379` | Solo local |
 | `HTTP_PORT` / `API_WORKERS` / `CELERY_CONCURRENCY` | `80` / `2` / `4` | Solo prod |
-| `DISPATCH_AUTH_THRESHOLD_UNITS` / `_AMOUNT` | `500` / `10000.00` | ⚠️ Declaradas, **ningún servicio las lee** — ver `plan.md` § T-05 (tareas) / § T-09 (servicios) |
 
 `DATABASE_URL` y `REDIS_URL` **no** están en `.env` a propósito: cada compose las
 deriva de las variables de arriba, porque el hostname y la contraseña de Redis

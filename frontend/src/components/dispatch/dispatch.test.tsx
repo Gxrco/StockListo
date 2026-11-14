@@ -1,0 +1,88 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CartDrawer } from "./CartDrawer";
+import { ProductDispatchDialog } from "./ProductDispatchDialog";
+import { useCartStore } from "@/stores/cartStore";
+import { toast } from "@/components/ui/Toast";
+import { api, ApiError } from "@/lib/api";
+vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
+vi.mock("@/components/ui/Toast", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() } }));
+const item = { lineId: "line", productoId: "p", productoNombre: "Producto", cantidad: 75, cantidadSolicitada: 3, unit: "caja", expiresAt: 9999999999, lotes: [{ loteId: "lot", cantidad: 75, unidadesPorCaja: 25, cantidadPresentacion: 3, costoUnitario: "0.1000" }] };
+const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>;
+beforeEach(() => { vi.resetAllMocks(); useCartStore.getState().clearCart(); vi.mocked(api.get).mockImplementation(async (path) => path.includes("lots?") ? { data: [{ id: "lot", unidadesPorCaja: 25, cantidadActual: 100, fechaVencimiento: null, costoUnitario: "0.1" }] } : { data: { items: [item] } }); });
+it("shows requested boxes separately from resolved units and lot packaging", async () => {
+  useCartStore.setState({ cartId: "cart", items: [item] });
+  render(<CartDrawer open onClose={() => {}} />, { wrapper });
+  expect(screen.getByText("3 cajas solicitadas · 75 unidades resueltas")).toBeInTheDocument();
+  expect(screen.getByText(/75 unidades · 25 uds\/caja · 3 cajas/)).toBeInTheDocument();
+  expect(screen.queryByText("75 cajas")).not.toBeInTheDocument();
+});
+it("deletes reservations before creating a replacement on Vaciar", async () => {
+  useCartStore.setState({ cartId: "cart", items: [item] });
+  vi.mocked(api.delete).mockResolvedValue(undefined);
+  vi.mocked(api.post).mockResolvedValue({ data: { cartId: "new" } });
+  render(<CartDrawer open onClose={() => {}} />, { wrapper });
+  fireEvent.click(screen.getByText("Vaciar carrito"));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/dispatch-carts"));
+  expect(api.delete).toHaveBeenCalledWith("/dispatch-carts/cart");
+  expect(vi.mocked(api.delete).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.post).mock.invocationCallOrder[0]);
+});
+it("resets presentation and quantity when switching products", async () => {
+  const product = { id: "p", nombre: "Uno", codigo: "1", stockActual: 100, unidadBase: "unidad", costoPromedioPonderado: "0.1" };
+  const view = render(<ProductDispatchDialog product={product} cartId="cart" onClose={() => {}} />, { wrapper });
+  await screen.findByText(/100 uds disponibles/);
+  fireEvent.click(screen.getByText("Caja (según lote)"));
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "3" } });
+  view.rerender(<ProductDispatchDialog product={{ ...product, id: "p2", nombre: "Dos" }} cartId="cart" onClose={() => {}} />);
+  expect(screen.getByRole("spinbutton")).toHaveValue(1);
+  expect(screen.getByText("1 unidad")).toBeInTheDocument();
+});
+
+it("shows separate conversions for differently packed lots", () => {
+  const mixed = { ...item, cantidad: 65, lotes: [
+    { loteId: "a", cantidad: 25, unidadesPorCaja: 25, cantidadPresentacion: 1, costoUnitario: "0.1" },
+    { loteId: "b", cantidad: 40, unidadesPorCaja: 20, cantidadPresentacion: 2, costoUnitario: "0.2" },
+  ] };
+  useCartStore.setState({ cartId: "cart", items: [mixed] });
+  render(<CartDrawer open onClose={() => {}} />, { wrapper });
+  expect(screen.getByText("3 cajas solicitadas · 65 unidades resueltas")).toBeInTheDocument();
+  expect(screen.getByText(/25 unidades · 25 uds\/caja · 1 cajas/)).toBeInTheDocument();
+  expect(screen.getByText(/40 unidades · 20 uds\/caja · 2 cajas/)).toBeInTheDocument();
+});
+
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it("formats one cart countdown and replaces an expired cart even when delete returns 404", async () => {
+  useCartStore.setState({ cartId: "cart", items: [item] });
+  const start = Date.now();
+  vi.mocked(api.get).mockImplementation(async (path) => ({ data: {
+    items: path.endsWith("/cart") ? [item] : [],
+    expiresAt: start / 1000 + (path.endsWith("/cart") ? 872 : 1800),
+  } }));
+  vi.mocked(api.delete).mockRejectedValue(new ApiError({ type: "not_found", title: "No encontrado", status: 404, detail: "Carrito" }));
+  vi.mocked(api.post).mockResolvedValue({ data: { cartId: "new" } });
+  render(<CartDrawer open onClose={() => {}} />, { wrapper });
+  expect(await screen.findByText("Reservado por 14:32")).toBeInTheDocument();
+  expect(screen.getAllByText(/Reservado por/)).toHaveLength(1);
+  vi.spyOn(Date, "now").mockReturnValue(start + 873000);
+  await waitFor(() => expect(useCartStore.getState().cartId).toBe("new"), { timeout: 2500 });
+  expect(api.delete).toHaveBeenCalledTimes(1);
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.delete).toHaveBeenCalledWith("/dispatch-carts/cart");
+  expect(api.post).toHaveBeenCalledWith("/dispatch-carts");
+  expect(toast.info).toHaveBeenCalledWith("El carrito expiró; vuelve a agregar los productos.");
+  expect(useCartStore.getState().items).toEqual([]);
+});
+
+it("refreshes the cart countdown after removing an item", async () => {
+  useCartStore.setState({ cartId: "cart", items: [item] });
+  vi.mocked(api.get).mockResolvedValueOnce({ data: { items: [item], expiresAt: Date.now() / 1000 + 60 } });
+  vi.mocked(api.get).mockResolvedValue({ data: { items: [], expiresAt: Date.now() / 1000 + 900 } });
+  vi.mocked(api.delete).mockResolvedValue(undefined);
+  render(<CartDrawer open onClose={() => {}} />, { wrapper });
+  await screen.findByText("Reservado por 01:00");
+  fireEvent.click(screen.getByText("Quitar"));
+  expect(await screen.findByText("Reservado por 15:00")).toBeInTheDocument();
+});

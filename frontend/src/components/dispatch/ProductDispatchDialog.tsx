@@ -1,17 +1,11 @@
-/**
- * Per-product dispatch modal:
- *  - Shows active lots FIFO with expiry dates
- *  - Toggle Unidades / Cajas with live cost recalculation
- *  - Calls POST /dispatch-carts/{cartId}/items
- *  - On 409 lock_conflict shows inline warning
- */
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart, Package, AlertTriangle } from "lucide-react";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
-import { currency, formatDate } from "@/lib/formatters";
+import { currency, decimalAdd, decimalMul, formatDate } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { toast } from "@/components/ui/Toast";
 
@@ -31,24 +25,37 @@ interface Props {
   onClose: () => void;
 }
 
-export function ProductDispatchDialog({ product, cartId, onClose }: Props) {
+export function ProductDispatchDialog(props: Props) {
+  return <ProductDialog key={props.product?.id ?? "closed"} {...props} />;
+}
+
+function ProductDialog({ product, cartId, onClose }: Props) {
+  const qc = useQueryClient();
   const [unit, setUnit] = useState<"unidad" | "caja">("unidad");
   const [cantidad, setCantidad] = useState(1);
   const [lockError, setLockError] = useState<string | null>(null);
   const { setCartId, addItem, clearCart } = useCartStore();
 
-  const { data: lotsData } = useQuery({
+  const { data: lotsData, isPending: lotsPending, error: lotsError } = useQuery({
     queryKey: ["products", product?.id, "lots"],
-    queryFn: () => api.get<any>(`/products/${product!.id}/lots?activeOnly=true`),
+    queryFn: () => api.get<{ data: Array<{ id: string; unidadesPorCaja: number; cantidadActual: number; fechaVencimiento: string | null; costoUnitario: string }> }>(`/products/${product!.id}/lots?activeOnly=true`),
     enabled: !!product,
   });
 
   const lots = lotsData?.data ?? [];
-  const firstLot = lots[0];
-  const unidadesPorCaja = firstLot?.unidadesPorCaja ?? 1;
-  const costoUnitario = parseFloat(firstLot?.costoUnitario ?? product?.costoPromedioPonderado ?? "0");
-  const costoEnUnidades = unit === "caja" ? costoUnitario * unidadesPorCaja : costoUnitario;
-  const totalCosto = costoEnUnidades * cantidad;
+  // Preview follows FEFO and each lot's own packaging. Reservations remain authoritative.
+  const availableLots = lots.filter((l) => !l.fechaVencimiento || l.fechaVencimiento >= new Date().toISOString().slice(0, 10))
+    .sort((a, b) => (a.fechaVencimiento ?? "9999").localeCompare(b.fechaVencimiento ?? "9999"));
+  let remaining = cantidad;
+  let resolvedUnits = 0;
+  let totalCosto = "0";
+  for (const lot of availableLots) {
+    const packaging = unit === "caja" ? lot.unidadesPorCaja : 1;
+    const count = Math.min(remaining, Math.floor(lot.cantidadActual / packaging));
+    resolvedUnits += count * packaging;
+    totalCosto = decimalAdd(totalCosto, decimalMul(lot.costoUnitario, count * packaging));
+    remaining -= count;
+  }
 
   const addMutation = useMutation({
     mutationFn: async () => {
@@ -87,14 +94,18 @@ export function ProductDispatchDialog({ product, cartId, onClose }: Props) {
     },
     onSuccess: (item) => {
       addItem(item);
+      qc.invalidateQueries({ queryKey: ["dispatch-cart"] });
       toast.success(`${product?.nombre} agregado al carrito`);
       onClose();
     },
     onError: (e) => {
       if (e instanceof ApiError) {
-        if (e.problem.type === "lock_conflict") {
+        if (e.problem.type === "out_of_stock") {
+          setLockError(e.problem.detail);
+        } else if (e.problem.type === "validation_error") {
           setLockError(e.problem.detail);
         } else {
+          if (["forbidden", "invalid_credentials"].includes(e.problem.type)) clearCart();
           toast.error(e.problem.detail);
         }
       } else {
@@ -105,10 +116,9 @@ export function ProductDispatchDialog({ product, cartId, onClose }: Props) {
 
   if (!product) return null;
 
-  const maxCantidad = unit === "caja"
-    ? Math.floor(product.stockActual / unidadesPorCaja)
-    : product.stockActual;
-  const isUnavailable = maxCantidad < 1;
+  const maxCantidad = availableLots.reduce((sum, lot) => sum + (unit === "caja"
+    ? Math.floor(lot.cantidadActual / lot.unidadesPorCaja) : lot.cantidadActual), 0);
+  const isUnavailable = maxCantidad < 1 || lotsPending || !!lotsError;
 
   return (
     <Modal open={!!product} onClose={onClose}>
@@ -118,8 +128,8 @@ export function ProductDispatchDialog({ product, cartId, onClose }: Props) {
             <Package size={18} className="text-[hsl(var(--primary))]" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-gray-800">{product.nombre}</h2>
-            <p className="text-xs text-gray-400">{product.codigo} · {product.categoria?.nombre}</p>
+            <Dialog.Title className="text-base font-semibold text-gray-800">{product.nombre}</Dialog.Title>
+            <Dialog.Description className="text-xs text-gray-400">{product.codigo} · {product.categoria?.nombre}</Dialog.Description>
           </div>
         </div>
       </ModalHeader>
@@ -139,26 +149,27 @@ export function ProductDispatchDialog({ product, cartId, onClose }: Props) {
           <div className="bg-gray-50 rounded-btn p-3 text-center">
             <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo prom.</p>
             <p className="text-lg font-bold text-[hsl(var(--primary))] mt-0.5">
-              {currency(parseFloat(product.costoPromedioPonderado ?? "0"))}
+              {currency(product.costoPromedioPonderado ?? "0")}
             </p>
           </div>
         </div>
 
-        {/* Lots FIFO */}
+        {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
+        {/* Lots FEFO */}
         {lots.length > 0 && (
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lotes disponibles (FIFO)</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lotes disponibles (FEFO)</p>
             <div className="divide-y divide-gray-50 border border-gray-100 rounded-btn">
-              {lots.slice(0, 4).map((l: any) => (
+              {availableLots.map((l) => (
                 <div key={l.id} className="flex items-center justify-between px-3 py-2">
                   <div>
-                    <p className="text-xs font-medium text-gray-700">{l.cantidadActual} uds disponibles</p>
+                    <p className="text-xs font-medium text-gray-700">{l.cantidadActual} uds disponibles · {l.unidadesPorCaja} uds/caja</p>
                     <p className="text-[11px] text-gray-400">
                       {l.fechaVencimiento ? `Vence: ${formatDate(l.fechaVencimiento)}` : "Sin vencimiento"}
                     </p>
                   </div>
                   <span className="text-xs font-semibold text-[hsl(var(--primary))]">
-                    {currency(parseFloat(l.costoUnitario))}
+                    {currency(l.costoUnitario)}
                   </span>
                 </div>
               ))}
@@ -179,7 +190,7 @@ export function ProductDispatchDialog({ product, cartId, onClose }: Props) {
                   unit === u ? "bg-white text-gray-800 shadow-sm" : "text-gray-500 hover:text-gray-700"
                 }`}
               >
-                {u === "caja" ? `Caja (${unidadesPorCaja} uds)` : "Unidad"}
+                {u === "caja" ? "Caja (según lote)" : "Unidad"}
               </button>
             ))}
           </div>
@@ -220,12 +231,12 @@ export function ProductDispatchDialog({ product, cartId, onClose }: Props) {
           <div>
             <p className="text-xs text-gray-500">
               {cantidad} {unit}{cantidad > 1 ? "s" : ""}
-              {unit === "caja" ? ` × ${unidadesPorCaja} uds = ${cantidad * unidadesPorCaja} unidades` : ""}
+              {unit === "caja" ? ` ≈ ${resolvedUnits} unidades (según lotes)` : ""}
             </p>
-            <p className="text-xs text-gray-400">{currency(costoEnUnidades)} c/u</p>
+            <p className="text-xs text-gray-400">Estimación FEFO; se confirma al reservar</p>
           </div>
           <div className="text-right">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo total</p>
+            <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo estimado</p>
             <p className="text-2xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</p>
           </div>
         </div>

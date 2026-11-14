@@ -246,7 +246,7 @@ async def test_concurrent_ingresses_sum_stock_and_cost(two_sessions, monkeypatch
     async def register(factory, costo):
         async with factory() as uow:
             return await IngressService(uow).register(
-                **ingreso(producto_id, usuario_id, costo_total=Decimal(costo))
+                **ingreso(producto_id, usuario_id, costo_total=Decimal(costo)), usuario_role="ADMIN"
             )
 
     await asyncio.wait_for(
@@ -262,7 +262,7 @@ async def test_concurrent_ingresses_sum_stock_and_cost(two_sessions, monkeypatch
 async def test_dispatch_approval_rejects_inactive_entities(client, uow, as_user, inactive):
     producto_id, usuario_id = await seed(uow)
     as_user(await uow.usuarios.find_by_id(usuario_id))
-    await IngressService(uow).register(**ingreso(producto_id, usuario_id))
+    await IngressService(uow).register(**ingreso(producto_id, usuario_id), usuario_role="ADMIN")
     service = DispatchService(uow)
     cart = await service.create_cart(usuario_id)
     await service.add_item(cart["cartId"], producto_id, 1, "unidad", usuario_id)

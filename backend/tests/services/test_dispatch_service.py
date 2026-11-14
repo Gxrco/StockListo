@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -298,3 +298,33 @@ async def test_operator_detail_fits_and_payload_keeps_full_list(uow, operator_us
     payload = json.loads(alerta.payload_json)
     assert len(payload["items"]) == 4
     assert len(payload["productoNombre"]) > 500
+
+
+async def test_cart_expiry_tracks_meta_ttl_and_add_refresh(uow, admin_user):
+    producto, _ = await seed(uow, [(10, 1, None)])
+    service = DispatchService(uow)
+    cart_id = await cart(service, admin_user)
+    now = datetime.now(UTC).timestamp()
+    initial = await service.get_cart(cart_id, admin_user.id)
+    assert now < initial["expiresAt"] <= datetime.now(UTC).timestamp() + CART_TTL
+    # Age the reservation without sleeping for the stock lock duration.
+    await get_redis().expire(f"cart:{cart_id}:meta", CART_TTL - 5)
+    aged = await service.get_cart(cart_id, admin_user.id)
+    item = await add(service, cart_id, producto, admin_user, 1)
+    refreshed = await service.get_cart(cart_id, admin_user.id)
+    assert refreshed["expiresAt"] > aged["expiresAt"] + 4
+    assert item["expiresAt"] > aged["expiresAt"] + 4
+
+
+@pytest.mark.parametrize("ttl", [-2, -1])
+async def test_cart_missing_or_persistent_meta_is_not_found(uow, admin_user, ttl):
+    service = DispatchService(uow)
+    cart_id = await cart(service, admin_user)
+    key = f"cart:{cart_id}:meta"
+    if ttl == -2:
+        await get_redis().delete(key)
+    else:
+        await get_redis().persist(key)
+    with pytest.raises(Problem) as error:
+        await service.get_cart(cart_id, admin_user.id)
+    assert error.value.type == "not_found"
