@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 
 from app.core.problems import conflict, not_found, validation_error
-from app.core.security import CurrentUser, require_role
+from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.alerta_sistema import AlertaSistema
 from app.schemas.common import CamelModel
@@ -87,6 +89,51 @@ async def list_alerts(
         return {
             "data": [_serialize_alert(a) for a in alerts],
             "meta": {"unreadCount": unread},
+        }
+
+
+def _request_totals(a: AlertaSistema) -> dict:
+    try:
+        payload = json.loads(a.payload_json or "{}")
+        if not isinstance(payload, dict):
+            return {"totalUnidades": None, "totalCosto": None}
+        units = payload.get("totalUnidades")
+        if units is None and a.tipo == "INGRESO_PENDIENTE":
+            units = payload["cantidadCajas"] * payload["unidadesPorCaja"]
+        cost = payload.get("totalCosto", payload.get("costoTotal"))
+        if cost is None and payload.get("costoUnitario") is not None and units is not None:
+            cost = Decimal(str(payload["costoUnitario"])) * Decimal(str(units))
+        return {"totalUnidades": units, "totalCosto": str(cost) if cost is not None else None}
+    except (ValueError, TypeError, KeyError, InvalidOperation):
+        return {"totalUnidades": None, "totalCosto": None}
+
+
+@router.get("/mine")
+async def list_my_alerts(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    limit: int = Query(default=50, ge=1, le=200),
+    cursor: str | None = None,
+) -> dict:
+    position = None
+    if cursor:
+        try:
+            timestamp, alert_id = cursor.rsplit("|", 1)
+            created_at = datetime.fromisoformat(timestamp)
+            if created_at.tzinfo is None:
+                raise ValueError
+            position = (created_at, uuid.UUID(alert_id))
+        except ValueError:
+            raise validation_error("Cursor de solicitudes inválido.") from None
+    async with AsyncUnitOfWork() as uow:
+        rows = await uow.alertas.list_for_requester(uuid.UUID(current_user.id), limit + 1, position)
+        page = rows[:limit]
+        next_cursor = None
+        if len(rows) > limit:
+            last = page[-1]
+            next_cursor = f"{last.created_at.isoformat()}|{last.id}"
+        return {
+            "data": [{**_serialize_alert(a), **_request_totals(a)} for a in page],
+            "meta": {"limit": limit, "nextCursor": next_cursor},
         }
 
 

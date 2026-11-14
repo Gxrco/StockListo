@@ -1,7 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Package, ArrowDownToLine, ArrowUpFromLine,
-  BookOpen, Bell, BarChart3, Users, Settings, LogOut, ShieldCheck
+  ClipboardList, BookOpen, Bell, BarChart3, Users, Settings, LogOut, ShieldCheck
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
@@ -23,6 +23,7 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
       { href: "/inventario", icon: Package, label: "Inventario" },
       { href: "/ingreso", icon: ArrowDownToLine, label: "Ingreso", roles: ["ADMIN", "OPERATOR"] },
       { href: "/despacho", icon: ArrowUpFromLine, label: "Despacho", roles: ["ADMIN", "OPERATOR"] },
+      { href: "/mis-solicitudes", icon: ClipboardList, label: "Mis solicitudes", roles: ["ADMIN", "OPERATOR"] },
       { href: "/kardex", icon: BookOpen, label: "Kardex" },
     ],
   },

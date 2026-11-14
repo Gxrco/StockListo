@@ -10,6 +10,7 @@ import Inventario from "@/pages/Inventario";
 import Ingreso from "@/pages/Ingreso";
 import Despacho from "@/pages/Despacho";
 import Kardex from "@/pages/Kardex";
+import MisSolicitudes from "@/pages/MisSolicitudes";
 import Alertas from "@/pages/Alertas";
 import Reportes from "@/pages/Reportes";
 import Usuarios from "@/pages/Usuarios";
@@ -49,6 +50,10 @@ export const router = createBrowserRouter([
         ),
       },
       { path: "kardex/:productId?", element: <Kardex /> },
+      {
+        path: "mis-solicitudes",
+        element: <RequireRole roles={["ADMIN", "OPERATOR"]}><MisSolicitudes /></RequireRole>,
+      },
       {
         path: "alertas",
         element: (
