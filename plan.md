@@ -142,8 +142,14 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-12 | Dashboard and settings honesty | ✅ merged — no inert controls; `alertas*Pendiente` badged; supplier email round-trips |
 | T-13 | Alerts fire when they should, once | ✅ merged — migration `0007_alert_lots`; re-fire on worsening; per-lot expiry; one "low" definition |
 | T-14 | Reports: aggregates, pagination, exports, Kardex paging | ✅ merged — dashboard = 2 SQL queries; CSV/XLSX exports; exact Kardex balances per page |
-| — | **wave 6 open** — cards T-19, T-21, T-22, T-24, T-27 below | |
-| T-19 … T-27 | | ⬜ not started |
+| T-19 | Dispatch note entity | ✅ merged — migration `0008_despachos`; printable note; reject wired in alerts.py |
+| T-21 | Multi-line ingress + inline product | ✅ merged — `POST /stock-ingress/batch`, payload v2 `INGRESO_LOTE` |
+| T-22 | Lot management | ✅ merged — lot panel, metadata PATCH, reserved-lot deactivation refused |
+| T-24 | User integrity + live role | ✅ merged — `/auth/me` poll every 5 min |
+| T-27 | Report/Kardex frontend | ✅ merged — server exports, Kardex "Cargar más" |
+| — | test harness | ✅ merged — isolated `stocklisto_test` database, fail-fast `two_sessions` (PR #22) |
+| — | **wave 7 open** — T-20, T-23, T-26 | |
+| T-20, T-23, T-26, T-25 | | ⬜ not started |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
