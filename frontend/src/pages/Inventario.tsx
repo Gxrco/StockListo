@@ -1,3 +1,4 @@
+import { LotPanel } from "@/components/inventory/LotPanel";
 import { useAuthStore } from "@/stores/authStore";
 import { Select } from "@/components/ui/Select";
 import { DataTable } from "@/components/ui/DataTable";
@@ -57,6 +58,7 @@ export default function Inventario() {
     const canWrite = rol === "ADMIN" || rol === "OPERATOR";
     const navigate = useNavigate();
     const qc = useQueryClient();
+    const [lotProduct, setLotProduct] = useState<{ id: string; nombre: string } | null>(null);
     const [q, setQ] = useState("");
     const debouncedQ = useDebouncedValue(q.trim(), 300);
     const [status, setStatus] = useState("");
@@ -152,6 +154,8 @@ export default function Inventario() {
 
       <IngressWizardDialog open={showIngress} onClose={() => setShowIngress(false)}/>
 
+      {lotProduct && <LotPanel product={lotProduct} onClose={() => setLotProduct(null)} />}
+
       {/* Filters */}
       <div className="bg-white rounded-card p-4 shadow-sm border border-gray-100 flex gap-3">
         <div className="relative flex-1">
@@ -171,6 +175,7 @@ export default function Inventario() {
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
         <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <button onClick={() => setShowCreate(true)}>Crear el primero</button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", cell: (p) => <>{currency(p.costoPromedioPonderado ?? 0)}</> }, { id: "c6", header: "Estado", cell: (p) => <>{!p.activo ? <span className="rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", cell: (p) => <>
                   <div className="flex items-center gap-1 justify-end">
+                    <button onClick={() => setLotProduct(p)} className="text-xs text-[hsl(var(--primary))] px-2">Lotes</button>
                     <button onClick={() => navigate(`/kardex/${p.id}`)} className="text-xs text-[hsl(var(--primary))] hover:underline font-medium px-2">
                       Kardex
                     </button>

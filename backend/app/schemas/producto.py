@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas.common import CamelModel
 
@@ -18,6 +20,7 @@ class ProductoCreate(CamelModel):
 
 
 class ProductoUpdate(CamelModel):
+    activo: bool | None = None
     nombre: str | None = None
     descripcion: str | None = None
     unidad_base: str | None = None
@@ -46,3 +49,33 @@ class ProductoRead(CamelModel):
     categoria: CategoriaRead | None = None
 
     model_config = {"from_attributes": True, **CamelModel.model_config}
+
+
+class LoteUpdate(CamelModel):
+    model_config = {**CamelModel.model_config, "extra": "forbid"}
+
+    fecha_vencimiento: date | None = None
+    numero_factura: str | None = Field(default=None, max_length=60)
+    descripcion: str | None = Field(default=None, max_length=255)
+    activo: bool | None = None
+
+    @model_validator(mode="after")
+    def reject_null_active(self) -> LoteUpdate:
+        if "activo" in self.model_fields_set and self.activo is None:
+            raise ValueError("activo no puede ser nulo")
+        return self
+
+
+class LoteRead(CamelModel):
+    id: uuid.UUID
+    cantidad_actual: int
+    cantidad_inicial: int
+    unidades_por_caja: int
+    costo_unitario: Decimal
+    fecha_vencimiento: date | None
+    fecha_ingreso: datetime
+    numero_factura: str | None
+    descripcion: str | None
+    activo: bool
+    proveedor_nombre: str | None
+    estado_lote: Literal["ACTIVO", "AGOTADO", "VENCIDO", "INACTIVO"]
