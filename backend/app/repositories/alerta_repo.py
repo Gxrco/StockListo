@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -166,6 +166,17 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             stmt = stmt.where(AlertaSistema.id_producto.notin_(low_product_ids))
         await self.session.execute(stmt.values(estado="RESUELTA", leida=True))
 
+    async def resolve_stale_expiry_alerts(self, lot_ids: set[uuid.UUID]) -> None:
+        stmt = update(AlertaSistema).where(
+            AlertaSistema.tipo == "VENCIMIENTO",
+            AlertaSistema.estado == "PENDIENTE",
+        )
+        if lot_ids:
+            stmt = stmt.where(
+                or_(AlertaSistema.id_lote.is_(None), AlertaSistema.id_lote.notin_(lot_ids))
+            )
+        await self.session.execute(stmt.values(estado="RESUELTA", leida=True))
+
     async def upsert_for_day(
         self,
         producto_id: uuid.UUID,
@@ -173,16 +184,33 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         severidad: str,
         detalle: str,
         dia: date,
+        lote_id: uuid.UUID | None = None,
     ) -> None:
         import uuid as _uuid
 
         from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+        if (tipo == "VENCIMIENTO") != (lote_id is not None):
+            raise ValueError("VENCIMIENTO requiere un lote; otras alertas no lo admiten")
+        # Scope rollover to the lot, so evaluating one lot cannot close its siblings.
+        await self.session.execute(
+            update(AlertaSistema)
+            .where(
+                AlertaSistema.id_producto == producto_id,
+                AlertaSistema.tipo == tipo,
+                AlertaSistema.id_lote == lote_id,
+                AlertaSistema.fecha_evaluacion_dia < dia,
+                AlertaSistema.estado == "PENDIENTE",
+            )
+            .values(estado="RESUELTA", leida=True)
+        )
+        rank = {"INFO": 0, "WARNING": 1, "CRITICAL": 2}
         stmt = (
             pg_insert(AlertaSistema)
             .values(
                 id=_uuid.uuid4(),
                 id_producto=producto_id,
+                id_lote=lote_id,
                 tipo=tipo,
                 severidad=severidad,
                 detalle=detalle,
@@ -191,16 +219,25 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
                 fecha_evaluacion_dia=dia,
             )
             .on_conflict_do_update(
-                constraint="uq_alerta_dia",
+                index_elements=(
+                    ["id_producto", "tipo", "fecha_evaluacion_dia", "id_lote"]
+                    if lote_id is not None
+                    else ["id_producto", "tipo", "fecha_evaluacion_dia"]
+                ),
+                index_where=(
+                    AlertaSistema.id_lote.is_not(None)
+                    if lote_id is not None
+                    else AlertaSistema.id_lote.is_(None)
+                ),
                 set_={
                     "severidad": severidad,
                     "detalle": detalle,
                     "leida": False,
                     "estado": "PENDIENTE",
                 },
-                where=and_(
-                    AlertaSistema.estado == "PENDIENTE",
-                    AlertaSistema.leida.is_(False),
+                where=or_(
+                    and_(AlertaSistema.estado == "PENDIENTE", AlertaSistema.leida.is_(False)),
+                    case(rank, value=AlertaSistema.severidad, else_=-1) < rank[severidad],
                 ),
             )
         )

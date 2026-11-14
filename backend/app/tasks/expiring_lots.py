@@ -36,18 +36,22 @@ async def _run() -> None:
                 and_(
                     Lote.fecha_vencimiento.is_not(None),
                     Lote.fecha_vencimiento <= cutoff,
-                    Lote.fecha_vencimiento >= today,
+                    Lote.activo.is_(True),
+                    Producto.activo.is_(True),
                     Lote.cantidad_actual > 0,
                 )
             )
         )
-        for lote, prod in result.all():
+        rows = result.all()
+        await uow.alertas.resolve_stale_expiry_alerts({lote.id for lote, _ in rows})
+        for lote, prod in rows:
             if lote.fecha_vencimiento is None:
                 continue
             dias_restantes = (lote.fecha_vencimiento - today).days
             severidad = "CRITICAL" if dias_restantes <= critical_days else "WARNING"
+            vencimiento = "vencido" if dias_restantes < 0 else f"vence en {dias_restantes} días"
             detalle = (
-                f"{prod.nombre}: lote vence en {dias_restantes} días "
+                f"{prod.nombre}: lote {lote.id} {vencimiento} "
                 f"({lote.fecha_vencimiento.isoformat()}), {lote.cantidad_actual} unidades."
             )
             await uow.alertas.upsert_for_day(
@@ -56,5 +60,6 @@ async def _run() -> None:
                 severidad=severidad,
                 detalle=detalle,
                 dia=today,
+                lote_id=lote.id,
             )
         await uow.commit()
