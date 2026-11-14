@@ -30,13 +30,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.3",
-    "pytest-asyncio>=0.24",
-    "pytest-cov>=6.0",
-    "httpx>=0.28",
-    "ruff>=0.8",
-    "mypy>=1.13",
-    "types-python-jose",
+    "pytest>=9.0.3,<10",
+    "pytest-asyncio>=1.4,<2",
+    "pytest-cov>=7.1,<8",
+    "httpx>=0.28,<1",
+    "ruff>=0.15.15,<1",
+    "mypy>=2.4,<3",
+    "types-python-jose>=3.5,<4",
 ]
 
 [tool.hatch.build.targets.wheel]

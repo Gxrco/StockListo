@@ -67,17 +67,14 @@ A card is not done because the code looks right.
 ```bash
 alias dcl='docker compose -f infra/docker-compose.yml --env-file infra/.env'
 
-dcl up -d --build            # REQUIRED after touching backend/tests or pyproject.toml
+dcl up -d --build            # after a dependency change; tests/ and pyproject are mounted
 dcl exec api ruff check .
 dcl exec api mypy app
 dcl exec api pytest
 cd frontend && npm ci && npm run typecheck && npm run lint && npm test
 ```
 
-Until T-15 lands, `backend/tests/` is **baked into the image, not mounted** — a test you
-just wrote does not exist inside the container until you rebuild. Until T-03 lands,
-frontend `lint` and `test` fail on `main`. Report before/after for anything that was
-already failing rather than claiming green.
+All of these are green on `main` since wave 1. Keep them green.
 
 CI is **not** a gate today: GitHub Actions is disabled on the repository (see "Human
 actions" below). Run the checks locally and paste the output in your report.
@@ -106,15 +103,18 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 
 - Fixtures: `uow`, `client`, `as_user(usuario)`, `admin_user`, `operator_user`,
   `viewer_user` (one each — build a second user inline with `uow.usuarios.add(...)`),
-  `redis_client` (db 15, opt-in until T-15).
+  `redis_client` (**autouse**, db 15, patched into `app.core.redis` and
+  `dispatch_service`), `two_sessions` (two real connections, real commits, cleanup of
+  ORM-inserted rows).
 - Every session in a test shares **one connection and one outer transaction**; a
   service's `uow.commit()` releases a SAVEPOINT. That exercises the *call* boundaries
   but not durability: to prove what survives a failure after a real commit, use
   `two_sessions` (T-15). Nothing persists.
 - Objects loaded via `uow` are stale after a `client` call — `await
   uow.session.refresh(obj)` before asserting.
-- Concurrency tests need the `two_sessions` fixture that **T-15** adds. They are
-  impossible on the default fixtures.
+- Concurrency tests need `two_sessions`. They are impossible on the default fixtures.
+- New Redis consumers must use `app.core.redis.get_redis()` so the autouse fixture
+  isolates them.
 - Test Celery task bodies by awaiting their async functions directly, never through the
   `asyncio.run()` wrapper.
 - No `__init__.py` under `tests/`: test basenames must be unique.
@@ -127,8 +127,8 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 |---|---|---|
 | T-01 | Green the linters, fix migration id | ✅ merged (PR #1) |
 | T-02 | Backend test harness | ✅ merged (PR #2) — CI criterion unmet, Actions disabled |
-| T-03 | Frontend test harness + eslint | 🟡 **done on local branch, never pushed** |
-| T-15 | Repair the safety net | ⬜ new — wave 1 |
+| T-03 | Frontend test harness + eslint | ✅ merged (PR #4) |
+| T-15 | Repair the safety net | ✅ merged (PR #5) — **wave 2 open** |
 | T-04 … T-18 | | ⬜ not started |
 
 ### Human actions (not cards — repository settings only the owner can change)

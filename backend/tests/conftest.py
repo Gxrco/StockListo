@@ -5,19 +5,22 @@ session factory used by `AsyncUnitOfWork` (both the `uow` fixture and every requ
 made through `client`, since routers construct `AsyncUnitOfWork()` themselves) is
 monkeypatched to bind to that connection with `join_transaction_mode="create_savepoint"`,
 so a service's `uow.commit()` only releases a SAVEPOINT — the outer transaction, and
-everything written in it, is rolled back when the test ends. Nothing here ever commits
-to the real database.
+everything written in it, is rolled back when the test ends. The `two_sessions` fixture
+is the exception: it uses real commits and deletes its ORM rows during teardown.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
 import redis.asyncio as aioredis
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event, inspect
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -25,13 +28,16 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import Session
 
+import app.core.redis as redis_module
 import app.db.uow as uow_module
 import app.services.dispatch_service as dispatch_service_module
 from app.core.config import settings
 from app.core.security import CurrentUser, get_current_user, hash_password
 from app.db.uow import AsyncUnitOfWork
 from app.main import app
+from app.models.base import Base
 from app.models.usuario import Usuario
 
 
@@ -125,17 +131,90 @@ async def viewer_user(uow: AsyncUnitOfWork) -> Usuario:
     return user
 
 
-@pytest_asyncio.fixture
+@pytest_asyncio.fixture(autouse=True)
 async def redis_client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[aioredis.Redis]:
     """A Redis client on a non-default db index, flushed before and after the test.
 
-    Also monkeypatches the module-level client `DispatchService` uses, so any test
-    exercising carts/locks (T-04, T-07) gets this isolated db for free.
+    Both the shared client and the legacy dispatch client use this isolated db
+    automatically, including requests made through `client`.
     """
     base = settings.REDIS_URL.rsplit("/", 1)[0]
     test_client = aioredis.from_url(f"{base}/15", decode_responses=True)
-    await test_client.flushdb()
+    monkeypatch.setattr(redis_module, "_redis", test_client)
     monkeypatch.setattr(dispatch_service_module, "_redis", test_client)
-    yield test_client
-    await test_client.flushdb()
-    await test_client.aclose()
+    try:
+        await test_client.flushdb()
+        yield test_client
+    finally:
+        try:
+            await test_client.flushdb()
+        finally:
+            await test_client.aclose()
+
+
+@asynccontextmanager
+async def _two_sessions(
+    engine: AsyncEngine,
+) -> AsyncIterator[tuple[Callable[[], AsyncUnitOfWork], Callable[[], AsyncUnitOfWork]]]:
+    created: dict[str, set] = {}
+    sessions: list[AsyncSession] = []
+
+    class TrackedSession(Session):
+        pass
+
+    def track_inserts(session: Session, flush_context: object) -> None:
+        for obj in session.new:
+            table = inspect(obj).mapper.local_table
+            created.setdefault(table.name, set()).add(obj.id)
+
+    event.listen(TrackedSession, "after_flush", track_inserts)
+    try:
+        async with engine.connect() as first, engine.connect() as second:
+
+            def factory(connection: AsyncConnection) -> Callable[[], AsyncUnitOfWork]:
+                session_maker = async_sessionmaker(
+                    bind=connection,
+                    expire_on_commit=False,
+                    sync_session_class=TrackedSession,
+                )
+
+                class BoundUnitOfWork(AsyncUnitOfWork):
+                    async def __aenter__(self) -> BoundUnitOfWork:
+                        # UoW setup does not suspend or perform database IO.
+                        with patch.object(uow_module, "async_session_factory", session_maker):
+                            await super().__aenter__()
+                        sessions.append(self.session)
+                        return self
+
+                return BoundUnitOfWork
+
+            try:
+                yield factory(first), factory(second)
+            finally:
+                for session in sessions:
+                    await session.close()
+                await first.rollback()
+                await second.rollback()
+    finally:
+        event.remove(TrackedSession, "after_flush", track_inserts)
+        async with engine.begin() as connection:
+            for table in reversed(Base.metadata.sorted_tables):
+                ids = created.get(table.name)
+                if ids:
+                    await connection.execute(table.delete().where(table.c.id.in_(ids)))
+
+
+@pytest_asyncio.fixture
+async def two_sessions(
+    engine: AsyncEngine,
+) -> AsyncIterator[tuple[Callable[[], AsyncUnitOfWork], Callable[[], AsyncUnitOfWork]]]:
+    """Two UoW factories on separate connections, with real commits.
+
+    This breaks the default "nothing persists" rollback rule. Teardown tracks ORM
+    inserts at flush and deletes those IDs from every affected model table in reverse
+    foreign-key order, preserving existing dev rows. Use ORM inserts (not bulk/Core
+    INSERT), and do not modify pre-existing rows: their changes cannot be undone.
+    Close each UoW before reusing its factory; use the other factory concurrently.
+    """
+    async with _two_sessions(engine) as factories:
+        yield factories
