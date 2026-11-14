@@ -7,6 +7,7 @@ import uuid
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.core.policy import load_policy, needs_authorization
 from app.core.problems import invalid_credentials, not_found, validation_error
 from app.db.uow import AsyncUnitOfWork
 from app.models.lote import Lote
@@ -22,7 +23,7 @@ class IngressService:
         *,
         producto_id: uuid.UUID,
         usuario_id: uuid.UUID,
-        usuario_role: str = "ADMIN",
+        usuario_role: str,
         proveedor_id: uuid.UUID | None,
         cantidad_cajas: int,
         unidades_por_caja: int,
@@ -40,8 +41,11 @@ class IngressService:
         if not producto or not producto.activo:
             raise not_found("Producto")
 
-        # OPERATOR → create pending authorization alert, don't touch stock
-        if usuario_role != "ADMIN":
+        cantidad_unidades, total, _ = self._ingress_totals(
+            cantidad_cajas, unidades_por_caja, costo_total, costo_unitario
+        )
+        policy = await load_policy(self.uow)
+        if needs_authorization(usuario_role, "INGRESO", cantidad_unidades, total, policy):
             usuario = await self.uow.usuarios.find_by_id(usuario_id)
             if not usuario or not usuario.activo:
                 raise invalid_credentials(
@@ -147,14 +151,9 @@ class IngressService:
         self._validate_ingress(
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
         )
-        cantidad_unidades = cantidad_cajas * unidades_por_caja
-
-        if costo_total is not None:
-            ct = costo_total
-            cu = (ct / cantidad_unidades).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-        else:
-            cu = costo_unitario  # type: ignore[assignment]
-            ct = (cu * cantidad_unidades).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        cantidad_unidades, ct, cu = self._ingress_totals(
+            cantidad_cajas, unidades_por_caja, costo_total, costo_unitario
+        )
 
         producto = await self.uow.productos.get_for_update(producto_id)
         if not producto or not producto.activo:
@@ -225,6 +224,23 @@ class IngressService:
             "costoTotal": str(ct),
             "stockResultante": new_stock,
         }
+
+    @staticmethod
+    def _ingress_totals(
+        cantidad_cajas: int,
+        unidades_por_caja: int,
+        costo_total: Decimal | None,
+        costo_unitario: Decimal | None,
+    ) -> tuple[int, Decimal, Decimal]:
+        cantidad_unidades = cantidad_cajas * unidades_por_caja
+        if costo_total is not None:
+            ct = costo_total
+            cu = (ct / cantidad_unidades).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        else:
+            assert costo_unitario is not None  # Validated before deriving totals.
+            cu = costo_unitario
+            ct = (cu * cantidad_unidades).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        return cantidad_unidades, ct, cu
 
     @staticmethod
     def _usuario_nombre(u: object) -> str:

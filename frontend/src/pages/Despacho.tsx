@@ -36,7 +36,7 @@ export default function Despacho() {
           setItems([]);
         }
       } catch (e) {
-        if (!cancelled && e instanceof ApiError) toast.error(e.problem.detail);
+        if (!cancelled) toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo crear el carrito.");
       } finally {
         creatingCartRef.current = false;
       }
@@ -56,11 +56,14 @@ export default function Despacho() {
         if (e instanceof ApiError && e.problem.type === "not_found") {
           if (!cancelled) {
             clearCart();
-            toast.info("El carrito anterior expiró. Se creó uno nuevo.");
+            toast.info("El carrito expiró; vuelve a agregar los productos.");
           }
           await createCart();
         } else if (!cancelled && e instanceof ApiError) {
           toast.error(e.problem.detail);
+          if (["forbidden", "invalid_credentials"].includes(e.problem.type)) clearCart();
+        } else if (!cancelled) {
+          toast.error("No se pudo recuperar el carrito.");
         }
       }
     }
@@ -188,7 +191,7 @@ export default function Despacho() {
                   {stockBadge(p.stockActual, p.stockMinimo)}
                 </div>
                 <p className="text-xs font-semibold text-[hsl(var(--primary))] mt-1">
-                  {currency(parseFloat(p.costoPromedioPonderado ?? "0"))}
+                  {currency(p.costoPromedioPonderado ?? "0")}
                 </p>
               </button>
             );

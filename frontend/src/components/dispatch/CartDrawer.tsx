@@ -1,82 +1,38 @@
-/**
- * Cart drawer (Radix Dialog, side variant):
- *  - Displays cart lines with per-line TTL countdown
- *  - Remove line calls DELETE /dispatch-carts/{cartId}/items/{lineId}
- *  - Checkout calls POST /dispatch-carts/{cartId}/checkout
- *  - Persisted to sessionStorage via cartStore
- */
-import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { X, ShoppingCart, Clock, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { X, ShoppingCart, AlertTriangle, CheckCircle2 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
-import { currency } from "@/lib/formatters";
+import { currency, decimalAdd, decimalMul } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { toast } from "@/components/ui/Toast";
 
-// ── TTL countdown hook ────────────────────────────────────────────────────────
+type StoredLine = ReturnType<typeof useCartStore.getState>["items"][number];
+type DispatchLine = Omit<StoredLine, "lotes"> & {
+  cantidadSolicitada?: number;
+  lotes: Array<StoredLine["lotes"][number] & { unidadesPorCaja?: number; cantidadPresentacion?: number }>;
+};
+const lineCost = (item: StoredLine) => item.lotes.reduce(
+  (sum, lot) => decimalAdd(sum, decimalMul(lot.costoUnitario, lot.cantidad)), "0",
+);
 
-function useCountdown(expiresAt: number) {
-  const [remaining, setRemaining] = useState<number>(
-    Math.max(0, Math.floor(expiresAt - Date.now() / 1000)),
-  );
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setRemaining(Math.max(0, Math.floor(expiresAt - Date.now() / 1000)));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [expiresAt]);
-
-  const mm = String(Math.floor(remaining / 60)).padStart(2, "0");
-  const ss = String(remaining % 60).padStart(2, "0");
-  return { remaining, label: `${mm}:${ss}`, expired: remaining === 0 };
-}
-
-// ── Cart line component ───────────────────────────────────────────────────────
-
-function CartLine({
-  item,
-  cartId,
-  onRemoved,
-}: {
-  item: any;
-  cartId: string;
-  onRemoved: (lineId: string) => void;
+function CartLine({ item, cartId, onRemoved, onError }: {
+  item: DispatchLine; cartId: string; onRemoved: (lineId: string) => void; onError: (error: Error) => void;
 }) {
-  const { remaining, label, expired } = useCountdown(item.expiresAt);
-  const { removeItem } = useCartStore();
-
   const removeMutation = useMutation({
     mutationFn: () => api.delete(`/dispatch-carts/${cartId}/items/${item.lineId}`),
-    onSuccess: () => {
-      removeItem(item.lineId);
-      onRemoved(item.lineId);
-    },
-    onError: () => toast.error("Error al eliminar la línea"),
+    onSuccess: () => onRemoved(item.lineId),
+    onError,
   });
-
-  // Auto-remove locally when TTL expires
-  useEffect(() => {
-    if (expired) {
-      removeItem(item.lineId);
-      toast.info(`Reserva de ${item.productoNombre} expiró`);
-    }
-  }, [expired]);
-
-  const costoLinea = item.lotes?.reduce(
-    (acc: number, l: any) => acc + parseFloat(l.costoUnitario) * l.cantidad,
-    0,
-  ) ?? 0;
-
+  const costoLinea = lineCost(item);
   return (
-    <div className={`p-3 rounded-btn border transition-colors ${expired ? "border-red-200 bg-red-50" : "border-gray-100 bg-gray-50"}`}>
+    <div className="p-3 rounded-btn border transition-colors border-gray-100 bg-gray-50">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-gray-800 truncate">{item.productoNombre}</p>
           <p className="text-xs text-gray-500 mt-0.5">
-            {item.cantidad} {item.unit}{item.cantidad > 1 ? "s" : ""}
+            {item.cantidadSolicitada != null ? `${item.cantidadSolicitada} ${item.unit === "caja" ? "cajas" : "unidades"} solicitadas · ` : ""}{item.cantidad} unidades resueltas
           </p>
         </div>
         <div className="text-right shrink-0">
@@ -91,16 +47,14 @@ function CartLine({
         </div>
       </div>
 
-      {/* TTL countdown */}
-      <div className={`flex items-center gap-1 mt-2 text-[11px] font-medium ${
-        expired ? "text-red-600" : remaining < 120 ? "text-yellow-600" : "text-gray-400"
-      }`}>
-        <Clock size={11} />
-        <span>{expired ? "Reserva expirada" : `Expira en ${label}`}</span>
-        {remaining < 120 && !expired && (
-          <AlertTriangle size={11} className="text-yellow-500" />
-        )}
-      </div>
+      <ul className="mt-2 text-xs text-gray-500 space-y-1">
+        {item.lotes.map((lot) => <li key={lot.loteId}>
+          Lote {lot.loteId}: {lot.cantidad} unidades
+          {lot.unidadesPorCaja != null && ` · ${lot.unidadesPorCaja} uds/caja`}
+          {lot.cantidadPresentacion != null && ` · ${lot.cantidadPresentacion} ${item.unit === "caja" ? "cajas" : "unidades"}`}
+          {` · ${currency(lot.costoUnitario)} por unidad`}
+        </li>)}
+      </ul>
     </div>
   );
 }
@@ -116,19 +70,62 @@ export function CartDrawer({ open, onClose }: Props) {
   const qc = useQueryClient();
   const { cartId, items, removeItem, clearCart } = useCartStore();
 
-  const totalCosto = items.reduce((acc, item) => {
-    const linea = item.lotes?.reduce(
-      (a: number, l: any) => a + parseFloat(l.costoUnitario) * l.cantidad,
-      0,
-    ) ?? 0;
-    return acc + linea;
-  }, 0);
+  const { setCartId, setItems } = useCartStore();
+  const totalCosto = items.reduce((sum, item) => decimalAdd(sum, lineCost(item)), "0");
+  const totalUnidades = items.reduce((sum, item) => sum + item.cantidad, 0);
 
-  const totalUnidades = items.reduce((acc, item) => acc + item.cantidad, 0);
-  const hasExpired = items.some((i) => i.expiresAt - Date.now() / 1000 <= 0);
+  const resetMutation = useMutation({
+    mutationFn: async () => {
+      if (cartId) {
+        try { await api.delete(`/dispatch-carts/${cartId}`); }
+        catch (e) { if (!(e instanceof ApiError && e.problem.type === "not_found")) throw e; }
+      }
+      const res = await api.post<{ data: { cartId: string } }>("/dispatch-carts");
+      return res.data.cartId;
+    },
+    onSuccess: (id) => { setItems([]); setCartId(id); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo renovar el carrito. Intenta de nuevo."),
+  });
+  const [now, setNow] = useState(() => Date.now());
+  const expiredCartRef = useRef<string | null>(null);
+  const cartQuery = useQuery({
+    queryKey: ["dispatch-cart", cartId],
+    queryFn: () => api.get<{ data: { items: DispatchLine[]; expiresAt: number } }>(`/dispatch-carts/${cartId}`),
+    enabled: !!cartId,
+    refetchInterval: 5000,
+    retry: false,
+  });
+  useEffect(() => {
+    if (cartQuery.data) setItems(cartQuery.data.data.items);
+  }, [cartQuery.data, setItems]);
+  const cartError = cartQuery.error;
+  const expiresAt = cartQuery.data?.data.expiresAt;
+  const remaining = expiresAt == null ? null : Math.max(0, Math.ceil(expiresAt - now / 1000));
+  useEffect(() => {
+    if (expiresAt == null) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [cartId, expiresAt]);
+  const expired = remaining === 0 || (cartError instanceof ApiError && cartError.problem.type === "not_found");
+  const { mutate: resetCart, isPending: resettingCart, isError: resetFailed } = resetMutation;
+  useEffect(() => {
+    if (cartId && expired && !resettingCart && !resetFailed && expiredCartRef.current !== cartId) {
+      expiredCartRef.current = cartId;
+      toast.info("El carrito expiró; vuelve a agregar los productos.");
+      resetCart();
+    }
+  }, [cartId, expired, resettingCart, resetFailed, resetCart]);
+  const handleError = (e: Error) => {
+    if (e instanceof ApiError) {
+      if (e.problem.type === "not_found") resetMutation.mutate();
+      if (["forbidden", "invalid_credentials"].includes(e.problem.type)) clearCart();
+      toast.error(e.problem.detail);
+    } else toast.error("No se pudo actualizar el carrito. Intenta de nuevo.");
+  };
 
   const checkoutMutation = useMutation({
-    mutationFn: () => api.post<any>(`/dispatch-carts/${cartId}/checkout`),
+    mutationFn: () => api.post<{ data: { requiresAuthorization: boolean } }>(`/dispatch-carts/${cartId}/checkout`),
     onSuccess: (res) => {
       const data = res.data;
       clearCart();
@@ -142,16 +139,7 @@ export function CartDrawer({ open, onClose }: Props) {
         toast.success("Despacho confirmado exitosamente");
       }
     },
-    onError: (e) => {
-      if (e instanceof ApiError && e.problem.type === "not_found") {
-        clearCart();
-        toast.info("El carrito expiró. Vuelve a agregar los productos.");
-      } else if (e instanceof ApiError && e.problem.type === "invalid_credentials") {
-        clearCart();
-        toast.error(e.problem.detail);
-      } else if (e instanceof ApiError) toast.error(e.problem.detail);
-      else toast.error("Error al confirmar el despacho");
-    },
+    onError: handleError,
   });
 
   return (
@@ -160,10 +148,10 @@ export function CartDrawer({ open, onClose }: Props) {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
         <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div className="flex flex-wrap items-center justify-between px-5 py-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <ShoppingCart size={16} className="text-[hsl(var(--primary))]" />
-              <h2 className="text-sm font-semibold text-gray-800">Carrito de despacho</h2>
+              <Dialog.Title className="text-sm font-semibold text-gray-800">Carrito de despacho</Dialog.Title>
               {items.length > 0 && (
                 <span className="text-[11px] font-bold bg-[hsl(var(--primary))] text-white rounded-full px-1.5 py-0.5 leading-none">
                   {items.length}
@@ -173,8 +161,15 @@ export function CartDrawer({ open, onClose }: Props) {
             <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100">
               <X size={16} />
             </button>
+            {remaining != null && (
+              <p className="w-full mt-1 text-xs text-gray-500">
+                Reservado por {String(Math.floor(remaining / 60)).padStart(2, "0")}:{String(remaining % 60).padStart(2, "0")}
+              </p>
+            )}
           </div>
 
+          <Dialog.Description className="px-5 text-xs text-gray-500">Revisa las cantidades y los lotes antes de confirmar.</Dialog.Description>
+          {cartError && <p role="alert" className="px-5 text-sm text-red-600">{cartError instanceof ApiError ? cartError.problem.detail : "No se pudo verificar el carrito."}</p>}
           {/* Items */}
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2">
             {items.length === 0 ? (
@@ -190,7 +185,8 @@ export function CartDrawer({ open, onClose }: Props) {
                     key={item.lineId}
                     item={item}
                     cartId={cartId}
-                    onRemoved={removeItem}
+                    onRemoved={(id) => { removeItem(id); qc.invalidateQueries({ queryKey: ["dispatch-cart", cartId] }); }}
+                    onError={handleError}
                   />
                 ) : null,
               )
@@ -200,7 +196,7 @@ export function CartDrawer({ open, onClose }: Props) {
           {/* Footer summary + checkout */}
           {items.length > 0 && (
             <div className="border-t border-gray-100 px-4 py-4 space-y-3">
-              {hasExpired && (
+              {expired && (
                 <div className="flex items-center gap-2 text-xs text-red-600 bg-red-50 border border-red-100 rounded-btn px-3 py-2">
                   <AlertTriangle size={13} />
                   Algunas reservas expiraron. Agrega los productos de nuevo.
@@ -221,14 +217,15 @@ export function CartDrawer({ open, onClose }: Props) {
                 className="w-full"
                 onClick={() => checkoutMutation.mutate()}
                 loading={checkoutMutation.isPending}
-                disabled={hasExpired || items.length === 0}
+                disabled={expired || !!cartError || resetMutation.isPending || resetMutation.isError || items.length === 0}
               >
                 <CheckCircle2 size={16} />
                 Confirmar despacho
               </Button>
 
               <button
-                onClick={clearCart}
+                onClick={() => resetMutation.mutate()}
+                disabled={resetMutation.isPending || checkoutMutation.isPending}
                 className="w-full text-xs text-gray-400 hover:text-red-600 transition-colors py-1"
               >
                 Vaciar carrito
