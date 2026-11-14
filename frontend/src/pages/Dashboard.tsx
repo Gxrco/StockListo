@@ -4,12 +4,30 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, Legend,
 } from "recharts";
-import { Activity, ArrowUpDown, Bell, Filter, MoreHorizontal, Package, TrendingUp, Truck } from "lucide-react";
+import { Activity, Bell, Package, TrendingUp, Truck } from "lucide-react";
 import { TopHeroCard } from "@/components/layout/TopHeroCard";
 import { tipoMovimientoChip } from "@/components/ui/StatusChip";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { api } from "@/lib/api";
 import { currency, formatDateTime } from "@/lib/formatters";
 import { useAlertStore } from "@/stores/alertStore";
+
+interface Movement {
+  id: string;
+  fecha: string;
+  tipo: string;
+  productoNombre: string | null;
+  cantidad: number;
+  saldo: number | null;
+}
+
+const movementColumns: DataTableColumn<Movement>[] = [
+  { id: "fecha", header: "Fecha", cell: m => formatDateTime(m.fecha), compare: (a, b) => a.fecha.localeCompare(b.fecha) },
+  { id: "tipo", header: "Tipo", cell: m => tipoMovimientoChip(m.tipo), compare: (a, b) => a.tipo.localeCompare(b.tipo) },
+  { id: "producto", header: "Producto", cell: m => m.productoNombre ?? "Producto sin nombre", compare: (a, b) => (a.productoNombre ?? "").localeCompare(b.productoNombre ?? "") },
+  { id: "cantidad", header: "Cantidad", cell: m => m.cantidad, compare: (a, b) => a.cantidad - b.cantidad },
+  { id: "saldo", header: "Saldo", cell: m => m.saldo ?? "—", compare: (a, b) => (a.saldo ?? -Infinity) - (b.saldo ?? -Infinity) },
+];
 
 interface DashboardData {
   totalProductos: number;
@@ -83,23 +101,24 @@ export default function Dashboard() {
     refetchInterval: 30_000,
   });
 
-  const { data: recentData } = useQuery({
+  const { data: recentData, isLoading: movementsLoading, error: movementsError, refetch: refetchMovements } = useQuery({
     queryKey: ["reports", "movements", "recent"],
-    queryFn: () => api.get<{ data: any[] }>("/reports/movements"),
+    // Use limit=10 once T-14 lands the movements limit parameter.
+    queryFn: () => api.get<{ data: Movement[] }>("/reports/movements"),
     refetchInterval: 30_000,
   });
 
   const { data: alertsData } = useQuery({
     queryKey: ["alerts", "critical"],
-    queryFn: () => api.get<{ data: any[]; meta: { unreadCount: number } }>(
+    queryFn: () => api.get<{ data: Array<{ id: string; severidad: string; productoNombre: string | null; detalle: string }>; meta: { unreadCount: number } }>(
       "/alerts?tipo=STOCK_MINIMO&status=unread&limit=5",
     ),
     refetchInterval: 30_000,
   });
 
   const kpis = dashData?.data;
-  const movements = recentData?.data ?? [];
-  const criticalAlerts = alertsData?.data ?? [];
+  const movements = [...(recentData?.data ?? [])].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 10);
+  const criticalAlerts = (alertsData?.data ?? []).filter(a => a.severidad === "CRITICAL");
 
   useEffect(() => {
     if (alertsData?.meta?.unreadCount !== undefined) {
@@ -114,7 +133,7 @@ export default function Dashboard() {
       <TopHeroCard
         title="Dashboard"
         stats={kpis ? [
-          { label: "Valor inventario", value: currency(parseFloat(kpis.totalValorInventario)) },
+          { label: "Valor inventario", value: currency(kpis.totalValorInventario) },
           { label: "Productos", value: String(kpis.totalProductos) },
           { label: "Stock bajo", value: String(kpis.productosStockBajo) },
         ] : []}
@@ -131,7 +150,7 @@ export default function Dashboard() {
         <KpiCard
           icon={TrendingUp}
           label="Valor inventario"
-          value={isLoading ? "—" : currency(parseFloat(kpis?.totalValorInventario ?? "0"))}
+          value={isLoading ? "—" : currency(kpis?.totalValorInventario ?? "0")}
           sub="Actual"
         />
         <KpiCard
@@ -155,12 +174,7 @@ export default function Dashboard() {
           title="Actividad — Últimos 30 días"
           icon={Activity}
           className="xl:col-span-2"
-          actions={
-            <div className="flex rounded-btn bg-gray-100 p-1 text-xs">
-              <span className="rounded-[calc(var(--radius-btn)-3px)] bg-white px-3 py-1 font-medium text-gray-800 shadow-sm">Mensual</span>
-              <span className="px-3 py-1 text-gray-900">Diario</span>
-            </div>
-          }
+
         >
           <div className="p-5">
           {chartData.length === 0 ? (
@@ -209,7 +223,7 @@ export default function Dashboard() {
             </div>
           ) : (
             <ul className="space-y-3 flex-1 overflow-y-auto">
-              {criticalAlerts.map((a: any) => (
+              {criticalAlerts.map((a) => (
                 <li key={a.id} className="flex items-start gap-2">
                   <span className="mt-0.5 w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
                   <div className="min-w-0">
@@ -227,67 +241,17 @@ export default function Dashboard() {
       </div>
 
       {/* Recent activity table */}
-      <Panel
-        title="Últimas transacciones"
-        icon={Activity}
-        actions={
-          <div className="flex items-center gap-2">
-            <button className="inline-flex h-8 items-center gap-1.5 rounded-btn border border-[hsl(var(--border))] bg-white px-3 text-sm font-medium text-gray-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-              <Filter size={14} />
-              Filtrar
-            </button>
-            <button className="inline-flex h-8 items-center gap-1.5 rounded-btn border border-[hsl(var(--border))] bg-white px-3 text-sm font-medium text-gray-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-              <ArrowUpDown size={14} />
-              Ordenar
-            </button>
-            <button
-              aria-label="Más opciones"
-              className="grid h-8 w-8 place-items-center rounded-btn border border-[hsl(var(--border))] bg-white text-gray-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
-            >
-              <MoreHorizontal size={16} />
-            </button>
-          </div>
-        }
-      >
-        <div className="overflow-x-auto">
-        <table className="w-full min-w-[680px]">
-          <thead>
-            <tr className="border-b border-[hsl(var(--border))] bg-white">
-              {["Fecha", "Tipo", "Producto", "Cantidad", "Saldo"].map((h) => (
-                <th
-                  key={h}
-                  className="px-5 py-3 text-left text-[11px] uppercase tracking-wide font-medium text-gray-500"
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {movements.slice(0, 10).map((m: any) => (
-              <tr
-                key={m.id}
-              className="border-b border-gray-50 hover:bg-gray-50/70 transition-colors"
-              >
-                <td className="px-5 py-3 text-sm text-gray-500">{formatDateTime(m.fecha)}</td>
-                <td className="px-5 py-3">{tipoMovimientoChip(m.tipo)}</td>
-                <td className="px-5 py-3 text-sm text-gray-700 max-w-45 truncate">
-                  {m.productoNombre ?? "Producto sin nombre"}
-                </td>
-                <td className="px-5 py-3 text-sm font-medium text-gray-800">{m.cantidad}</td>
-                <td className="px-5 py-3 text-sm text-gray-500">{m.saldo ?? "—"}</td>
-              </tr>
-            ))}
-            {movements.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-5 py-10 text-center text-sm text-gray-400">
-                  Sin transacciones registradas aún
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-        </div>
+      <Panel title="Últimas transacciones" icon={Activity}>
+        <DataTable
+          columns={movementColumns}
+          rows={movements}
+          rowKey={m => m.id}
+          loading={movementsLoading}
+          error={movementsError}
+          onRetry={() => { void refetchMovements(); }}
+          filter={{ text: m => `${m.productoNombre ?? ""} ${m.tipo} ${m.fecha} ${m.cantidad} ${m.saldo ?? ""}`, placeholder: "Filtrar transacciones…" }}
+          empty={<p className="px-5 py-10 text-center text-sm text-gray-400">Sin transacciones registradas aún</p>}
+        />
       </Panel>
     </div>
   );
