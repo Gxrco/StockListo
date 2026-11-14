@@ -2,8 +2,8 @@
  * Minimal toast system using React state + portal.
  * Usage: import { toast } from "@/components/ui/Toast" and call toast.success("...").
  */
-import { createContext, useState, useCallback } from "react";
-import { CheckCircle, XCircle, X } from "lucide-react";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { CheckCircle, XCircle, Info, X } from "lucide-react";
 
 type ToastType = "success" | "error" | "info";
 
@@ -13,56 +13,73 @@ interface ToastItem {
   message: string;
 }
 
-interface ToastContextValue {
-  add: (type: ToastType, message: string) => void;
-}
-
-const ToastContext = createContext<ToastContextValue>({ add: () => {} });
 let _add: (type: ToastType, message: string) => void = () => {};
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
-  let counter = 0;
+  const counter = useRef(0);
 
   const add = useCallback((type: ToastType, message: string) => {
-    const id = Date.now() + counter++;
+    const id = ++counter.current;
     setItems((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 4000);
+  }, []);
+
+  const remove = useCallback((id: number) => {
+    setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   _add = add;
 
   return (
-    <ToastContext.Provider value={{ add }}>
+    <>
       {children}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full">
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className={`flex items-start gap-3 px-4 py-3 rounded-btn shadow-lg text-sm animate-in slide-in-from-right-4 ${
-              item.type === "success"
-                ? "bg-green-50 border border-green-200 text-green-800"
-                : item.type === "error"
-                ? "bg-red-50 border border-red-200 text-red-800"
-                : "bg-blue-50 border border-blue-200 text-blue-800"
-            }`}
-          >
-            {item.type === "success" ? (
-              <CheckCircle size={16} className="shrink-0 mt-0.5" />
-            ) : (
-              <XCircle size={16} className="shrink-0 mt-0.5" />
-            )}
-            <span className="flex-1">{item.message}</span>
-            <button
-              onClick={() => setItems((prev) => prev.filter((t) => t.id !== item.id))}
-              className="shrink-0 opacity-60 hover:opacity-100"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        ))}
+        {items.map((item) => <Toast key={item.id} item={item} onRemove={remove} />)}
       </div>
-    </ToastContext.Provider>
+    </>
+  );
+}
+
+function Toast({ item, onRemove }: { item: ToastItem; onRemove: (id: number) => void }) {
+  const [phase, setPhase] = useState<"entering" | "visible" | "leaving">("entering");
+
+  useEffect(() => {
+    // Timers also finish each phase when reduced motion or CSS disables animations.
+    const timer = setTimeout(() => {
+      if (phase === "entering") setPhase("visible");
+      else if (phase === "visible") setPhase("leaving");
+      else onRemove(item.id);
+    }, phase === "visible" ? 4000 : 200);
+    return () => clearTimeout(timer);
+  }, [phase, item.id, onRemove]);
+
+  const Icon = item.type === "success" ? CheckCircle : item.type === "error" ? XCircle : Info;
+
+  return (
+    <div
+      data-state={phase}
+      role="status"
+      className={`flex items-start gap-3 px-4 py-3 rounded-btn shadow-lg text-sm duration-200 fill-mode-both motion-reduce:animate-none ${
+        phase === "entering" ? "animate-in fade-in-0 slide-in-from-right-4" :
+        phase === "leaving" ? "animate-out fade-out-0 slide-out-to-right-4" : ""
+      } ${
+        item.type === "success"
+          ? "bg-green-50 border border-green-200 text-green-800"
+          : item.type === "error"
+          ? "bg-red-50 border border-red-200 text-red-800"
+          : "bg-blue-50 border border-blue-200 text-blue-800"
+      }`}
+    >
+      <Icon size={16} className="shrink-0 mt-0.5" />
+      <span className="flex-1">{item.message}</span>
+      <button
+        onClick={() => setPhase("leaving")}
+        aria-label="Cerrar notificación"
+        className="shrink-0 opacity-60 hover:opacity-100"
+      >
+        <X size={14} />
+      </button>
+    </div>
   );
 }
 
