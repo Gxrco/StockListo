@@ -67,7 +67,16 @@ function normalizeProblem(raw: unknown, status: number, fallbackDetail: string):
   };
 }
 
-async function refreshTokens(): Promise<boolean> {
+let refreshPromise: Promise<boolean> | null = null;
+
+function refreshTokens(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = performRefresh().finally(() => { refreshPromise = null; });
+  }
+  return refreshPromise;
+}
+
+async function performRefresh(): Promise<boolean> {
   const { tokens, setTokens, logout } = useAuthStore.getState();
   if (!tokens?.refreshToken) {
     logout();
@@ -84,6 +93,7 @@ async function refreshTokens(): Promise<boolean> {
       return false;
     }
     const data = await res.json();
+    if (useAuthStore.getState().tokens?.refreshToken !== tokens.refreshToken) return false;
     setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
     return true;
   } catch {
@@ -109,8 +119,11 @@ async function request<T>(
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
 
-  if (res.status === 401 && retry) {
-    const ok = await refreshTokens();
+  if (res.status === 401 && retry && tokens?.accessToken) {
+    const current = useAuthStore.getState().tokens;
+    const ok = current?.accessToken !== tokens.accessToken
+      ? Boolean(current?.accessToken)
+      : await refreshTokens();
     if (ok) return request<T>(path, init, false);
   }
 
