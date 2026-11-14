@@ -5,14 +5,20 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import Field
 
-from app.core.problems import not_found, validation_error
+from app.core.problems import conflict, not_found, validation_error
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.alerta_sistema import AlertaSistema
+from app.schemas.common import CamelModel
 
 router = APIRouter()
 AdminOnly = Annotated[CurrentUser, Depends(require_role("ADMIN"))]
+
+
+class RejectBody(CamelModel):
+    motivo: str | None = Field(default=None, max_length=500)
 
 
 def _payload_product_name(a: AlertaSistema) -> str | None:
@@ -53,6 +59,10 @@ def _serialize_alert(a: AlertaSistema) -> dict:
         "productoId": str(a.id_producto) if a.id_producto else None,
         "productoNombre": _payload_product_name(a),
         "solicitanteNombre": a.usuario_solicitante.nombre if a.usuario_solicitante else None,
+        "resolutorId": str(a.id_usuario_resolutor) if a.id_usuario_resolutor else None,
+        "resolutorNombre": a.usuario_resolutor.nombre if a.usuario_resolutor else None,
+        "fechaResolucion": a.fecha_resolucion.isoformat() if a.fecha_resolucion else None,
+        "motivoResolucion": a.motivo_resolucion,
         "requiereAccion": is_auth and a.estado == "PENDIENTE",
         "archivada": is_archived,
         "fechaEvaluacion": a.fecha_evaluacion_dia.isoformat(),
@@ -105,8 +115,6 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
         alerta = await uow.alertas.find_by_id(alert_id)
         if not alerta:
             raise not_found("Alerta")
-        if alerta.estado != "PENDIENTE":
-            raise validation_error("Esta alerta ya fue procesada.")
         if alerta.tipo not in ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE"):
             raise validation_error("Solo se pueden aprobar solicitudes de autorización.")
         if not alerta.payload_json:
@@ -114,6 +122,9 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
 
         payload = json.loads(alerta.payload_json)
         approver_id = _uuid.UUID(current_user.id)
+
+        if not await uow.alertas.claim_for_resolution(alert_id, "APROBADA", approver_id, None):
+            raise conflict("Esta alerta ya fue procesada.")
 
         if alerta.tipo == "INGRESO_PENDIENTE":
             from app.services.ingress_service import IngressService
@@ -124,22 +135,24 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
 
             result = await DispatchService(uow).execute_from_payload(payload, approver_id)
 
-        await uow.alertas.set_estado(alert_id, "APROBADA")
         await uow.commit()
         return {"data": {**result, "alertaId": str(alert_id), "estado": "APROBADA"}}
 
 
 @router.post("/{alert_id}/reject", status_code=200)
-async def reject_alert(alert_id: uuid.UUID, _: AdminOnly) -> dict:
+async def reject_alert(
+    alert_id: uuid.UUID, current_user: AdminOnly, body: RejectBody | None = None
+) -> dict:
     async with AsyncUnitOfWork() as uow:
         alerta = await uow.alertas.find_by_id(alert_id)
         if not alerta:
             raise not_found("Alerta")
-        if alerta.estado != "PENDIENTE":
-            raise validation_error("Esta alerta ya fue procesada.")
         if alerta.tipo not in ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE"):
             raise validation_error("Solo se pueden rechazar solicitudes de autorización.")
-        await uow.alertas.set_estado(alert_id, "RECHAZADA")
+        if not await uow.alertas.claim_for_resolution(
+            alert_id, "RECHAZADA", uuid.UUID(current_user.id), body.motivo if body else None
+        ):
+            raise conflict("Esta alerta ya fue procesada.")
         await uow.commit()
         return {"data": {"alertaId": str(alert_id), "estado": "RECHAZADA"}}
 

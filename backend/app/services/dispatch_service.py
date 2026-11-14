@@ -270,7 +270,7 @@ class DispatchService:
             }
 
         # ADMIN → execute immediately
-        return await self._execute_dispatch(
+        result = await self._execute_dispatch(
             items=items,
             usuario_id=usuario_id,
             approver_id=None,
@@ -278,6 +278,9 @@ class DispatchService:
             total_unidades=total_unidades,
             total_costo=total_costo,
         )
+        await self.uow.commit()
+        await self.delete_cart(cart_id)
+        return result
 
     async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
         """Execute a previously stored pending dispatch payload."""
@@ -329,11 +332,15 @@ class DispatchService:
             lote = await self.uow.lotes.get_for_update(uuid.UUID(lot_id))
             if not lote:
                 raise not_found("Lote")
+            if not lote.activo:
+                raise validation_error("El lote ya no está activo.")
             locked_lotes[lot_id] = lote
         for producto_id in sorted({lote.id_producto for lote in locked_lotes.values()}):
             producto = await self.uow.productos.get_for_update(producto_id)
             if not producto:
                 raise not_found("Producto")
+            if not producto.activo:
+                raise validation_error("El producto ya no está activo.")
             touched_products[producto_id] = producto
         for item in items:
             for lot_entry in item["lotes"]:
@@ -380,9 +387,6 @@ class DispatchService:
                 ),
                 dia=today,
             )
-
-        await self.uow.commit()
-        await self.delete_cart(cart_id)
 
         return {
             "status": "DESPACHO",

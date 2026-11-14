@@ -36,6 +36,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             .options(
                 selectinload(AlertaSistema.producto),
                 selectinload(AlertaSistema.usuario_solicitante),
+                selectinload(AlertaSistema.usuario_resolutor),
             )
         )
         if archived:
@@ -101,6 +102,23 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             )
             .values(leida=True, estado="RESUELTA")
         )
+
+    async def claim_for_resolution(
+        self, alert_id: uuid.UUID, estado: str, resolver_id: uuid.UUID, motivo: str | None
+    ) -> bool:
+        result = await self.session.execute(
+            update(AlertaSistema)
+            .where(AlertaSistema.id == alert_id, AlertaSistema.estado == "PENDIENTE")
+            .values(
+                estado=estado,
+                id_usuario_resolutor=resolver_id,
+                fecha_resolucion=func.now(),
+                motivo_resolucion=motivo,
+                leida=True,
+            )
+            .returning(AlertaSistema.id)
+        )
+        return result.scalar_one_or_none() is not None
 
     async def set_estado(self, alerta_id: uuid.UUID, estado: str) -> None:
         await self.session.execute(

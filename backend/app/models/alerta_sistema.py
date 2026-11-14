@@ -23,6 +23,12 @@ class AlertaSistema(UUIDMixin, Base):
     id_usuario_solicitante: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=True
     )
+    id_usuario_resolutor: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=True
+    )
+    fecha_resolucion: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_resolucion: Mapped[str | None] = mapped_column(String(500))
+    usuario_resolutor: Mapped[Usuario | None] = relationship(foreign_keys=[id_usuario_resolutor])
     tipo: Mapped[str] = mapped_column(String(30), nullable=False)
     severidad: Mapped[str] = mapped_column(String(20), nullable=False, default="WARNING")
     detalle: Mapped[str] = mapped_column(String(500), nullable=False)
