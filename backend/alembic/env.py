@@ -1,6 +1,7 @@
 """Alembic async migration environment."""
 
 import asyncio
+import os
 from logging.config import fileConfig
 
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -12,12 +13,19 @@ from app.models import Base  # imports all models
 config = context.config
 fileConfig(config.config_file_name)  # type: ignore[arg-type]
 
+# The INI URL is a development placeholder; only explicit overrides take
+# precedence over settings, preserving CLI and migrate-service behavior.
+database_url = (
+    config.attributes.get("database_url")
+    or os.environ.get("ALEMBIC_DATABASE_URL")
+    or settings.DATABASE_URL
+)
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=settings.DATABASE_URL,
+        url=database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -27,7 +35,7 @@ def run_migrations_offline() -> None:
 
 
 async def run_async_migrations() -> None:
-    connectable = create_async_engine(settings.DATABASE_URL)
+    connectable = create_async_engine(database_url)
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()
