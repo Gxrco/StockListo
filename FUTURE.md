@@ -1,9 +1,11 @@
 # FUTURE.md — StockListo next steps
 
-Central backlog. One section per board card, plus a cross-cutting section for things that
-belong to no single card but block everything.
+Central backlog. One section per feature area, plus a cross-cutting section for things that
+belong to no single feature but block everything.
 
-Each item carries a status verdict from a full read of the code on **2026-08-13**:
+Each item carries a status verdict. First written from a full code read on 2026-08-13;
+**re-verified against `main` @ `f72f18a` on 2026-11-14** (after T-01 and T-02 merged), with
+corrected line numbers and the defects that audit found added under new ids.
 
 | Verdict | Meaning |
 |---|---|
@@ -13,516 +15,574 @@ Each item carries a status verdict from a full read of the code on **2026-08-13*
 | ⬜ Missing | Not implemented at all |
 
 Priorities: **P0** = correctness/data integrity, **P1** = required for the feature to be
-usable, **P2** = polish.
+usable, **P2** = polish. Every scheduled item names its `plan.md` card.
 
 ---
 
 ## Snapshot
 
-| Board card | Board status | Actual state |
-|---|---|---|
-| Complete outcome inventory feature | Not started | 🟡 Cart + FEFO checkout work; no lot choice, no dispatch note, broken reservation lock |
-| Handle income inventory by batch | Not started | 🟡 One lot per submission; no multi-line invoice, no lot management UI |
-| Improve business rule for alerts | Not started | 🔴 Every rule is hardcoded; the whole settings table is inert |
-| Improve UI system and animations | Not started | 🟡 Tokens + primitives exist; animation library missing, 5 hand-rolled tables |
-| Complete dashboard functionality | Not started | 🟡 KPIs and chart real; three inert buttons, polls a dead endpoint, ADMIN-only |
-| Autorization and detail by batch | Not started | 🟡 Approve/reject works; no lot-level detail, no reason, non-atomic |
-| Complete differed income inventory | In progress | 🟡 Queue + replay work; requests live as JSON in an alert, invisible to their author |
+| Area | Actual state |
+|---|---|
+| Outcome inventory (dispatch) | 🔴 Cart + FEFO work on the happy path; reservation excludes nothing, concurrent checkouts lose updates, box conversion wrong, expired lots dispatched first |
+| Income inventory by batch | 🟡 One lot per submission; ingress also loses updates under concurrency; no multi-line invoice, no lot UI |
+| Alert business rules | 🔴 Settings table inert; Celery `low_stock` fails ~half its runs; dedup suppresses worsening and piles up stale rows |
+| UI system and animations | 🟡 Tokens + primitives exist; animation utilities inert, nine hand-rolled tables, no error states |
+| Dashboard | 🟡 KPIs and chart real; three inert controls; ADMIN-only |
+| Authorization and detail | 🔴 Approve/reject works sequentially; non-atomic, double-executable under concurrency, no reason, no resolver recorded |
+| Deferred income | 🟡 Queue + replay work; requests live as JSON in an alert, invisible to their author |
+| Safety net | 🟡 Backend tests and linters exist; frontend harness unpushed; **CI disabled**; toolchain unpinned |
 
-Two findings outrank everything on the board: the dispatch reservation lock does not lock
-(**A-1**), and there are no tests while CI runs them anyway (**X-1**).
+Four findings outrank everything: concurrent stock writes lose updates (**A-7**), the
+reservation excludes nothing (**A-1**), approval can execute twice (**D-3**, **D-5**), and
+there is no running CI to catch regressions while fixing them (**X-6**).
 
 ---
 
-## A. Complete outcome inventory feature
+## A. Outcome inventory (dispatch)
 
 Dispatch today: `Despacho.tsx` → `ProductDispatchDialog` → Redis cart → `CartDrawer`
 checkout → per-lot `DESPACHO` Kardex rows. Product search, category filter, unit/box
-toggle, TTL countdown and the pending-authorization path all work.
+toggle and the pending-authorization path work on the happy path.
 
-### A-1 · Fix the stock reservation lock — 🔴 P0
+### A-1 · Fix the stock reservation — 🔴 P0 · T-04
 
-`app/services/dispatch_service.py:29`
+`services/dispatch_service.py:36`: `LOCK_KEY = "lock:lote:{lote_id}:cart:{cart_id}"`. The
+cart id is in the key, so two carts on one lot make two keys and both `SET NX` (`:96`)
+succeed. The lock excludes nothing across carts — and the one thing it *does* block is the
+same cart adding the same product twice, which fails with "reservado por otro usuario".
 
-```python
-LOCK_KEY = "lock:lote:{lote_id}:cart:{cart_id}"
-```
+Replace with a per-lot reserved-quantity hash; the exact schema is fixed in `plan.md`
+§ "Shared contracts". Release on remove, delete, checkout and expiry.
 
-The cart id is part of the key, so two carts reserving the same lot generate two different
-keys and both `SET NX` calls succeed. The lock excludes nothing. Two operators can each
-reserve the last 10 units of a lot; the second one to check out gets a raw `out_of_stock`
-after already believing the reservation was held.
+### A-2 · Let the user choose the lot — ⬜ P1 · not scheduled
 
-- Key on the lot alone (`lock:lote:{lote_id}`) and store the holder + quantity as the
-  value, or move to a reserved-quantity counter per lot (`HINCRBY`) so partial
-  reservations from different carts can coexist correctly.
-- Release on remove-item, cart delete, checkout and TTL expiry — all four paths.
-- Add `with_for_update()` when re-reading lots in `_execute_dispatch`. `CLAUDE.md`,
-  `BACKEND.md` and the router docstrings all claim `SELECT ... FOR UPDATE` exists; it does
-  not appear anywhere in the codebase.
-
-### A-2 · Let the user choose the lot — ⬜ P1
-
-Allocation is fully automatic in `DispatchService.add_item`: it walks
-`list_active_for_product` (FEFO) and splits the quantity across lots. The dialog *displays*
-the first four lots but they are not selectable.
-
-The product requirement is that the dispatch note lists products with boxes/units and the
+Allocation is fully automatic in `DispatchService.add_item`. The dialog *displays* the
+first four lots (`ProductDispatchDialog.tsx:152`) but they are not selectable. The
+product requirement is that the dispatch note lists products with boxes/units and the
 user decides which lot goes out.
 
-- `POST /dispatch-carts/{id}/items` should accept an optional
-  `lotes: [{loteId, cantidad}]`. When absent, keep FEFO as the default.
-- Reject a manual selection that exceeds `cantidad_actual`, mixes inactive lots, or picks
-  an expired lot without an explicit override flag.
-- In `ProductDispatchDialog`, make the lot list selectable with a per-lot quantity input,
-  a "FEFO automático" default toggle, and a warning when the manual pick skips an
-  earlier-expiring lot.
+- `POST /dispatch-carts/{id}/items` accepts an optional `lotes: [{loteId, cantidad}]`;
+  FEFO stays the default.
+- Reject a selection that exceeds availability, mixes inactive lots, or picks an expired
+  lot without an explicit override.
+- Selectable lot list with per-lot quantity, a "FEFO automático" toggle, and a warning
+  when the pick skips an earlier-expiring lot.
 
-### A-3 · Fix box→unit conversion across lots — 🔴 P1
+Depends on A-4 to have somewhere to record the choice.
 
-`dispatch_service.py:70`
+### A-3 · Fix box→unit conversion across lots — 🔴 P1 · T-04 (backend), T-17 (UI)
 
-```python
-unidades_solicitadas = cantidad if unit == "unidad" else cantidad * (lotes[0].unidades_por_caja if lotes else 1)
-```
+`dispatch_service.py:79-83` converts the whole request with `lotes[0].unidades_por_caja`.
+That column is per lot: 3 boxes of a product packed 25/u in one lot and 12/u in another
+dispatches the wrong count. `ProductDispatchDialog.tsx:48` repeats it client-side, and
+`CartDrawer.tsx:79` labels base units with the box unit ("75 cajas" for 3 boxes of 25).
 
-`unidades_por_caja` is a **per-lot** column, but the whole request is converted using the
-first lot's packaging. Ordering 3 boxes of a product whose lots are packed 25/u and 12/u
-dispatches the wrong number of units. `ProductDispatchDialog` repeats the same assumption
-client-side (`firstLot?.unidadesPorCaja`).
+### A-4 · Introduce the dispatch note as a real entity — ⬜ P1 · not scheduled
 
-Resolve the conversion per allocated lot, and surface the packaging per lot in the dialog
-instead of one global "Caja (N uds)" label.
+A dispatch exists only as N Kardex rows sharing `referencia = cart_id`. No header, no
+document number, no recipient, no reason, no total, no reprint.
 
-### A-4 · Introduce the dispatch note as a real entity — ⬜ P1
-
-A dispatch currently exists only as N Kardex rows sharing `referencia = cart_id`. There is
-no header, so there is no document number, no recipient, no reason, no total, and no way to
-reprint what was handed over.
-
-- New table `despachos` (id, `numero` consecutive, `id_usuario`, `id_usuario_autoriza`,
+- `despachos` (id, consecutive `numero`, `id_usuario`, `id_usuario_autoriza`,
   destino/solicitante, observaciones, `estado`, totals, `created_at`) plus
   `despacho_lineas` (producto, lote, cantidad, unidad presentada, costo unitario).
 - Kardex rows reference `id_despacho` instead of a Redis cart id.
-- `GET /despachos`, `GET /despachos/{id}` and a printable note view in the frontend.
-- Makes A-2, C-4 (authorization detail) and E-2 (dashboard) straightforward instead of
-  each re-deriving structure from Kardex.
+- `GET /despachos`, `GET /despachos/{id}` and a printable note view.
+- Unblocks A-2, F-1 and the `despachosMes` KPI (E-4).
 
-### A-5 · Delete or rebuild `routers/dispatches.py` — 🔴 P1
+### A-5 · Delete `routers/dispatches.py` — 🔴 P1 · T-06
 
-The router queries Kardex rows with `tipo="DESPACHO_PENDIENTE"`. Nothing writes such rows —
-pending dispatches are alerts. Consequences:
+It queries Kardex rows with `tipo == "DESPACHO_PENDIENTE"` (`routers/dispatches.py:112`).
+Nothing writes such rows — pending dispatches are alerts. `GET /dispatches?status=pending`
+always returns `[]`; `POST /dispatches/{id}/authorize` always 404s and calls a repository
+method that does not exist (`:163-167`). It also carries a second, dead authorization
+mechanism. Delete it and its frontend caller. `tests/api/test_rbac.py:107-121` asserts on
+this route and must change with it.
 
-- `GET /dispatches?status=pending` always returns `[]`; the Dashboard polls it every 30s
-  and adds `pendingDispatches.length` (always 0) to the sidebar badge.
-- `POST /dispatches/{id}/authorize` always 404s. It also contains a second, dead
-  authorization mechanism (zero-quantity `DESPACHO` marker rows) that competes with the
-  alert flow.
+### A-6 · Adjustments, returns and cancellation — ⬜ P2 · not scheduled
 
-Either delete the module and its frontend callers, or re-point it at the `despachos` table
-from A-4. Do not leave both authorization mechanisms in the tree.
+`tipo` is only ever `INGRESO` or `DESPACHO`. No `AJUSTE`, no return, no reversal of a
+mistaken dispatch, no write-off of an expired lot. Add `AJUSTE` / `DEVOLUCION` with a
+mandatory reason, ADMIN-only, always as a new compensating row. Needs a product decision.
 
-### A-6 · Adjustments, returns and cancellation — ⬜ P2
+### A-7 · Lost updates on stock and cost — 🔴 P0 · T-04 (dispatch), T-07 (ingress)
 
-`tipo` is only ever `INGRESO` or `DESPACHO`. There is no writer for `AJUSTE`, no return, no
-way to reverse a mistaken dispatch on an append-only ledger, and no way to write off an
-expired lot. Add `AJUSTE` / `DEVOLUCION` movements with a mandatory reason, ADMIN-only,
-always as a new compensating row.
+*New 2026-11-14.* Both services read rows with `session.get()`, compute in Python and
+write **absolute** values; there is no `FOR UPDATE` and no version column anywhere.
+
+- Dispatch (`dispatch_service.py:252-264`): two concurrent checkouts of a 10-unit lot both
+  read 10, both pass the `cantidad_actual < qty` check, both write 0 and commit. Twenty
+  units leave on two Kardex rows; `CHECK (cantidad_actual >= 0)` never fires because no
+  write is negative.
+- Ingress (`ingress_service.py:176-188`): two concurrent ingresses of one product create
+  both lots and both Kardex rows, but `stock_actual` and the weighted cost reflect only the
+  last writer — `stock_actual` then permanently disagrees with `SUM(lotes.cantidad_actual)`.
+
+Fix: lock lots (stable order) and the product row with `with_for_update()` before
+computing. Testing it needs a two-connection fixture (T-15).
+
+### A-8 · Cart hygiene — 🔴 P1 · T-04
+
+*New 2026-11-14.*
+- `cart:{id}:items` is written with `hset` (`dispatch_service.py:118`) and never expires;
+  it is orphaned when the meta key does.
+- The meta TTL is set at creation (`:47`) and never refreshed; Despacho creates the cart
+  on page mount, so browsing 14 minutes leaves one minute to check out.
+- No ownership check: anyone ADMIN/OPERATOR holding a cart id can read, change or check
+  it out; the dispatch is attributed to whoever checks out.
+- `cantidad` is unbounded (0 or negative makes an empty line that "checks out") and any
+  `unit` other than `"unidad"` is treated as boxes (`routers/dispatch_carts.py:17-20`).
+- FEFO allocates **already-expired** lots first: `lote_repo.list_active_for_product`
+  (`:18-23`) has no expiry filter and sorts by expiry ascending.
+- The operator path embeds every product name in `detalle varchar(500)`; a large cart
+  overflows it and checkout returns 500.
+
+### A-9 · Dispatch UI correctness — 🟡 P1 · T-17
+
+*New 2026-11-14.* The dialog keeps `unit`/`cantidad`/`lockError` across products
+(`ProductDispatchDialog.tsx:35-37`); "Vaciar carrito" and the expiry auto-remove are local
+only and never call `DELETE /dispatch-carts/{id}` (`CartDrawer.tsx:61-66, 232`); the
+per-line countdown counts from add time while the cart expires from creation; the dialog
+says "FIFO"; costs go through `parseFloat` and float multiplication
+(`CartDrawer.tsx:69, 121`; `ProductDispatchDialog.tsx:49-51`).
 
 ---
 
-## B. Handle income inventory by batch
+## B. Income inventory by batch
 
 `IngressWizardDialog` (4 steps) + `POST /stock-ingress` work: `costoTotal ↔ costoUnitario`
-derivation, weighted-average cost recalculation, lot creation and the `INGRESO` Kardex row
-are all correct.
+derivation, weighted-average recalculation, lot creation and the `INGRESO` Kardex row are
+correct for a single writer (see A-7 for concurrency).
 
-### B-1 · Multi-line ingress per invoice — ⬜ P1
+### B-1 · Multi-line ingress per invoice — ⬜ P1 · not scheduled
 
-One request creates one lot for one product. A supplier invoice with eight products
-requires running the wizard eight times, produces eight unrelated lots, and eight separate
-authorization requests when submitted by an operator.
+One request creates one lot for one product. An eight-product invoice means eight wizard
+runs, eight unrelated lots and eight separate authorization requests.
 
-- `POST /stock-ingress/batch` accepting a header (proveedor, `numeroFactura`, fecha) plus
-  N lines, executed in a single UoW transaction.
-- Wizard: keep steps 1–3 as "add line", then a review step listing all lines with
-  per-line edit/remove and a combined total before confirming.
-- One authorization request per invoice, not per line (ties into C-4 and D-2).
+- `POST /stock-ingress/batch`: header (proveedor, `numeroFactura`, fecha) + N lines, in a
+  single UoW transaction.
+- Wizard: steps 1–3 as "add line", then a review step with per-line edit/remove and a
+  combined total.
+- One authorization request per invoice. Depends on D-1.
 
-### B-2 · Lot management UI — ⬜ P1
+### B-2 · Lot management UI — ⬜ P1 · not scheduled
 
-`GET /products/{id}/lots` exists but is only consumed by the dispatch dialog. From
-`Inventario` there is no way to see a product's lots, their remaining quantity, cost, or
-expiry — the data is only reachable by walking the Kardex.
+`GET /products/{id}/lots` exists but only the dispatch dialog uses it. From `Inventario`
+there is no way to see a product's lots, quantity, cost or expiry.
 
-- Lot detail panel on the product row: lots with quantity, unit cost, supplier, invoice,
-  entry date, expiry, and a state chip (activo / agotado / vencido).
-- Correct a lot's expiry date or invoice number (metadata only — quantity and cost must
-  stay immutable, adjust via A-6).
-- Deactivate an expired lot so it stops being FEFO-eligible. `activo` exists on `Lote` and
-  is never set to `False` by any code path.
+- Lot panel per product: quantity, unit cost, supplier, invoice, entry date, expiry, state
+  chip (activo / agotado / vencido).
+- Correct a lot's expiry or invoice number (metadata only; quantity and cost stay
+  immutable — adjust via A-6).
+- Deactivate an expired lot. `Lote.activo` exists and **no code path ever sets it False**.
 
-### B-3 · Inline product creation in the wizard — 🔴 P2
+### B-3 · Inline product creation in the wizard — 🔴 P2 · not scheduled
 
-The wizard's own docstring says *"Step 1 — Search / select product (or create new
-inline)"*. There is no create path; if the product does not exist the user must abandon the
-wizard, go to Inventario, create it, and start over. Either implement it or fix the
-docstring.
+`IngressWizardDialog.tsx:3` promises "Search / select product (or create new inline)".
+There is no create path. Implement it, or fix the docstring (T-18 fixes the docstring).
 
-### B-4 · Re-validate on execution, not only on request — 🟡 P1
+### B-4 · Re-validate on execution, not only on request — 🔴 P1 · T-07
 
 `IngressService.register` validates `fecha_vencimiento > today`, positive quantities and
-cost exclusivity. `_execute_ingress` — the path used when an ADMIN approves a queued
-request days later — re-validates none of it. An ingress requested with an expiry two days
-out can be approved after it has passed. Move validation into `_execute_ingress` (or a
-shared validator called by both).
+cost exclusivity (`ingress_service.py:36-45`). `_execute_ingress` (`:119-212`) — the path
+an ADMIN hits approving a request filed days earlier — validates none of it. An ingress
+requested with an expiry two days out can be approved after it has passed.
+
+### B-5 · Wizard form bugs — 🔴 P1 · T-18
+
+*New 2026-11-14.*
+- The step-3 `refine` (`IngressWizardDialog.tsx:37-40`, "selected cost > 0") has no `path`;
+  `zodResolver` files the error under `errors[""]` while the UI reads `errors.root`
+  (`:326, :336`). Submitting with no cost does nothing and shows nothing.
+- "Atrás" wipes the previous step (Step 2/3 forms ignore saved state, `:186, :278-281`).
+- Costs are coerced to numbers and posted as JSON numbers (`:35-36, :481, :483`).
 
 ---
 
-## C. Improve business rule for alerts
+## C. Alert business rules
 
-### C-1 · Make `configuracion_sistema` actually do something — 🔴 P0
+### C-1 · Make `configuracion_sistema` actually do something — 🔴 P0 · T-05, T-09, T-12
 
-The migration, model, repository, `/api/v1/config` endpoints and two full Configuración tabs
-persist nine settings. **No service and no task reads any of them.** Grepping the settings
-outside `config.py` / `configuracion_repo.py` returns nothing.
+The migration, model, repository, `/api/v1/config` endpoints and two Configuración tabs
+persist nine settings. **No service and no task reads any of them.** Every toggle in the
+UI is a lie.
 
-Every toggle in the UI is a lie to the user:
+| Setting | Should control | Actually | Card |
+|---|---|---|---|
+| `alertasStockActivas` | low-stock evaluation | always runs | T-05 |
+| `alertasVencimientoActivas` | expiry evaluation | always runs | T-05 |
+| `diasAnticipacionVencimiento` | expiry window | `expiring_lots.py:24` hardcoded 30 days, critical at 7 (`:41`) | T-05 |
+| `requerirAuthIngresoOperador` | whether operators queue ingress | bare `role != "ADMIN"` (`ingress_service.py:52`) | T-09 |
+| `requerirAuthDespacho` | whether dispatch needs approval | same (`dispatch_service.py:157`) | T-09 |
+| `despachoAuthUmbralUnidades` / `_Monto` | threshold approval | never compared | T-09 |
+| `alertasIngresoPendiente` / `alertasDespachoPendiente` | undefined — the alert row *is* the request's storage, so "don't raise it" cannot be the meaning | inert | product decision; T-12 badges them |
 
-| Setting | Should control | Actually |
-|---|---|---|
-| `alertasStockActivas` | low-stock evaluation | `low_stock.py` always runs |
-| `alertasVencimientoActivas` | expiry evaluation | `expiring_lots.py` always runs |
-| `diasAnticipacionVencimiento` | expiry window | hardcoded `timedelta(days=30)`, critical at 7 |
-| `alertasIngresoPendiente` / `alertasDespachoPendiente` | whether request alerts are raised | always raised |
-| `requerirAuthIngresoOperador` | whether operators queue their ingress | always queued, based only on `role != "ADMIN"` |
-| `requerirAuthDespacho` | whether dispatch needs approval | same |
-| `despachoAuthUmbralUnidades` / `despachoAuthUmbralMonto` | threshold-based approval | never compared against anything |
+`Settings.DISPATCH_AUTH_THRESHOLD_UNITS` / `_AMOUNT` (`core/config.py:30-31`) are unread
+too; T-09 deletes them.
 
-The `Settings.DISPATCH_AUTH_THRESHOLD_UNITS` / `_AMOUNT` env vars in `core/config.py` are
-equally unused.
+### C-2 · Dedup suppresses worsening alerts — 🔴 P1 · T-13
 
-- Load the singleton config in `IngressService.register`, `DispatchService.checkout` and
-  both Celery tasks; cache it per request (or in Redis with invalidation on PATCH).
-- Replace `usuario_role != "ADMIN"` with a policy function:
-  `needs_authorization(user, operation, totals, config)` — role, plus unit threshold, plus
-  amount threshold, plus the per-operation toggles.
-- Until this lands, either hide the inert switches or badge them "no aplicado todavía".
+`alerta_repo.upsert_for_day` conflicts on `(id_producto, tipo, fecha_evaluacion_dia)` with
+`DO UPDATE … WHERE estado='PENDIENTE' AND leida=false` (`:153-156`). Marking an alert read
+sets `leida=True` **and** `estado='RESUELTA'` (`:85-93`), so no further alert fires for
+that product that day even if it falls from WARNING to CRITICAL. A product that recovers
+and drops again the same day is suppressed too.
 
-### C-2 · Fix the daily dedup suppressing re-alerts — 🟡 P1
+### C-3 · Operators cannot see their own requests — ⬜ P1 · T-11
 
-`alerta_repo.upsert_for_day` conflicts on `(id_producto, tipo, fecha_evaluacion_dia)` and
-its `DO UPDATE ... WHERE estado='PENDIENTE' AND leida=false` means: once an admin marks a
-stock alert read, **no further alert for that product fires for the rest of the day**, even
-if stock keeps falling from WARNING to CRITICAL. Re-open the alert when severity worsens,
-or key the dedup on `(producto, tipo, severidad, día)`.
+`GET /alerts` is ADMIN-only (`routers/alerts.py:63-65`) and so are `/alertas` and
+`/reportes`. An operator submits, sees a toast, and can never learn the outcome. The
+requester is already a real column (`id_usuario_solicitante`), so `GET /alerts/mine` is a
+straightforward filter.
 
-### C-3 · Give operators visibility into their own requests — ⬜ P1
+### C-4 · Alert quality — 🟡 P2 · partly T-13
 
-`GET /alerts` is `AdminOnly` and `/alertas` is ADMIN-only in the router. An operator submits
-an ingress or dispatch, sees a toast, and then has no way to learn whether it was approved
-or rejected. Add a `GET /alerts/mine` (or scope the list by `id_usuario_solicitante`) plus
-a "Mis solicitudes" view for OPERATOR.
+- Authorization requests have `id_producto = NULL` forced by the repository
+  (`alerta_repo.py:173`) to escape the daily constraint, so the product name is re-parsed
+  from `payload_json`. D-1 gives them their own table.
+- Severity of authorization requests is always `INFO`, regardless of value.
+- No notification channel — alerts exist only inside the app.
 
-### C-4 · Alert quality — 🟡 P2
+### C-5 · Celery tasks fail intermittently — 🔴 P1 · T-05
 
-- `create_auth_alert` forces `id_producto = NULL` for authorization types (to escape the
-  daily unique constraint), so `producto` is never joined and the product name is
-  re-parsed out of `payload_json` by `_payload_product_name`. Split authorization requests
-  into their own table (see D-1) and give the constraint back its meaning.
-- Severity for authorization requests is always `INFO`, regardless of value dispatched.
-- No notification channel at all — alerts only exist inside the app.
-- `low_stock` uses `stock_actual <= stock_minimo` while `producto_repo.list_paginated(status="low")`
-  additionally requires `stock_actual > 0`, so a zero-stock product is "out" in the table
-  but still counted in `productosStockBajo`. Pick one definition.
+*New 2026-11-14.* Each task wraps its coroutine in `asyncio.run()` (`low_stock.py:13`,
+`expiring_lots.py:13`, `cart_audit.py:10`) over the module-level async engine; pooled
+asyncpg connections created in one loop are reused in the next →
+`RuntimeError: … attached to a different loop`. Measured locally: 12 of 25 `low_stock`
+runs failed. Stock alerts are generated unreliably; `POST /alerts/evaluate` (inline in the
+API) works.
+
+### C-6 · Alerts pile up — 🔴 P1 · T-13
+
+*New 2026-11-14.* The dedup key includes the day and nothing closes earlier days' rows
+(`resolve_stale_stock_alerts`, `alerta_repo.py:112-119`, only resolves products that
+recovered). A product low for ten days holds ten pending alerts, all counted in the
+sidebar badge. `VENCIMIENTO` rows are never resolved at all.
+
+### C-7 · Expiry alerts collapse per product and stop on the expiry day — 🔴 P1 · T-13
+
+*New 2026-11-14.* `expiring_lots.py:39-52` loops per lot but upserts per product: with two
+expiring lots the later overwrites the earlier's text and severity, and with no
+`ORDER BY` a CRITICAL lot can be replaced by a WARNING. The query requires
+`fecha_vencimiento >= today` (`:34`), so from the day after expiry a lot is no longer
+evaluated and its alert is never resolved — while FEFO keeps dispatching it (A-8).
+
+### C-8 · Two definitions of "low", two severity rules — 🟡 P2 · T-13
+
+*New 2026-11-14.* `producto_repo.find_low_stock` uses `stock_actual <= stock_minimo`;
+`list_paginated(status="low")` adds `stock_actual > 0`. A zero-stock product is "out" in
+the table but counted as "low" in `productosStockBajo`. `STOCK_MINIMO` is also written by
+two places with duplicated severity logic (`low_stock.py` and
+`dispatch_service._execute_dispatch`).
 
 ---
 
-## D. Complete differed income inventory *(in progress)*
+## D. Deferred income and authorization requests
 
-The queue-and-replay mechanism works: operator submits → `INGRESO_PENDIENTE` alert with a
-JSON snapshot → admin approves → `execute_from_payload` replays it with
+The queue-and-replay mechanism works sequentially: operator submits → `*_PENDIENTE` alert
+with a JSON snapshot → admin approves → `execute_from_payload` replays it with
 `id_usuario_autoriza` recorded. Keep it; the gaps are around it.
 
-### D-1 · Promote pending operations to a real table — ⬜ P1
+### D-1 · Promote pending operations to a real table — ⬜ P1 · not scheduled
 
-A pending ingress is `json.dumps(...)` inside `alertas_sistema.payload_json`. That means no
-schema, no FK integrity, no queryability ("show pending ingresses for supplier X" is
-impossible), no versioning, and silent breakage if the payload shape ever changes while
-rows are in flight.
+A pending ingress is `json.dumps(...)` inside `alertas_sistema.payload_json`: no schema, no
+FK integrity, no queryability, no versioning, silent breakage if the payload shape changes
+while rows are in flight.
 
-- `solicitudes_pendientes` (tipo, estado, `id_usuario_solicitante`, `id_usuario_resolutor`,
-  fechas, motivo de rechazo) + typed line rows.
+- `solicitudes_pendientes` (tipo, estado, `id_usuario_solicitante`,
+  `id_usuario_resolutor`, fechas, motivo) + typed line rows.
 - The alert becomes a pointer to the request, not its storage.
 - Migrate in-flight `payload_json` rows in the same migration.
 
-### D-2 · Request lifecycle — ⬜ P1
+### D-2 · Request lifecycle — ⬜ P1 · not scheduled
 
-Missing entirely:
+Missing: edit before approval, cancel by the author, auto-expiry of stale requests
+(`cart_audit` is a natural home), and a rejection reason (T-07 adds the reason field and
+storage; the UI to enter it is not scheduled).
 
-- **Edit before approval** — an admin who spots a wrong cost must reject and ask the
-  operator to redo it.
-- **Cancel by the author** — an operator cannot withdraw their own request.
-- **Expiry** — requests stay `PENDIENTE` forever. Stale ones should auto-expire (a Celery
-  task; `cart_audit` is already scheduled every 60s and currently only logs a line, so it
-  is a natural home).
-- **Rejection reason** — `POST /alerts/{id}/reject` takes no body; the operator learns
-  nothing.
+### D-3 · Make approval atomic — 🔴 P0 · T-07
 
-### D-3 · Make approval atomic — 🔴 P0
+`alerts.approve_alert` calls `execute_from_payload` (`routers/alerts.py:121, 125`), which
+**commits inside the service** (`ingress_service.py:203`, `dispatch_service.py:300`), and
+only then `set_estado` + commit (`:127-128`). If the second commit fails, the operation is
+applied and the request stays `PENDIENTE` — approve again and the stock moves twice.
 
-`alerts.approve_alert` calls `execute_from_payload`, which **commits inside the service**,
-and only then calls `set_estado(alert_id, "APROBADA")` and commits again. If the second
-commit fails, the ingress is applied and the request stays `PENDIENTE` — approve it again
-and the stock is added twice.
+### D-4 · Rescue dispatch approvals against stale lots — 🟡 P1 · not scheduled
 
-Have the services stop committing when they run inside an approval (pass the UoW through,
-commit once at the router boundary), and add a uniqueness guard so the same request can
-never be executed twice.
+`execute_from_payload` replays the exact `loteId`s snapshotted when the cart was built.
+Reservations were released at request time, so those lots may be gone; approval then
+throws `out_of_stock` and the admin has no path forward. Re-run FEFO at approval for any
+line whose lots no longer cover it, show what changed, let the admin approve the
+re-allocated version or reject. Depends on T-04's reservation model.
 
-### D-4 · Rescue dispatch approvals against stale lots — 🟡 P1
+### D-5 · Concurrent approvals both execute; resolution is unrecorded — 🔴 P0 · T-07
 
-`DispatchService.execute_from_payload` replays the exact `loteId`s snapshotted when the
-cart was built. Locks were released at request time, so those lots may be gone; approval
-then throws `out_of_stock` with a raw message and the admin has no path forward.
-
-Re-run FEFO allocation at approval time for any line whose snapshotted lots no longer cover
-the quantity, show the admin what changed, and let them approve the re-allocated version or
-reject.
+*New 2026-11-14.* The "already processed" guard is a read of `estado`
+(`routers/alerts.py:108-109`) and `set_estado` is an unconditional UPDATE
+(`alerta_repo.py:105-110`): two concurrent approvals both pass and both execute.
+`AlertaSistema` has no resolver column, no resolution timestamp and no `updated_at` — who
+rejected a request is recorded nowhere. If the requester was deactivated meanwhile, the
+Kardex row is silently attributed to the approver.
 
 ---
 
-## E. Complete dashboard functionality
+## E. Dashboard and reports
 
-Real today: 4 KPI cards, the 30-day ingress/dispatch bar chart, the critical-stock panel and
-the last-10-transactions table.
+Real today: 4 KPI cards, the 30-day ingress/dispatch bar chart, the critical-stock panel
+and the last-10-transactions table.
 
-### E-1 · Wire or remove the fake controls — 🔴 P1
+### E-1 · Wire or remove the fake controls — 🔴 P1 · T-12
 
-`Dashboard.tsx:242-256` renders **Filtrar**, **Ordenar** and a "⋯" button with no
-`onClick`. `Dashboard.tsx:166-169` renders a **Mensual / Diario** segmented control built
-from two `<span>`s — not even clickable. All four look enabled and do nothing.
+`Dashboard.tsx:242-256` renders **Filtrar**, **Ordenar** and a `MoreHorizontal` icon
+button with no `onClick`. `:166-169` renders a **Mensual / Diario** control from two
+`<span>`s, with "Mensual" shown as selected while the chart is daily. The backend returns
+exactly 30 days, so a monthly view is one or two bars — delete the toggle.
 
-Implement the period toggle (the backend already groups by day; add a month grouping),
-implement filter/sort on the transactions table, and delete the "⋯".
+### E-2 · The dashboard polls a dead endpoint — 🟡 P2 · T-06
 
-### E-2 · Stop polling the dead endpoint — 🔴 P1
+*Corrected 2026-11-14.* `Dashboard.tsx:100-104` polls `/dispatches?status=pending` every
+30 s and `:113` adds its length to the badge. The August text said the badge
+under-reports; **it does not**: `meta.unreadCount` already counts every unread
+`PENDIENTE` alert of any type, authorization requests included. The dead query only ever
+adds 0. Delete it — repointing it at pending alerts would double-count.
 
-`pendingDispatchesData` queries `/dispatches?status=pending` every 30s. Per **A-5** that
-endpoint can never return anything, so `setUnreadCount(unreadCount + pendingDispatches.length)`
-always adds zero and the sidebar badge under-reports. Point it at pending authorization
-alerts.
+### E-3 · A dashboard for non-admins — ⬜ P1 · not scheduled
 
-### E-3 · A dashboard for non-admins — ⬜ P1
+`Home` sends anyone not ADMIN to `/inventario`. Give OPERATOR a scoped landing page: their
+pending requests (T-11 provides the data), today's activity, low-stock products.
 
-`Home` sends anyone who is not ADMIN to `/inventario`, because `/reports/dashboard` and
-`/alerts` are both ADMIN-only. An operator's landing page is a bare product table. Give
-OPERATOR a scoped dashboard: their pending requests, today's activity, low-stock products
-they can act on.
+### E-4 · Fix the dashboard aggregation — 🟡 P2 · T-14
 
-### E-4 · Fix the dashboard aggregation query — 🟡 P2
+`report_dashboard` calls `productos.list_paginated` three times (`reports.py:151-153`),
+sums valuation in Python, counts inactive products in `totalProductos`, and `despachosMes`
+counts Kardex rows (one per lot) rather than operations. Replace with SQL aggregates;
+operation counting waits for A-4.
 
-`reports.report_dashboard` calls `productos.list_paginated` **three times** (once with
-`limit=1`, twice with `limit=1000`), loads every product into Python to sum the valuation,
-and discards two of the three results. It also counts inactive products in
-`totalProductos`, and `despachosMes` counts Kardex *rows* (one per lot) rather than
-dispatch operations.
+### E-5 · Zero-fill the chart — 🟡 P2 · T-14
 
-Replace with SQL aggregates (`SUM(stock_actual * costo_promedio_ponderado)`,
-`COUNT(*) FILTER (WHERE activo)`), and count operations once A-4 gives dispatches a header.
+`chartData` (`reports.py:201`) only contains days with movements, so the chart compresses
+gaps.
 
-### E-5 · Zero-fill the chart — 🟡 P2
+### E-6 · Reports as a backend concern — 🟡 P2 · T-14
 
-`chartData` only contains days that had movements, so the bar chart silently compresses
-gaps and misrepresents activity density. Generate the full 30-day series server-side.
+Every CSV export is built in the browser from already-fetched data. Caps: stock 500,
+movements 500, valuation 1000, expiry uncapped; no pagination; no date filter on stock or
+valuation. `/reports/movements` filters `type` in Python **after** the 500-row limit
+(`reports.py:54-56`). `openpyxl` is declared and imported nowhere (the unused
+`StreamingResponse` import was removed by T-01).
 
-### E-6 · Reports as a backend concern — 🟡 P2
+### E-7 · Page-level honesty — 🔴 P1 · T-10, T-12
 
-Every CSV export in `Reportes.tsx` is built in the browser from data already fetched, and
-all four report endpoints cap at 500–1000 rows with no pagination and no date filter on
-`/reports/stock` or `/reports/valuation`. `reports.py` imports `StreamingResponse` and
-`openpyxl` is a declared dependency, but no export endpoint exists. Add server-side
-CSV/XLSX streaming endpoints and paginate.
+*New 2026-11-14.*
+- `Ingreso.tsx:14` (open to OPERATOR) calls the ADMIN-only `/reports/movements`; an
+  operator always sees an empty history.
+- `Inventario` shows create/edit/deactivate to every role (`:145-158, :233-249`); a
+  VIEWER can run the whole ingress wizard and gets 403 at the end.
+- `Kardex.tsx:34` sends no limit; the page silently shows 50 rows and computes the
+  "period summary" from them.
+- Dashboard downloads 500 movements every 30 s to render 10; "Stock crítico" lists any
+  severity; `Reportes.tsx:254` calls a count including inactive products "activos".
+- Configuración: PATCH errors discard the problem detail; rejected numeric values stay on
+  screen; supplier email always edits as blank; contacto/teléfono cannot be cleared.
 
----
+### E-8 · Kardex pagination is wrong — 🔴 P1 · T-14
 
-## F. Autorization and detail by batch
-
-### F-1 · Lot-level detail before approving — ⬜ P1
-
-An `AlertRow` shows one sentence: *"Despacho pendiente: 120 uds. (Agua 500ml) — solicitado
-por Juan"*. The admin approves without seeing which lots, what expiry dates, what unit
-costs, or what the operation is worth. The data is all sitting in `payload_json`, unused.
-
-- Expandable detail per request: per line → product, requested boxes/units, resolved lots,
-  expiry per lot, unit cost, line total, request total.
-- Flag lines whose lots have changed since the request (ties to D-4) and lines that would
-  push a product under its minimum.
-- Show the requester, the request time, and how long it has been waiting.
-
-### F-2 · Approve/reject with a reason and an audit trail — ⬜ P1
-
-`reject` takes no reason; neither writes an audit record beyond `estado` and
-`id_usuario_autoriza` on the resulting Kardex row. There is no screen anywhere that answers
-"who authorized this movement, and when".
-
-- Required reason on reject, optional note on approve.
-- Authorization history view; surface `id_usuario_autoriza` in the Kardex table (the column
-  exists, is populated, and is never displayed).
-
-### F-3 · Partial approval — ⬜ P2
-
-Approval is all-or-nothing. For a multi-line request (B-1), the admin should be able to
-approve some lines and reject others, or reduce a quantity, without a full round trip.
+*New 2026-11-14.* `kardex_repo.py:42-62` computes the opening balance at `from_dt` even
+with a cursor, so page 2+ running balances are wrong; the cursor is
+`fecha_movimiento > :cursor`, and all rows of a multi-lot dispatch share one timestamp, so
+a page boundary inside a dispatch drops the rest of it. `routers/kardex.py:48-51` returns
+no next cursor, and returns raw snake_case rows (an exception to the camelCase wire rule
+the frontend depends on).
 
 ---
 
-## G. Improve UI system and animations
+## F. Authorization detail
 
-### G-1 · Install the animation layer — 🔴 P1
+### F-1 · Lot-level detail before approving — 🟡 P1 · not scheduled
 
-`CartDrawer.tsx:162` and `Toast.tsx:41` use `animate-in`, `slide-in-from-right`,
-`data-[state=open]:*`, `data-[state=closed]:*`. Those utilities ship with
-`tailwindcss-animate`, which is **not in `package.json`** and not imported in
-`globals.css`. Under Tailwind v4 they compile to nothing: the cart drawer snaps in and the
-toasts appear with no transition.
+An `AlertRow` shows one sentence plus requester (`Alertas.tsx:92-94`) and request time
+(`:97`). Missing: which lots, expiry per lot, unit costs, line and request totals, how
+long it has been waiting, lines whose lots changed since the request (D-4) and lines that
+would push a product under its minimum. All the data is in `payload_json`.
 
-Either add `tw-animate-css` / `tailwindcss-animate` and `@plugin` it in `globals.css`, or
-hand-write the keyframes the way `.screen-modal` already does. Pick one approach and use it
-everywhere.
+### F-2 · Reason and audit trail — 🔴 P1 · T-07 (storage), not scheduled (UI)
 
-### G-2 · Extract the table primitive — 🟡 P1
+`reject` takes no body; neither approve nor reject records who resolved it or when. T-07
+adds `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`. Still unscheduled:
+the reject-reason dialog, an authorization history view, and surfacing
+`id_usuario_autoriza` in the Kardex table (populated, never displayed).
 
-`Inventario`, `Reportes` (×4 tabs), `Kardex`, `Dashboard` and `Ingreso` each hand-roll the
-same `<table>` with copy-pasted header, empty state, loading state and cell classes.
-Spacing and empty-state wording already drift between them.
+### F-3 · Partial approval — ⬜ P2 · not scheduled
 
-Build `<DataTable>` (columns, loading skeleton, empty state, sort, pagination footer)
-plus `<EmptyState>` and `<Skeleton>`, then migrate all six.
+Approval is all-or-nothing. For multi-line requests (B-1), allow approving some lines,
+rejecting others, or reducing a quantity.
 
-### G-3 · Finish the component library — 🟡 P2
+---
 
-- `ui/Select.tsx` exists and is imported by nothing — every page uses a raw `<select>` with
-  a duplicated class string (`inputCls` is redeclared per page).
-- No `Card`, `Badge`, `Tooltip`, `Pagination`, `Drawer` primitives, though the Radix
-  packages for tooltip/popover/dropdown/checkbox/avatar/separator are all installed and
-  unused.
-- Two parallel token systems in `globals.css` (`@theme --color-primary` and
-  `:root --primary: 187 96% 20%`) with the `@theme` half largely unused. Collapse to one.
+## G. UI system and frontend correctness
 
-### G-4 · Responsive and accessible — ⬜ P2
+### G-1 · Install the animation layer — 🔴 P1 · T-08
 
-The sidebar is a fixed `w-60` with no mobile collapse; tables have no horizontal scroll
-container except the Dashboard's; modals are full-screen on desktop with no small-viewport
-treatment. No focus-visible pass, no `aria-live` on toasts, no keyboard path through the
-ingress wizard.
+*Corrected 2026-11-14.* No animation utility library is installed. The
+`data-[state=open]:` **variant** is core Tailwind v4 and works; what compiles to nothing
+is the **utilities** `animate-in`, `animate-out`, `slide-in-from-right(-4)`,
+`slide-out-to-right` in `CartDrawer.tsx:162` and `Toast.tsx:42`. The drawer overlay has no
+animation at all. `Toast` is plain state + `setTimeout`, not Radix, with no exit phase —
+"animate out" is a lifecycle change, not a class fix. Use `tw-animate-css` (CSS-only,
+loaded with `@import`, not `@plugin`).
 
-### G-5 · Loading and error states — 🟡 P2
+### G-2 · Extract the table primitive — 🟡 P1 · T-10, T-12
 
-Skeletons exist only on the Despacho product grid. Everywhere else it is "Cargando..." in a
-table cell. Query errors are mostly unhandled — `Kardex` is the only page that renders
-`isError`; the rest render an empty table, indistinguishable from "no data".
+*Corrected count.* Nine hand-rolled `<table>`s in six files: Dashboard, Ingreso,
+Inventario, Kardex, Reportes (×4) and **Usuarios** (missing from the August list). Build
+`<DataTable>` (columns, skeleton, empty, error, decimal-aware sort, filter, pagination)
+and migrate.
+
+### G-3 · Finish the component library — 🟡 P2 · partly T-08, T-10
+
+- `ui/Select.tsx` is imported by nothing (and is `h-10` with no chevron); raw `<select>`
+  everywhere. `inputCls` is declared only in `Inventario.tsx:52` (and locally in
+  Configuracion); the rest inline the string.
+- Of the installed Radix packages only `react-dialog` and `react-tabs` are imported; ten
+  others plus `class-variance-authority` and `date-fns` are unused.
+- Tokens: the `@theme` radius tokens and `--tracking-wide` are live; the eight `@theme
+  --color-*` tokens are unused and `--font-family-sans` is in the wrong v4 namespace. All
+  colour goes through `:root` HSL channels in ~150 places. `.app-control` is unused.
+- Dead code: `stockStatusChip` duplicated in two pages, the `*_PENDIENTE` branch in
+  `StatusChip`, `Modal`'s `size` prop, `Button`'s `destructive` variant.
+
+### G-4 · Responsive and accessible — ⬜ P2 · not scheduled
+
+Fixed `w-60` sidebar with no mobile collapse; most tables lack a horizontal scroll
+container; full-screen modals on every viewport; no focus-visible pass, no `aria-live` on
+toasts, no keyboard path through the wizard; no confirmation on destructive actions;
+hover-only action buttons in Configuración.
+
+### G-5 · Loading and error states — 🔴 P1 · T-10, T-12
+
+*Corrected 2026-11-14.* `isError` appears nowhere. "Cargando…" in a cell exists in
+Inventario, Ingreso and Kardex; Reportes shows the *empty* text while loading and
+valuation shows "Cargando…" forever on error; Usuarios and the Dashboard table show the
+empty text while loading. Kardex renders an error for its product selector only. Every
+other query failure renders as "no data".
+
+### G-6 · Session handling logs users out and leaks state — 🔴 P1 · T-18
+
+*New 2026-11-14.*
+- `lib/api.ts:112-115` refreshes once **per failed request**, with no shared in-flight
+  promise. The backend rotates refresh tokens and revokes the whole family on reuse
+  (`auth_service.py:50-55`). With several requests in flight when the access token
+  expires, the second refresh reuses the rotated token and the user is logged out —
+  roughly every 30 minutes on the Dashboard.
+- Logout (`Sidebar.tsx:100` → `authStore.ts:31`) never calls `POST /auth/logout` (the
+  refresh token stays valid 7 days) and clears neither the cart store nor the query
+  cache; the next user in the tab inherits the cart.
+- `GET /auth/me` is never called, so a role change shows only after re-login.
+
+### G-7 · Money becomes a float on the client — 🟡 P1 · T-18, T-17
+
+*New 2026-11-14.* The wire carries decimal strings correctly, but `currency()` itself
+calls `parseFloat` (`lib/formatters.ts:3-4`); CartDrawer, ProductDispatchDialog, Despacho,
+Dashboard and Kardex parse costs to numbers; the wizard does float arithmetic and posts
+costs as JSON numbers. Clean today: Inventario, Ingreso, Reportes (including CSV).
 
 ---
 
 ## X. Cross-cutting
 
-### X-1 · There are no tests, and CI runs them — 🔴 P0
+### X-1 · Tests — 🟡 P0 · T-03, T-15
 
-No `backend/tests/`, no frontend test files. `.github/workflows/ci.yml` runs
-`pytest -x --cov=app` and `npm test -- --run`; both fail on collection, so **every push to
-`main` is red** and neither `ruff` nor `mypy` results get looked at.
+- **Backend ✅ exists**: 18 tests (health, RBAC per router prefix, ingress service), 60%
+  coverage. Untested: `dispatch_service` (23%), `auth_service` (22%), all Celery tasks
+  (0%), approval replay, the Kardex running balance, mutation-endpoint RBAC.
+- **Frontend 🟡**: vitest + eslint harness and 13 tests exist on the local branch
+  `task/T-03-frontend-test-harness`, **never pushed**. `main` has none.
+- Concurrency (A-7, D-5) cannot be tested on the current fixtures — every session shares
+  one transaction. T-15 adds a two-connection fixture.
 
-Minimum first pass, in priority order:
+### X-2 · mypy contract — ✅ / 🟡 drifted · T-15
 
-1. `IngressService` — cost derivation both directions, weighted-average recalculation,
-   the authorization branch.
-2. `DispatchService` — FEFO allocation across multiple lots, unit/box conversion (A-3),
-   reservation and release (A-1), checkout atomicity.
-3. Approval replay — `execute_from_payload` for both operations, double-execution guard
-   (D-3).
-4. RBAC — each role against each endpoint.
-5. Kardex running balance — the `text()` window-function query with a date cursor.
+T-01 replaced the never-satisfied `strict = true` with an enumerated, achievable set and
+reached 0 errors. It has since **drifted to 8 errors** on a fresh image build, because dev
+dependencies have no upper bounds and no lockfile exists: mypy 2.4 and redis-py 8 turn five
+`# type: ignore[misc]` into unused-ignore errors and surface three `date | None` misuses.
 
-### X-2 · `mypy --strict` almost certainly does not pass — 🟡 P1
+### X-3 · Repo hygiene — ✅ mostly
 
-`[tool.mypy] strict = true`, yet routers are full of untyped dicts, `getattr(u, "nombre",
-...)`, function-scoped imports and `# type: ignore` in `main.py`. Run it, then either fix
-the code or relax the config to something the team will actually keep green.
+- ✅ `.gitignore` excepts the four docs; the empty root `package-lock.json` is gone; both
+  `.dockerignore`s exist.
+- ✅ The migration filename/revision mismatch is fixed (T-01).
+- 🟡 Leftovers: an empty untracked `infra/nginx/default.conf/` directory (Docker artefact
+  of the old bind mount); a stale gitignored `frontend/dist/`; `backend/alembic.ini` has a
+  hardcoded `sqlalchemy.url` nothing reads; host `frontend/node_modules` is from the T-03
+  branch.
+- 🟡 Three commits carry `Claude-Session:` trailers, which `CLAUDE.md` now forbids.
 
-### X-3 · Repo hygiene — 🟡 P2
+### X-4 · Documentation drift — ✅ resolved 2026-11-14
 
-Mostly resolved on **2026-08-18**:
+Docs re-verified against the code; the August set was committed in `9429be6` *after*
+T-01's code change and so already described the pre-T-01 state. Four docs remain, each
+with a distinct job (`README.md` operations, `CLAUDE.md` repo contract, `FUTURE.md` this
+backlog, `plan.md` execution board).
 
-- ✅ `.gitignore` now excepts all four official docs (`README`, `CLAUDE`, `FUTURE`,
-  `plan`) and says out loud that a new doc needs its own exception.
-- ✅ The empty root `package-lock.json` is deleted. `frontend/package-lock.json` is the
-  real one and both CI and the Docker build depend on it.
-- ✅ `backend/.dockerignore` and `frontend/.dockerignore` added — the build context was
-  shipping `backend/.venv` (285 MB) and `frontend/node_modules` (256 MB) into the images.
-- 🔴 **Still open**: `backend/alembic/versions/0003_auth_alerts.py` declares revision
-  `0004_auth_alerts`. Filename and revision id disagree; `0005` depends on the id.
-  → `plan.md` § T-01.
-- 🟡 **Still open**: `.pyc` files and `backend/.venv` remain in the working tree. They are
-  ignored by git and excluded from Docker builds, so this is cosmetic now.
+### X-5 · Docker standardization — ✅ resolved 2026-08-18, with gaps · T-15
 
-### X-4 · Documentation drift — ✅ resolved 2026-08-18
+Both stacks run end to end; one-shot `migrate`; single nginx config; lockfile-based
+frontend build. Gaps found 2026-11-14:
+- `backend/tests/` and `pyproject.toml` are baked, not mounted — local test runs use a
+  stale copy until `--build`.
+- The four backend services build separate images; `--build api` leaves the others stale.
+- `docker-compose.prod.yml` enforces only the two passwords; `JWT_SECRET` falls back to
+  `"change-me"` and the admin password to `Admin1234!`. Production also serves Swagger.
+- `backend/Dockerfile` copies `app/` before `pip install`, so every code change
+  reinstalls all dependencies.
+- uvicorn runs behind nginx without `--forwarded-allow-ips`; every client appears as the
+  nginx IP (matters once rate limiting works, X-7).
+- Local `DEBUG=true` turns on SQL echo, flooding `api`/`worker` logs.
 
-`BACKEND.md`, `FRONTEND.md` and `DEV_SETUP.md` are **deleted**. The first two were the
-original design prompts, describing `SELECT FOR UPDATE`, working Redis locks, an `AJUSTE`
-movement type and CSV export endpoints that never existed. `DEV_SETUP.md` documented a
-`docker-compose.dev.yml` and a `dev.sh` that were never in the repository.
+### X-6 · CI is disabled — 🔴 P0 · human action + T-15
 
-Four docs remain, each with a distinct job:
+*New 2026-11-14.* **GitHub Actions is disabled at the repository level**
+(`{"enabled": false}`). The workflow has run exactly once, on 2026-06-01 (failed at
+`ruff`). PRs #1 and #2 merged with zero checks; `main` has no branch protection. T-02's
+"CI green" criterion was never met. `ci.yml` also lacks an `npm run lint` step. Only the
+repository owner can re-enable Actions and protect `main`.
 
-| Doc | Role |
-|---|---|
-| `README.md` | How to run, configure and operate. Single source of truth for setup. |
-| `CLAUDE.md` | Repo contract for agents: patterns, conventions, known deviations. |
-| `FUTURE.md` | This file. What is missing or broken, with a verdict per feature. |
-| `plan.md` | Execution board: isolated task cards with file ownership. |
+### X-7 · Rate limiting is not enforced — 🔴 P1 · T-06
 
-### X-5 · Docker standardization — ✅ resolved 2026-08-18
+*New 2026-11-14.* `main.py:29` builds a slowapi `Limiter` with `300/minute` and `:64`
+stores it on `app.state`, but `SlowAPIMiddleware` is never added and no route is
+decorated; `routers/auth.py:17` builds a second unused one. `/auth/login` accepts
+unlimited attempts. Docs claimed otherwise.
 
-Both stacks were rebuilt and **verified running end to end** (local: SPA + HMR, login,
-migrations at head; prod: nginx SPA, client-side routing fallback, API through the proxy,
-gzip, immutable asset caching).
+### X-8 · Request-validation errors are not RFC 7807 — 🟡 P1 · T-06
 
-What was wrong and is now fixed:
+*New 2026-11-14.* No `RequestValidationError` handler, so Pydantic 422s ship FastAPI's
+`{"detail": [...]}` with no `type` — including the ingress cost-exclusivity rule. The
+frontend's "branch on `problem.type`" contract does not hold for them.
 
-- The production stack **could not start at all** — `docker-compose.prod.yml` requires
-  `REDIS_PASSWORD` and `infra/.env` did not define it.
-- `DATABASE_URL` / `REDIS_URL` lived in `.env` while both compose files overrode them,
-  so the file disagreed with reality in every environment. They are now derived per stack
-  and removed from `.env`.
-- No `.dockerignore` anywhere: builds shipped `backend/.venv` and `frontend/node_modules`
-  into the images, and the frontend's `COPY . .` overwrote the container's linux
-  `node_modules` with darwin binaries.
-- The frontend Dockerfile ran `npm install` against a `package.json` copied without its
-  lockfile — non-reproducible builds — and inlined its nginx config through a `printf`
-  heredoc that duplicated `infra/nginx/default.conf`. There is now one config,
-  `frontend/nginx.conf`.
-- Local development required a manual `npm run build` into a bind-mounted `frontend/dist`,
-  which was gitignored (blank page on a fresh clone) and in practice stale. Local is now
-  a Vite dev server with HMR; nginx exists only in production.
-- `alembic upgrade head` ran from the api container's `CMD`, racing with worker and beat.
-  Both stacks now use a one-shot `migrate` service that everything else waits on via
-  `service_completed_successfully`.
+### X-9 · User-management integrity — 🟡 P2 · not scheduled
 
-Remaining infra work is **not** parked — it is `plan.md` § T-02 (CI is still red).
+*New 2026-11-14.* `rol` is a free string on create/update (`routers/users.py:21, 26`);
+duplicate email, duplicate category name and an unknown `idCategoria` on product PATCH
+return 500 instead of a problem; an admin can deactivate or demote themselves or the last
+admin. OPERATOR can create and edit products — including `stock_minimo` — directly, with
+no queue (`routers/products.py:41, 65`); decide whether that is intended.
 
 ---
 
 ## Suggested order
 
-1. **X-1** tests + **A-1** reservation lock + **D-3** atomic approval — data integrity, and
-   nothing else is safe to refactor until tests exist.
-2. **C-1** wire the config table — it unblocks every alert and authorization rule and stops
-   the settings UI from lying.
-3. **A-4** dispatch header + **D-1** pending-requests table — the two schema changes that
-   the rest of the roadmap keeps working around.
-4. **A-2 / A-3** lot selection and correct conversion, **B-1** multi-line ingress — the two
-   headline features.
-5. **F-1 / F-2** authorization detail, **C-3** operator visibility, **E-1 / E-2 / E-3**
-   dashboard.
-6. **G-1 / G-2** animations and the table primitive, then the remaining P2 polish.
+This is what `plan.md`'s waves encode.
+
+1. **X-6** re-enable CI (human), **T-03** land the frontend harness, **T-15** pin the
+   toolchain, mount tests, add the concurrency fixture.
+2. **A-1 / A-7 / A-8** dispatch correctness, **C-1 / C-5** working tasks + policy,
+   **A-5 / X-7 / X-8** API hygiene.
+3. **D-3 / D-5 / B-4** atomic, single, re-validated approval; **G-1** animations;
+   **G-6 / G-7 / B-5** session and money on the client.
+4. **C-1** policy into services, **G-2 / G-5 / E-7** DataTable and honest pages, **C-3**
+   operator visibility, **A-3 / A-9** dispatch UI.
+5. **E-1** dashboard, **C-2 / C-6 / C-7 / C-8** alert quality, **E-4…E-8** reports and
+   Kardex paging.
+6. Then the schema work the roadmap keeps working around: **A-4** `despachos` and **D-1**
+   `solicitudes_pendientes`, which unblock A-2, B-1, D-2, D-4, F-1 and F-3.
