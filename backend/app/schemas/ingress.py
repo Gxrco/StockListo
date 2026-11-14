@@ -36,3 +36,30 @@ class StockIngressResponse(BaseModel):
     costoUnitario: str
     costoTotal: str
     stockResultante: int
+
+
+class StockIngressLine(CamelModel):
+    producto_id: uuid.UUID
+    cantidad_cajas: int = Field(gt=0)
+    unidades_por_caja: int = Field(default=1, ge=1)
+    costo_total: Decimal | None = Field(default=None, gt=0)
+    costo_unitario: Decimal | None = Field(default=None, gt=0)
+    fecha_vencimiento: date | None = None
+    descripcion: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def check_cost(self) -> StockIngressLine:
+        if (self.costo_total is None) == (self.costo_unitario is None):
+            raise ValueError("Proporciona exactamente un costo.")
+        return self
+
+
+class StockIngressHeader(CamelModel):
+    proveedor_id: uuid.UUID | None = None
+    numero_factura: str | None = Field(default=None, max_length=60)
+    fecha: date | None = None
+
+
+class StockIngressBatchCreate(CamelModel):
+    header: StockIngressHeader
+    lineas: list[StockIngressLine] = Field(min_length=1, max_length=100)
