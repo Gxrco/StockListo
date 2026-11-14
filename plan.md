@@ -128,8 +128,12 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-01 | Green the linters, fix migration id | ✅ merged (PR #1) |
 | T-02 | Backend test harness | ✅ merged (PR #2) — CI criterion unmet, Actions disabled |
 | T-03 | Frontend test harness + eslint | ✅ merged (PR #4) |
-| T-15 | Repair the safety net | ✅ merged (PR #5) — **wave 2 open** |
-| T-04 … T-18 | | ⬜ not started |
+| T-15 | Repair the safety net | ✅ merged (PR #5) |
+| T-04 | Dispatch reserves, locks, converts | ✅ merged — out_of_stock replaces lock_conflict; new line fields `cantidadSolicitada`, per-lot `unidadesPorCaja` / `cantidadPresentacion` |
+| T-05 | Celery tasks run; config controls them | ✅ merged — critical expiry at ≤ `max(1, window // 4)` days; `alertas*Pendiente` left unwired (should drive notifications/badges only) |
+| T-06 | Dead router, rate limits, RFC 7807 | ✅ merged — default limit is our own middleware (slowapi's cannot see FastAPI 0.163 `_IncludedRouter` routes); `/health` exempt |
+| — | **wave 3 open** | |
+| T-07 … T-18 | | ⬜ not started |
 
 ### Human actions (not cards — repository settings only the owner can change)
 

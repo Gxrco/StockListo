@@ -44,7 +44,7 @@ Dispatch today: `Despacho.tsx` → `ProductDispatchDialog` → Redis cart → `C
 checkout → per-lot `DESPACHO` Kardex rows. Product search, category filter, unit/box
 toggle and the pending-authorization path work on the happy path.
 
-### A-1 · Fix the stock reservation — 🔴 P0 · T-04
+### A-1 · Fix the stock reservation — ✅ done 2026-11-14 (T-04)
 
 `services/dispatch_service.py:36`: `LOCK_KEY = "lock:lote:{lote_id}:cart:{cart_id}"`. The
 cart id is in the key, so two carts on one lot make two keys and both `SET NX` (`:96`)
@@ -89,7 +89,7 @@ document number, no recipient, no reason, no total, no reprint.
 - `GET /despachos`, `GET /despachos/{id}` and a printable note view.
 - Unblocks A-2, F-1 and the `despachosMes` KPI (E-4).
 
-### A-5 · Delete `routers/dispatches.py` — 🔴 P1 · T-06
+### A-5 · Delete `routers/dispatches.py` — ✅ done 2026-11-14 (T-06)
 
 It queries Kardex rows with `tipo == "DESPACHO_PENDIENTE"` (`routers/dispatches.py:112`).
 Nothing writes such rows — pending dispatches are alerts. `GET /dispatches?status=pending`
@@ -104,7 +104,7 @@ this route and must change with it.
 mistaken dispatch, no write-off of an expired lot. Add `AJUSTE` / `DEVOLUCION` with a
 mandatory reason, ADMIN-only, always as a new compensating row. Needs a product decision.
 
-### A-7 · Lost updates on stock and cost — 🔴 P0 · T-04 (dispatch), T-07 (ingress)
+### A-7 · Lost updates on stock and cost — 🟡 P0 · dispatch ✅ (T-04), ingress open (T-07)
 
 *New 2026-11-14.* Both services read rows with `session.get()`, compute in Python and
 write **absolute** values; there is no `FOR UPDATE` and no version column anywhere.
@@ -120,7 +120,7 @@ write **absolute** values; there is no `FOR UPDATE` and no version column anywhe
 Fix: lock lots (stable order) and the product row with `with_for_update()` before
 computing. Testing it needs a two-connection fixture (T-15).
 
-### A-8 · Cart hygiene — 🔴 P1 · T-04
+### A-8 · Cart hygiene — ✅ done 2026-11-14 (T-04)
 
 *New 2026-11-14.*
 - `cart:{id}:items` is written with `hset` (`dispatch_service.py:118`) and never expires;
@@ -200,7 +200,7 @@ requested with an expiry two days out can be approved after it has passed.
 
 ## C. Alert business rules
 
-### C-1 · Make `configuracion_sistema` actually do something — 🔴 P0 · T-05, T-09, T-12
+### C-1 · Make `configuracion_sistema` actually do something — 🟡 P0 · tasks ✅ (T-05), services T-09, UI T-12
 
 The migration, model, repository, `/api/v1/config` endpoints and two Configuración tabs
 persist nine settings. **No service and no task reads any of them.** Every toggle in the
@@ -242,7 +242,7 @@ straightforward filter.
 - Severity of authorization requests is always `INFO`, regardless of value.
 - No notification channel — alerts exist only inside the app.
 
-### C-5 · Celery tasks fail intermittently — 🔴 P1 · T-05
+### C-5 · Celery tasks fail intermittently — ✅ done 2026-11-14 (T-05)
 
 *New 2026-11-14.* Each task wraps its coroutine in `asyncio.run()` (`low_stock.py:13`,
 `expiring_lots.py:13`, `cart_audit.py:10`) over the module-level async engine; pooled
@@ -337,7 +337,7 @@ button with no `onClick`. `:166-169` renders a **Mensual / Diario** control from
 `<span>`s, with "Mensual" shown as selected while the chart is daily. The backend returns
 exactly 30 days, so a monthly view is one or two bars — delete the toggle.
 
-### E-2 · The dashboard polls a dead endpoint — 🟡 P2 · T-06
+### E-2 · The dashboard polls a dead endpoint — ✅ done 2026-11-14 (T-06)
 
 *Corrected 2026-11-14.* `Dashboard.tsx:100-104` polls `/dispatches?status=pending` every
 30 s and `:113` adds its length to the badge. The August text said the badge
@@ -547,14 +547,14 @@ frontend build. Gaps found 2026-11-14:
 "CI green" criterion was never met. `ci.yml` also lacks an `npm run lint` step. Only the
 repository owner can re-enable Actions and protect `main`.
 
-### X-7 · Rate limiting is not enforced — 🔴 P1 · T-06
+### X-7 · Rate limiting is not enforced — ✅ done 2026-11-14 (T-06)
 
 *New 2026-11-14.* `main.py:29` builds a slowapi `Limiter` with `300/minute` and `:64`
 stores it on `app.state`, but `SlowAPIMiddleware` is never added and no route is
 decorated; `routers/auth.py:17` builds a second unused one. `/auth/login` accepts
 unlimited attempts. Docs claimed otherwise.
 
-### X-8 · Request-validation errors are not RFC 7807 — 🟡 P1 · T-06
+### X-8 · Request-validation errors are not RFC 7807 — ✅ done 2026-11-14 (T-06)
 
 *New 2026-11-14.* No `RequestValidationError` handler, so Pydantic 422s ship FastAPI's
 `{"detail": [...]}` with no `type` — including the ingress cost-exclusivity rule. The

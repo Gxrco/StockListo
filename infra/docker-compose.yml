@@ -30,11 +30,13 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379/0
     DEBUG: "true"
   volumes:
-    # Source trees and test config. Mounting all of ../backend would drag the host .venv in.
+    # Directories only. Mounting all of ../backend would drag the host .venv in, and a
+    # single-file mount (e.g. pyproject.toml) goes stale the moment git rewrites the file:
+    # Docker keeps the old inode and the container sees "No such file". Tool config in
+    # pyproject.toml is baked into the image — rebuild after changing it.
     - ../backend/app:/app/app
     - ../backend/alembic:/app/alembic
     - ../backend/tests:/app/tests
-    - ../backend/pyproject.toml:/app/pyproject.toml
   restart: unless-stopped
 
 services:
