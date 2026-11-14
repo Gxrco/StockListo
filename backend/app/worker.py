@@ -1,5 +1,8 @@
 """Celery application with Beat schedule."""
 
+import asyncio
+from collections.abc import Awaitable, Callable
+
 from celery import Celery
 from celery.schedules import crontab
 
@@ -33,3 +36,21 @@ celery_app.conf.update(
         },
     },
 )
+
+
+def run_task(body: Callable[[], Awaitable[None]]) -> None:
+    """Close loop-bound pools while their event loop is still alive."""
+
+    async def run() -> None:
+        from app.core.redis import get_redis
+        from app.db.session import engine
+
+        try:
+            await body()
+        finally:
+            try:
+                await engine.dispose()
+            finally:
+                await get_redis().connection_pool.disconnect()
+
+    asyncio.run(run())

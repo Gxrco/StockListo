@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from app.core.policy import invalidate_policy
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.configuracion_sistema import ConfiguracionSistema
@@ -68,4 +69,5 @@ async def update_config(body: ConfigUpdate, _: AdminOnly) -> dict:
             snake_key = _FIELD_MAP[camel_key]
             setattr(cfg, snake_key, val)
         await uow.commit()
+        await invalidate_policy()
         return {"data": _serialize(cfg)}
