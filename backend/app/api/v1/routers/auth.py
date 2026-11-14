@@ -4,21 +4,20 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
-from slowapi import Limiter
-from slowapi.util import get_remote_address
+from fastapi import APIRouter, Depends, Request
 
+from app.core.rate_limit import limiter
 from app.core.security import CurrentUser, get_current_user
 from app.db.uow import AsyncUnitOfWork
 from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, UserRead
 from app.services.auth_service import AuthService
 
 router = APIRouter()
-limiter = Limiter(key_func=get_remote_address)
 
 
 @router.post("/login", response_model=dict)
-async def login(body: LoginRequest) -> dict:
+@limiter.limit("10/minute")
+async def login(request: Request, body: LoginRequest) -> dict:
     async with AsyncUnitOfWork() as uow:
         return await AuthService(uow).login(body.email, body.password)
 

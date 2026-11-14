@@ -134,7 +134,6 @@ export function CartDrawer({ open, onClose }: Props) {
       clearCart();
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
-      qc.invalidateQueries({ queryKey: ["dispatches"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
       onClose();
       if (data.requiresAuthorization) {
