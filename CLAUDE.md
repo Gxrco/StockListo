@@ -178,10 +178,15 @@ backend/
 
 These are real; do not "document around" them. See `FUTURE.md` for the fixes.
 
-- **Authorization rules ignore the config.** The Celery tasks read
-  `configuracion_sistema` through `core/policy.py` (cached in Redis, invalidated on
-  `PATCH /config`), but both services still decide with a bare `role != "ADMIN"`.
-  `Settings.DISPATCH_AUTH_THRESHOLD_*` are unread. `plan.md` § T-09.
+None currently open at the architecture level — see `FUTURE.md` for feature gaps.
+
+**Policy.** `configuracion_sistema` drives behaviour through `core/policy.py`:
+`load_policy(uow)` (Redis-cached, invalidated on `PATCH /config`) and
+`needs_authorization(role, operation, units, amount, policy)`. The Celery tasks honour
+the alert toggles and window; ingress and dispatch use `needs_authorization` — see
+Business flows. `alertasIngresoPendiente` / `alertasDespachoPendiente` are deliberately
+unwired: the alert row is the request's storage, so they can only ever mean "notify" —
+and there is no notification channel yet.
 
 Concurrency: every stock write locks its rows first — dispatch locks lots then products,
 ingress locks the product (`with_for_update()`, id order) — so concurrent operations
@@ -227,14 +232,17 @@ Input is `(cantidadCajas, unidadesPorCaja)` plus **exactly one** of `costoTotal`
 `costoUnitario`; the service derives the other. Stock is always stored in base units
 (`cantidadCajas × unidadesPorCaja`).
 
-- **ADMIN** → executes immediately: creates a `Lote`, appends an `INGRESO` Kardex row,
-  recomputes the weighted average cost, bumps `stock_actual`.
-- **Any other role** → no stock change. Creates an `INGRESO_PENDIENTE` alert whose
+The decision is `needs_authorization(role, "INGRESO", units, amount, policy)`: a
+non-ADMIN queues when `requerirAuthIngresoOperador` is on (the default); ADMIN never
+queues an ingress. `usuario_role` is a required argument.
+
+- **Executes** → creates a `Lote`, appends an `INGRESO` Kardex row, recomputes the
+  weighted average cost, bumps `stock_actual` (product row locked).
+- **Queues** → no stock change. Creates an `INGRESO_PENDIENTE` alert whose
   `payload_json` is the full request. Response is
   `{"requiresAuthorization": true, "alertaId": ...}`.
 
-The decision is a bare `usuario_role != "ADMIN"` (`ingress_service.py:52`), and
-`register()` defaults `usuario_role` to `"ADMIN"`. One request = one product = one lot.
+One request = one product = one lot.
 
 ### Dispatch — `POST /api/v1/dispatch-carts/{id}/checkout`
 
@@ -247,11 +255,15 @@ The decision is a bare `usuario_role != "ADMIN"` (`ingress_service.py:52`), and
    `cantidadSolicitada` + `unit` (what was asked for), and per lot `cantidad`,
    `unidadesPorCaja`, `cantidadPresentacion`, `costoUnitario`. Exceeding availability
    → `out_of_stock` (409). The user cannot pick a lot.
-3. Checkout:
-   - **ADMIN** → locks the lots, then the products (`FOR UPDATE`, id order), decrements
+3. Checkout decides with `needs_authorization(role, "DESPACHO", total_units,
+   total_amount, policy)`: it queues when a non-ADMIN hits `requerirAuthDespacho`, **or**
+   — for every role, ADMIN included — the cart reaches `despachoAuthUmbralUnidades` or
+   `despachoAuthUmbralMonto` (inclusive, `Decimal`). Nothing stops an ADMIN from then
+   approving their own request.
+   - **Executes** → locks the lots, then the products (`FOR UPDATE`, id order), decrements
      them, appends one `DESPACHO` Kardex row per lot (negative `cantidad`), upserts
      `STOCK_MINIMO` alerts for touched products, releases the reservations.
-   - **Other roles** → creates a `DESPACHO_PENDIENTE` alert holding the cart snapshot
+   - **Queues** → creates a `DESPACHO_PENDIENTE` alert holding the cart snapshot
      (`detalle` truncated to fit 500 chars; the full list stays in `payload_json`) and
      deletes the cart. Stock is untouched until approval.
 
@@ -319,7 +331,8 @@ product low for ten days holds ten pending alerts.
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
 | `/api/v1/kardex` | `GET /products/{id}` | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation`, `/dashboard` | ADMIN |
-| `/api/v1/alerts` | `GET`, `POST /{id}/read`, `/mark-all-read`, `/{id}/approve`, `/{id}/reject`, `/evaluate`, `/run-evaluation` | ADMIN |
+| `/api/v1/alerts` | `GET /mine` — the caller's own requests, cursor-paginated | any role |
+| | `GET`, `POST /{id}/read`, `/mark-all-read`, `/{id}/approve`, `/{id}/reject`, `/evaluate`, `/run-evaluation` | ADMIN |
 | `/api/v1/config` | `GET`, `PATCH` | ADMIN |
 
 `GET /alerts` filters: `status=unread` only, a single `tipo`, `archived`, `limit ≤ 200`.
@@ -333,12 +346,13 @@ frontend/src/
 ├── routes.tsx      the ten routes + catch-all → "/"
 ├── routes/         RequireAuth, RequireRole
 ├── pages/          Login, Dashboard, Inventario, Ingreso, Despacho, Kardex,
-│                   Alertas, Reportes, Usuarios, Configuracion
+│                   Alertas, Reportes, Usuarios, Configuracion, MisSolicitudes
 ├── components/
 │   ├── ingress/    IngressWizardDialog (4 steps: producto → lote → costos → confirmar)
 │   ├── dispatch/   ProductDispatchDialog, CartDrawer
 │   ├── layout/     AppLayout, Sidebar, TopHeroCard
-│   └── ui/         Button, Input, Modal, Select (unused), StatusChip, Toast
+│   └── ui/         Button, Input, Modal, Select, StatusChip, Toast,
+│                   DataTable, EmptyState, Skeleton
 ├── stores/         authStore (localStorage `stocklisto-auth`), cartStore
 │                   (sessionStorage `stocklisto-cart`), alertStore (memory)
 ├── lib/            api (auto-refresh on 401 + RFC 7807 parsing), formatters,
@@ -346,10 +360,13 @@ frontend/src/
 └── styles/globals.css
 ```
 
-Nine hand-rolled `<table>`s across six pages: Dashboard, Ingreso, Inventario, Kardex,
-Reportes (×4) and Usuarios. Only `react-dialog` and `react-tabs` of the installed Radix
-packages are imported; ten others plus `class-variance-authority` and `date-fns` are
-unused.
+**Tables use `<DataTable>`** (`components/ui/DataTable.tsx`): typed columns
+(`{id, header, cell(row), compare?}`), skeleton loading, an error state with retry that is
+visibly different from the empty state, decimal-aware sorting (`compareDecimal`), an
+optional text filter, and client or server pagination. Inventario, Ingreso, Kardex and
+Reportes use it; Dashboard, Usuarios and MisSolicitudes still hand-roll theirs. Use
+`<DataTable>`, `<EmptyState>`, `<Skeleton>` and `<Select>` for anything new. Only
+`react-dialog` and `react-tabs` of the installed Radix packages are imported.
 
 The sidebar badge is `alertStore.unreadCount`, written only while Dashboard or Alertas is
 mounted. Its source, `GET /alerts` `meta.unreadCount`, counts every unread pending alert,
@@ -390,16 +407,13 @@ container installs `node_modules` at image build time.
 |---|---|---|---|
 | `/` Dashboard | ✅ | redirected to `/inventario` | redirected |
 | `/inventario`, `/kardex` | ✅ | ✅ | ✅ |
-| `/ingreso`, `/despacho` | ✅ | ✅ | ❌ |
+| `/ingreso`, `/despacho`, `/mis-solicitudes` | ✅ | ✅ | ❌ |
 | `/alertas`, `/reportes`, `/usuarios`, `/configuracion` | ✅ | ❌ | ❌ |
 
-Gaps inside open pages:
-- `Inventario` renders "Nuevo producto", "Ingreso", edit and deactivate for every role.
-  A VIEWER can run the whole ingress wizard from there and gets 403 at the end.
-- `Ingreso` (open to OPERATOR) calls the ADMIN-only `/reports/movements`, so an operator
-  always sees an empty history.
-- Because `/alerts` and `/reports/*` are ADMIN-only, an OPERATOR has **no way to see the
-  status of a request they submitted**.
+Inside open pages, controls follow the backend guards: Inventario hides create, edit and
+ingress for VIEWER and deactivate for non-ADMIN; Ingreso shows the movement history to
+ADMIN only and points operators to `/mis-solicitudes`, where they follow their own
+requests (`GET /alerts/mine`).
 
 `RequireRole` reads the persisted Zustand store only — a UX guard, not a security
 boundary. Authorization is enforced server-side by `require_role(...)`. The UI never
@@ -449,9 +463,9 @@ calls `GET /auth/me`, so a role change shows only after re-login.
   cost become a JS `number`. `lib/formatters.ts` provides the tools: `currency(value)`
   formats a decimal string without a float, and `decimalAdd`, `decimalMul`,
   `decimalDiv(a, b, scale)` and `compareDecimal` (−1/0/1) do BigInt-based arithmetic on
-  decimal strings. The ingress wizard posts costs as strings. Still converting costs to
-  floats, pending T-17/T-12: CartDrawer, ProductDispatchDialog, Despacho, Kardex,
-  Dashboard.
+  decimal strings. The ingress wizard posts costs as strings; dispatch UI, Kardex and
+  Reportes use the helpers. Still converting money to floats, pending T-12: Dashboard,
+  and the threshold input in Configuracion.
 
 # Testing
 
@@ -500,8 +514,8 @@ Consequences:
 `vitest.config.ts` (jsdom, `@` alias, setup file `src/test/setup.ts`), `eslint.config.js`
 (flat config: `@eslint/js` + `typescript-eslint` recommended + `react-hooks/rules-of-hooks`
 and `exhaustive-deps` only). Tests live next to the code as `*.test.ts(x)`. `npm test` is
-`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 85`** —
-the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 85 warnings";
+`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 56`** —
+the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 56 warnings";
 lower the ceiling when you remove `any`s. `vite.config.ts` is infra-owned; vitest config
 stays in its own file.
 
@@ -556,7 +570,7 @@ them testable without going through HTTP.
 - **Prod fails with `… is required`**: `infra/.env` has that secret empty. Note the
   inverse: a prod deploy with the example's *placeholder* values starts fine — change all
   four by hand.
-- **"El carrito expiró"**: the cart meta key's TTL (`STOCK_LOCK_TTL_SEC`, counted from
-  cart *creation*, which the Despacho page does on mount) elapsed. The per-line countdown
-  in the drawer counts from add time, so it can show minutes left on an expired cart. The
-  frontend recreates a cart on `not_found`; items must be re-added.
+- **"El carrito expiró"**: the cart's TTL (`STOCK_LOCK_TTL_SEC`, refreshed on every add
+  or remove) elapsed. `GET /dispatch-carts/{id}` and add-item return `expiresAt` (epoch
+  seconds, from Redis `TTL`); the drawer shows one countdown driven by it, and at zero
+  deletes the cart, recreates it and tells the user to re-add the products.
