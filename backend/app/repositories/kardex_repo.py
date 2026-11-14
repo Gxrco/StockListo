@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, literal, select, tuple_
 from sqlalchemy.orm import selectinload
 
 from app.models.movimiento_kardex import MovimientoKardex
@@ -35,42 +35,41 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
         producto_id: uuid.UUID,
         from_dt: datetime,
         to_dt: datetime,
-        cursor: datetime | None = None,
+        cursor: tuple[datetime, uuid.UUID] | datetime | None = None,
         limit: int = 50,
     ) -> list[dict]:
-        """CTE + Window Function query — running balance computed in SQL."""
-        opening_balance = await self.get_opening_balance(producto_id, from_dt)
+        """Window over the complete product ledger, then filter/page outside it.
 
-        cursor_clause = "AND fecha_movimiento > :cursor" if cursor else ""
-        raw = text(f"""
-            WITH movs AS (
-                SELECT *
-                FROM movimientos_kardex
-                WHERE id_producto = :pid
-                  AND fecha_movimiento BETWEEN :from_dt AND :to_dt
-                  {cursor_clause}
-                ORDER BY fecha_movimiento, id
-                LIMIT :limit
+        Thus the opening at any cursor includes all quantities through that exact
+        (timestamp, id) position, including earlier rows at the same timestamp.
+        A legacy timestamp cursor retains its historical exclusive semantics.
+        """
+        movement = MovimientoKardex
+        ledger = (
+            select(
+                *movement.__table__.c,
+                func.sum(movement.cantidad)
+                .over(order_by=(movement.fecha_movimiento, movement.id), rows=(None, 0))
+                .label("saldo_calculado"),
             )
-            SELECT
-                m.*,
-                :opening_balance + SUM(m.cantidad) OVER (
-                    ORDER BY m.fecha_movimiento, m.id
-                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-                ) AS saldo_calculado
-            FROM movs m
-        """)
-        params: dict = {
-            "pid": str(producto_id),
-            "from_dt": from_dt,
-            "to_dt": to_dt,
-            "limit": limit,
-            "opening_balance": opening_balance,
-        }
-        if cursor:
-            params["cursor"] = cursor
-        result = await self.session.execute(raw, params)
-        return [dict(row._mapping) for row in result]
+            .where(movement.id_producto == producto_id)
+            .subquery()
+        )
+        stmt = select(ledger).where(
+            ledger.c.fecha_movimiento >= from_dt,
+            ledger.c.fecha_movimiento <= to_dt,
+        )
+        if isinstance(cursor, tuple):
+            stmt = stmt.where(
+                tuple_(ledger.c.fecha_movimiento, ledger.c.id)
+                > tuple_(literal(cursor[0]), literal(cursor[1]))
+            )
+        elif cursor is not None:
+            stmt = stmt.where(ledger.c.fecha_movimiento > cursor)
+        result = await self.session.execute(
+            stmt.order_by(ledger.c.fecha_movimiento, ledger.c.id).limit(limit)
+        )
+        return [dict(row) for row in result.mappings()]
 
     async def list_recent(
         self,
