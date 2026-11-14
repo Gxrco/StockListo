@@ -27,6 +27,7 @@ x-backend: &backend
     # Derived here, not read from .env — the same .env has to serve prod, where the
     # hostnames and the Redis password differ.
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-stocklisto}:${POSTGRES_PASSWORD:-stocklisto}@db:5432/${POSTGRES_DB:-stocklisto}
+    TEST_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-stocklisto}:${POSTGRES_PASSWORD:-stocklisto}@db:5432/${POSTGRES_DB:-stocklisto}_test
     REDIS_URL: redis://redis:6379/0
     DEBUG: "true"
   volumes:
