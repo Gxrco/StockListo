@@ -132,8 +132,11 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-04 | Dispatch reserves, locks, converts | ✅ merged — out_of_stock replaces lock_conflict; new line fields `cantidadSolicitada`, per-lot `unidadesPorCaja` / `cantidadPresentacion` |
 | T-05 | Celery tasks run; config controls them | ✅ merged — critical expiry at ≤ `max(1, window // 4)` days; `alertas*Pendiente` left unwired (should drive notifications/badges only) |
 | T-06 | Dead router, rate limits, RFC 7807 | ✅ merged — default limit is our own middleware (slowapi's cannot see FastAPI 0.163 `_IncludedRouter` routes); `/health` exempt |
-| — | **wave 3 open** | |
-| T-07 … T-18 | | ⬜ not started |
+| T-07 | Atomic, single, re-validated approval | ✅ merged — second approval is `conflict` 409; alerts expose `resolutorId`, `resolutorNombre`, `fechaResolucion`, `motivoResolucion`; reject body `{"motivo"}` optional |
+| T-08 | Animation layer | ✅ merged — `tw-animate-css` 1.4.0; modal keeps its own keyframes |
+| T-18 | Session, money, forms | ✅ merged — decimal helpers exported as contracted; remaining float conversions: CartDrawer, ProductDispatchDialog, Despacho (T-17), Kardex (T-10), Dashboard (T-12), Configuracion threshold (T-12) |
+| — | **wave 4 open** | |
+| T-09 … T-17 | | ⬜ not started |
 
 ### Human actions (not cards — repository settings only the owner can change)
 

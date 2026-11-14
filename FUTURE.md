@@ -104,7 +104,7 @@ this route and must change with it.
 mistaken dispatch, no write-off of an expired lot. Add `AJUSTE` / `DEVOLUCION` with a
 mandatory reason, ADMIN-only, always as a new compensating row. Needs a product decision.
 
-### A-7 · Lost updates on stock and cost — 🟡 P0 · dispatch ✅ (T-04), ingress open (T-07)
+### A-7 · Lost updates on stock and cost — ✅ done 2026-11-14 (T-04 dispatch, T-07 ingress)
 
 *New 2026-11-14.* Both services read rows with `session.get()`, compute in Python and
 write **absolute** values; there is no `FOR UPDATE` and no version column anywhere.
@@ -180,14 +180,14 @@ there is no way to see a product's lots, quantity, cost or expiry.
 `IngressWizardDialog.tsx:3` promises "Search / select product (or create new inline)".
 There is no create path. Implement it, or fix the docstring (T-18 fixes the docstring).
 
-### B-4 · Re-validate on execution, not only on request — 🔴 P1 · T-07
+### B-4 · Re-validate on execution, not only on request — ✅ done 2026-11-14 (T-07)
 
 `IngressService.register` validates `fecha_vencimiento > today`, positive quantities and
 cost exclusivity (`ingress_service.py:36-45`). `_execute_ingress` (`:119-212`) — the path
 an ADMIN hits approving a request filed days earlier — validates none of it. An ingress
 requested with an expiry two days out can be approved after it has passed.
 
-### B-5 · Wizard form bugs — 🔴 P1 · T-18
+### B-5 · Wizard form bugs — ✅ done 2026-11-14 (T-18)
 
 *New 2026-11-14.*
 - The step-3 `refine` (`IngressWizardDialog.tsx:37-40`, "selected cost > 0") has no `path`;
@@ -299,7 +299,7 @@ Missing: edit before approval, cancel by the author, auto-expiry of stale reques
 (`cart_audit` is a natural home), and a rejection reason (T-07 adds the reason field and
 storage; the UI to enter it is not scheduled).
 
-### D-3 · Make approval atomic — 🔴 P0 · T-07
+### D-3 · Make approval atomic — ✅ done 2026-11-14 (T-07)
 
 `alerts.approve_alert` calls `execute_from_payload` (`routers/alerts.py:121, 125`), which
 **commits inside the service** (`ingress_service.py:203`, `dispatch_service.py:300`), and
@@ -314,7 +314,7 @@ throws `out_of_stock` and the admin has no path forward. Re-run FEFO at approval
 line whose lots no longer cover it, show what changed, let the admin approve the
 re-allocated version or reject. Depends on T-04's reservation model.
 
-### D-5 · Concurrent approvals both execute; resolution is unrecorded — 🔴 P0 · T-07
+### D-5 · Concurrent approvals both execute; resolution is unrecorded — ✅ done 2026-11-14 (T-07)
 
 *New 2026-11-14.* The "already processed" guard is a read of `estado`
 (`routers/alerts.py:108-109`) and `set_estado` is an unconditional UPDATE
@@ -404,7 +404,7 @@ An `AlertRow` shows one sentence plus requester (`Alertas.tsx:92-94`) and reques
 long it has been waiting, lines whose lots changed since the request (D-4) and lines that
 would push a product under its minimum. All the data is in `payload_json`.
 
-### F-2 · Reason and audit trail — 🔴 P1 · T-07 (storage), not scheduled (UI)
+### F-2 · Reason and audit trail — 🟡 P1 · storage ✅ (T-07), UI not scheduled
 
 `reject` takes no body; neither approve nor reject records who resolved it or when. T-07
 adds `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`. Still unscheduled:
@@ -420,7 +420,7 @@ rejecting others, or reducing a quantity.
 
 ## G. UI system and frontend correctness
 
-### G-1 · Install the animation layer — 🔴 P1 · T-08
+### G-1 · Install the animation layer — ✅ done 2026-11-14 (T-08)
 
 *Corrected 2026-11-14.* No animation utility library is installed. The
 `data-[state=open]:` **variant** is core Tailwind v4 and works; what compiles to nothing
@@ -465,7 +465,7 @@ valuation shows "Cargando…" forever on error; Usuarios and the Dashboard table
 empty text while loading. Kardex renders an error for its product selector only. Every
 other query failure renders as "no data".
 
-### G-6 · Session handling logs users out and leaks state — 🔴 P1 · T-18
+### G-6 · Session handling logs users out and leaks state — ✅ done 2026-11-14 (T-18; role re-sync via /auth/me still open)
 
 *New 2026-11-14.*
 - `lib/api.ts:112-115` refreshes once **per failed request**, with no shared in-flight
@@ -478,7 +478,7 @@ other query failure renders as "no data".
   cache; the next user in the tab inherits the cart.
 - `GET /auth/me` is never called, so a role change shows only after re-login.
 
-### G-7 · Money becomes a float on the client — 🟡 P1 · T-18, T-17
+### G-7 · Money becomes a float on the client — 🟡 P1 · formatter + wizard ✅ (T-18), dispatch UI T-17, Dashboard/Kardex T-10/T-12
 
 *New 2026-11-14.* The wire carries decimal strings correctly, but `currency()` itself
 calls `parseFloat` (`lib/formatters.ts:3-4`); CartDrawer, ProductDispatchDialog, Despacho,
