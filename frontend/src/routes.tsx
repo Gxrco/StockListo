@@ -8,6 +8,8 @@ import Login from "@/pages/Login";
 import Dashboard from "@/pages/Dashboard";
 import Inventario from "@/pages/Inventario";
 import Ingreso from "@/pages/Ingreso";
+import Despachos from "@/pages/Despachos";
+import DespachoDetalle from "@/pages/DespachoDetalle";
 import Despacho from "@/pages/Despacho";
 import Kardex from "@/pages/Kardex";
 import MisSolicitudes from "@/pages/MisSolicitudes";
@@ -49,6 +51,8 @@ export const router = createBrowserRouter([
           </RequireRole>
         ),
       },
+      { path: "despachos", element: <RequireRole roles={["ADMIN", "OPERATOR"]}><Despachos /></RequireRole> },
+      { path: "despachos/:id", element: <RequireRole roles={["ADMIN", "OPERATOR"]}><DespachoDetalle /></RequireRole> },
       { path: "kardex/:productId?", element: <Kardex /> },
       {
         path: "mis-solicitudes",

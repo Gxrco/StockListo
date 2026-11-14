@@ -23,6 +23,7 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
       { href: "/inventario", icon: Package, label: "Inventario" },
       { href: "/ingreso", icon: ArrowDownToLine, label: "Ingreso", roles: ["ADMIN", "OPERATOR"] },
       { href: "/despacho", icon: ArrowUpFromLine, label: "Despacho", roles: ["ADMIN", "OPERATOR"] },
+      { href: "/despachos", icon: ClipboardList, label: "Notas de despacho", roles: ["ADMIN", "OPERATOR"] },
       { href: "/mis-solicitudes", icon: ClipboardList, label: "Mis solicitudes", roles: ["ADMIN", "OPERATOR"] },
       { href: "/kardex", icon: BookOpen, label: "Kardex" },
     ],
@@ -65,7 +66,7 @@ export function Sidebar() {
             <ul className="space-y-1">
               {section.items.map((item) => {
                 if (item.roles && (!user || !item.roles.includes(user.rol))) return null;
-                const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+                const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`));
                 return (
                   <li key={item.href}>
                     <Link

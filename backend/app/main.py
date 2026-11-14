@@ -88,6 +88,7 @@ def create_app() -> FastAPI:
         auth,
         categories,
         config,
+        despachos,
         dispatch_carts,
         health,
         kardex,
@@ -108,6 +109,7 @@ def create_app() -> FastAPI:
     app.include_router(
         dispatch_carts.router, prefix="/api/v1/dispatch-carts", tags=["dispatch-carts"]
     )
+    app.include_router(despachos.router, prefix="/api/v1/despachos", tags=["despachos"])
     app.include_router(kardex.router, prefix="/api/v1/kardex", tags=["kardex"])
     app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
     app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["alerts"])

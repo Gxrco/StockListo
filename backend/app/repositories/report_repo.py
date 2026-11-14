@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.problems import validation_error
 from app.models.alerta_sistema import AlertaSistema
 from app.models.categoria import Categoria
+from app.models.despacho import Despacho
 from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex as Movimiento
 from app.models.producto import Producto
@@ -140,10 +141,10 @@ class ReportRepository:
         # Scalar subqueries keep every KPI in a single round trip, without join fanout.
         despachos = (
             select(func.count())
-            .select_from(Movimiento)
+            .select_from(Despacho)
             .where(
-                Movimiento.tipo == "DESPACHO",
-                Movimiento.fecha_movimiento >= month_start,
+                Despacho.estado == "EJECUTADO",
+                Despacho.fecha_ejecucion >= month_start,
             )
             .scalar_subquery()
         )
