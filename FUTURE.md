@@ -200,7 +200,7 @@ requested with an expiry two days out can be approved after it has passed.
 
 ## C. Alert business rules
 
-### C-1 · Make `configuracion_sistema` actually do something — 🟡 P0 · tasks ✅ (T-05), services ✅ (T-09), UI honesty T-12
+### C-1 · Make `configuracion_sistema` actually do something — ✅ done 2026-11-14 (T-05, T-09, T-12)
 
 The migration, model, repository, `/api/v1/config` endpoints and two Configuración tabs
 persist nine settings. **No service and no task reads any of them.** Every toggle in the
@@ -219,7 +219,7 @@ UI is a lie.
 `Settings.DISPATCH_AUTH_THRESHOLD_UNITS` / `_AMOUNT` (`core/config.py:30-31`) are unread
 too; T-09 deletes them.
 
-### C-2 · Dedup suppresses worsening alerts — 🔴 P1 · T-13
+### C-2 · Dedup suppresses worsening alerts — ✅ done 2026-11-14 (T-13)
 
 `alerta_repo.upsert_for_day` conflicts on `(id_producto, tipo, fecha_evaluacion_dia)` with
 `DO UPDATE … WHERE estado='PENDIENTE' AND leida=false` (`:153-156`). Marking an alert read
@@ -251,14 +251,14 @@ asyncpg connections created in one loop are reused in the next →
 runs failed. Stock alerts are generated unreliably; `POST /alerts/evaluate` (inline in the
 API) works.
 
-### C-6 · Alerts pile up — 🔴 P1 · T-13
+### C-6 · Alerts pile up — ✅ done 2026-11-14 (T-13)
 
 *New 2026-11-14.* The dedup key includes the day and nothing closes earlier days' rows
 (`resolve_stale_stock_alerts`, `alerta_repo.py:112-119`, only resolves products that
 recovered). A product low for ten days holds ten pending alerts, all counted in the
 sidebar badge. `VENCIMIENTO` rows are never resolved at all.
 
-### C-7 · Expiry alerts collapse per product and stop on the expiry day — 🔴 P1 · T-13
+### C-7 · Expiry alerts collapse per product and stop on the expiry day — ✅ done 2026-11-14 (T-13)
 
 *New 2026-11-14.* `expiring_lots.py:39-52` loops per lot but upserts per product: with two
 expiring lots the later overwrites the earlier's text and severity, and with no
@@ -266,7 +266,7 @@ expiring lots the later overwrites the earlier's text and severity, and with no
 `fecha_vencimiento >= today` (`:34`), so from the day after expiry a lot is no longer
 evaluated and its alert is never resolved — while FEFO keeps dispatching it (A-8).
 
-### C-8 · Two definitions of "low", two severity rules — 🟡 P2 · T-13
+### C-8 · Two definitions of "low", two severity rules — ✅ done 2026-11-14 (T-13)
 
 *New 2026-11-14.* `producto_repo.find_low_stock` uses `stock_actual <= stock_minimo`;
 `list_paginated(status="low")` adds `stock_actual > 0`. A zero-stock product is "out" in
@@ -330,7 +330,7 @@ Kardex row is silently attributed to the approver.
 Real today: 4 KPI cards, the 30-day ingress/dispatch bar chart, the critical-stock panel
 and the last-10-transactions table.
 
-### E-1 · Wire or remove the fake controls — 🔴 P1 · T-12
+### E-1 · Wire or remove the fake controls — ✅ done 2026-11-14 (T-12)
 
 `Dashboard.tsx:242-256` renders **Filtrar**, **Ordenar** and a `MoreHorizontal` icon
 button with no `onClick`. `:166-169` renders a **Mensual / Diario** control from two
@@ -350,19 +350,19 @@ adds 0. Delete it — repointing it at pending alerts would double-count.
 `Home` sends anyone not ADMIN to `/inventario`. Give OPERATOR a scoped landing page: their
 pending requests (T-11 provides the data), today's activity, low-stock products.
 
-### E-4 · Fix the dashboard aggregation — 🟡 P2 · T-14
+### E-4 · Fix the dashboard aggregation — ✅ done 2026-11-14 (T-14; despachosMes waits for A-4 → T-19)
 
 `report_dashboard` calls `productos.list_paginated` three times (`reports.py:151-153`),
 sums valuation in Python, counts inactive products in `totalProductos`, and `despachosMes`
 counts Kardex rows (one per lot) rather than operations. Replace with SQL aggregates;
 operation counting waits for A-4.
 
-### E-5 · Zero-fill the chart — 🟡 P2 · T-14
+### E-5 · Zero-fill the chart — ✅ done 2026-11-14 (T-14)
 
 `chartData` (`reports.py:201`) only contains days with movements, so the chart compresses
 gaps.
 
-### E-6 · Reports as a backend concern — 🟡 P2 · T-14
+### E-6 · Reports as a backend concern — 🟡 P2 · backend ✅ (T-14); Reportes export buttons still build CSV in the browser
 
 Every CSV export is built in the browser from already-fetched data. Caps: stock 500,
 movements 500, valuation 1000, expiry uncapped; no pagination; no date filter on stock or
@@ -370,7 +370,7 @@ valuation. `/reports/movements` filters `type` in Python **after** the 500-row l
 (`reports.py:54-56`). `openpyxl` is declared and imported nowhere (the unused
 `StreamingResponse` import was removed by T-01).
 
-### E-7 · Page-level honesty — 🟡 P1 · Ingreso, Inventario, Kardex, Reportes ✅ (T-10); Dashboard, Configuracion T-12
+### E-7 · Page-level honesty — ✅ done 2026-11-14 (T-10, T-12)
 
 *New 2026-11-14.*
 - `Ingreso.tsx:14` (open to OPERATOR) calls the ADMIN-only `/reports/movements`; an
@@ -384,7 +384,7 @@ valuation. `/reports/movements` filters `type` in Python **after** the 500-row l
 - Configuración: PATCH errors discard the problem detail; rejected numeric values stay on
   screen; supplier email always edits as blank; contacto/teléfono cannot be cleared.
 
-### E-8 · Kardex pagination is wrong — 🔴 P1 · T-14
+### E-8 · Kardex pagination is wrong — 🟡 P1 · backend ✅ (T-14); Kardex page does not follow nextCursor yet
 
 *New 2026-11-14.* `kardex_repo.py:42-62` computes the opening balance at `from_dt` even
 with a cursor, so page 2+ running balances are wrong; the cursor is
@@ -457,7 +457,7 @@ container; full-screen modals on every viewport; no focus-visible pass, no `aria
 toasts, no keyboard path through the wizard; no confirmation on destructive actions;
 hover-only action buttons in Configuración.
 
-### G-5 · Loading and error states — 🟡 P1 · four pages ✅ (T-10); Dashboard, Configuracion T-12
+### G-5 · Loading and error states — ✅ done 2026-11-14 (T-10, T-12)
 
 *Corrected 2026-11-14.* `isError` appears nowhere. "Cargando…" in a cell exists in
 Inventario, Ingreso and Kardex; Reportes shows the *empty* text while loading and
@@ -478,7 +478,7 @@ other query failure renders as "no data".
   cache; the next user in the tab inherits the cart.
 - `GET /auth/me` is never called, so a role change shows only after re-login.
 
-### G-7 · Money becomes a float on the client — 🟡 P1 · formatter + wizard ✅ (T-18), dispatch UI T-17, Dashboard/Kardex T-10/T-12
+### G-7 · Money becomes a float on the client — ✅ done 2026-11-14 (T-10, T-12, T-17, T-18)
 
 *New 2026-11-14.* The wire carries decimal strings correctly, but `currency()` itself
 calls `parseFloat` (`lib/formatters.ts:3-4`); CartDrawer, ProductDispatchDialog, Despacho,

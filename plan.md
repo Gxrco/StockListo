@@ -139,8 +139,11 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-10 | DataTable primitive | ✅ merged — lint ceiling now 56; Dashboard, Usuarios, MisSolicitudes still hand-rolled |
 | T-11 | Operators see their requests | ✅ merged — `GET /alerts/mine`, `/mis-solicitudes`; asks T-13 for an index on `id_usuario_solicitante` |
 | T-17 | Dispatch UI matches backend | ✅ merged — plus `expiresAt` on cart responses and one server-driven countdown |
-| — | **wave 5 open** | |
-| T-12 … T-14 | | ⬜ not started |
+| T-12 | Dashboard and settings honesty | ✅ merged — no inert controls; `alertas*Pendiente` badged; supplier email round-trips |
+| T-13 | Alerts fire when they should, once | ✅ merged — migration `0007_alert_lots`; re-fire on worsening; per-lot expiry; one "low" definition |
+| T-14 | Reports: aggregates, pagination, exports, Kardex paging | ✅ merged — dashboard = 2 SQL queries; CSV/XLSX exports; exact Kardex balances per page |
+| — | **wave 6 open** — cards T-19, T-21, T-22, T-24, T-27 below | |
+| T-19 … T-27 | | ⬜ not started |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
@@ -1435,6 +1438,347 @@ shapes do not change. Report the frontend follow-ups instead of breaking callers
 - [ ] Every existing response shape unchanged — the existing RBAC tests pass untouched
 - [ ] Report: the frontend repointing needed (export buttons in `Reportes.tsx`, Kardex
       paging, Dashboard `limit=10`, the ADMIN-only movements call in `Ingreso.tsx`)
+
+---
+
+# Waves 6–8 — The features the product promised
+
+Cut on 2026-11-14 after waves 1–5, from the "Not scheduled" list below. Same working
+agreement. These cards are shorter than the early ones: the codebase is now covered by
+tests and `CLAUDE.md` describes it accurately — **read `CLAUDE.md` first**, then your card.
+
+**Decision recorded with these cards:** `FUTURE.md` § D-1 (`solicitudes_pendientes`
+table) is **not** being built. `payload_json` is now atomic, single-execution and
+attributed (T-07). New payloads carry `"version": 2`; replay must keep accepting
+version-less (v1) payloads still in flight.
+
+| Wave | Cards | Opens when |
+|---|---|---|
+| **6** | T-19, T-21, T-22, T-24, T-27 | wave 5 merged |
+| **7** | T-20, T-23, T-26 | wave 6 merged |
+| **8** | T-25 | wave 7 merged |
+
+### Ownership, waves 6–8
+
+| File / tree | W6 | W7 | W8 |
+|---|---|---|---|
+| `services/dispatch_service.py`, `routers/dispatch_carts.py` | T-19 | T-20 | |
+| `models/despacho.py` *(new)*, `repositories/despacho_repo.py` *(new)*, `routers/despachos.py` *(new)*, `models/__init__.py`, `db/uow.py`, `app/main.py` | T-19 | | |
+| `alembic/versions/0008_*` | T-19 | | |
+| `alembic/versions/0009_*` | | T-23 | |
+| `routers/reports.py`, `repositories/report_repo.py` | T-19 | T-26 | |
+| `services/ingress_service.py`, `routers/stock_ingress.py`, `schemas/ingress.py` | T-21 | | |
+| `components/ingress/**` | T-21 | | |
+| `repositories/lote_repo.py`, `routers/products.py`, `schemas/producto.py` | T-22 | | |
+| `pages/Inventario.tsx`, `components/inventory/**` *(new)* | T-22 | | |
+| `routers/users.py`, `routers/categories.py`, `pages/Usuarios.tsx`, `components/layout/AppLayout.tsx`, `stores/authStore.ts` | T-24 | | T-25 |
+| `routes.tsx`, `components/layout/Sidebar.tsx` | T-19 | T-26 | T-25 |
+| `components/dispatch/**`, `pages/Despacho.tsx` | T-19 | T-20 | |
+| `pages/Despachos.tsx` *(new)*, `pages/DespachoDetalle.tsx` *(new)* | T-19 | | |
+| `routers/alerts.py`, `repositories/alerta_repo.py`, `pages/Alertas.tsx`, `pages/MisSolicitudes.tsx` | | T-23 | |
+| `tasks/request_expiry.py` *(new)*, `app/worker.py`, `core/config.py` | | T-23 | |
+| `repositories/kardex_repo.py`, `pages/Kardex.tsx` | | T-23 | |
+| `pages/Dashboard.tsx` | T-27 | T-26 | |
+| `pages/Reportes.tsx`, `pages/Kardex.tsx` | T-27 | T-23 *(Kardex)* | T-25 *(Reportes)* |
+| `components/ui/**`, `styles/globals.css`, `pages/Login.tsx`, `pages/Configuracion.tsx`, `pages/Reportes.tsx` | | | T-25 |
+
+### Shared contract (wave 7): stale-lot preview
+
+T-20 adds, and T-23 calls:
+
+```python
+# DispatchService
+async def preview_payload(self, payload: dict) -> dict:
+    """Re-resolve a DESPACHO_PENDIENTE payload against current stock without writing.
+    Returns {"lines": [{lineId, productoId, productoNombre, cantidad, lotesOriginales,
+    lotesActuales, cambio: bool, faltante: int}], "ejecutable": bool,
+    "totalCosto": str}"""
+```
+
+`execute_from_payload` re-allocates the lines whose snapshotted lots no longer cover the
+quantity (FEFO over current, non-expired lots); if stock is short overall it raises
+`out_of_stock` with the per-product shortfall in `detail`.
+
+---
+
+# Wave 6
+
+## T-19 · The dispatch note as a real entity
+
+**Wave** 6 · **Priority** P1 · **Source** `FUTURE.md` § A-4, E-4 (`despachosMes`)
+
+### OWNS
+- `backend/app/models/despacho.py` *(new)*, `backend/app/models/__init__.py`
+- `backend/app/repositories/despacho_repo.py` *(new)*, `backend/app/db/uow.py`
+- `backend/app/services/dispatch_service.py`, `backend/app/api/v1/routers/dispatch_carts.py`
+- `backend/app/api/v1/routers/despachos.py` *(new)*, `backend/app/main.py`
+- `backend/app/api/v1/routers/reports.py`, `backend/app/repositories/report_repo.py` — `despachosMes` only
+- `backend/alembic/versions/0008_despachos.py` *(new)*
+- `frontend/src/pages/Despachos.tsx`, `frontend/src/pages/DespachoDetalle.tsx` *(new)*
+- `frontend/src/routes.tsx`, `frontend/src/components/layout/Sidebar.tsx`
+- `frontend/src/components/dispatch/CartDrawer.tsx`
+- tests: `backend/tests/services/test_despachos.py`, `backend/tests/api/test_despachos_api.py`, `frontend/src/pages/Despachos.test.tsx` *(new)*
+
+### Context
+A dispatch exists only as N Kardex rows sharing `referencia = cart_id`: no number, no
+recipient, no total, nothing to print. `report_dashboard.despachosMes` counts Kardex rows
+(one per lot) instead of operations.
+
+### Do
+1. Tables `despachos` (`id` uuid, `numero` integer unique from a sequence, `estado`
+   `EJECUTADO | PENDIENTE | RECHAZADO`, `id_usuario`, `id_usuario_autoriza` nullable,
+   `destino` varchar(160), `observaciones` varchar(500) nullable, `total_unidades`,
+   `total_costo` Numeric(14,4), `id_alerta` nullable FK alertas_sistema, `created_at`,
+   `fecha_ejecucion` nullable) and `despacho_lineas` (`id_despacho`, `id_producto`,
+   `id_lote`, `cantidad` units, `unidad_presentacion`, `cantidad_presentacion`,
+   `costo_unitario`). `movimientos_kardex.id_despacho` nullable FK. Migration `0008`,
+   hand-written, working downgrade; model and migration names must agree.
+2. Checkout takes optional `{destino, observaciones}`. Direct execution creates an
+   `EJECUTADO` despacho with its lines and links its Kardex rows. A queued checkout creates
+   a `PENDIENTE` despacho linked to the alert; approval executes it (`EJECUTADO`,
+   `id_usuario_autoriza`, `fecha_ejecucion`), rejection marks it `RECHAZADO`. The
+   approval hook belongs in `DispatchService.execute_from_payload` / a new
+   `reject_from_payload` — `routers/alerts.py` is not yours; if the reject path needs a
+   one-line call there, report it.
+3. `GET /api/v1/despachos` (paginated, filters: estado, desde/hasta; ADMIN sees all,
+   OPERATOR sees own, VIEWER 403) and `GET /api/v1/despachos/{id}` (header + lines with
+   product names and lot expiry).
+4. `despachosMes` counts executed despachos.
+5. Frontend: `/despachos` list (DataTable) and `/despachos/:id` printable note — header
+   (número, fecha, solicitante, autorizó, destino), lines (producto, lote, vencimiento,
+   presentación, unidades, costo), totals; a "Imprimir" button with `@media print` CSS
+   that hides the app chrome. CartDrawer asks for destino (required) and observaciones
+   before "Confirmar despacho". Sidebar entry for ADMIN + OPERATOR.
+
+### Done when
+- [ ] pytest green; `alembic upgrade head && downgrade -1 && upgrade head` clean
+- [ ] Executed, approved and rejected dispatches each produce the right despacho state
+- [ ] The printed note shows every line — confirmed in a browser (print emulation)
+
+## T-21 · Multi-line ingress per invoice, and inline product creation
+
+**Wave** 6 · **Priority** P1 · **Source** `FUTURE.md` § B-1, B-3
+
+### OWNS
+- `backend/app/services/ingress_service.py`, `backend/app/api/v1/routers/stock_ingress.py`, `backend/app/schemas/ingress.py`
+- `frontend/src/components/ingress/**`
+- tests: `backend/tests/services/test_ingress_batch.py`, `frontend/src/components/ingress/*.test.tsx`
+
+### Do
+1. `POST /api/v1/stock-ingress/batch`: header `{proveedorId, numeroFactura, fecha?}` +
+   `lineas: [{productoId, cantidadCajas, unidadesPorCaja, costoTotal | costoUnitario,
+   fechaVencimiento?, descripcion?}]` (1–100 lines). Same validation per line as the
+   single endpoint. Executes in one transaction (all lines or none), or creates **one**
+   `INGRESO_PENDIENTE` request whose payload is `{"version": 2, "tipo": "INGRESO_LOTE",
+   header, lineas}`. `execute_from_payload` must accept v1 (single) and v2 (batch);
+   `routers/alerts.py` calls it unchanged.
+2. The single endpoint stays as is (backward compatible).
+3. Wizard: steps 1–3 become "agregar línea"; a review step lists every line with edit and
+   remove, per-line and invoice totals (decimal helpers), then confirms the batch. One
+   supplier and invoice number per wizard run.
+4. Inline product creation in step 1: when the search finds nothing, "Crear producto"
+   opens a compact form (código, nombre, categoría, unidad base, stock mínimo) that calls
+   the existing `POST /api/v1/products` and selects the new product. VIEWER never sees
+   the wizard (Inventario already hides it).
+
+### Done when
+- [ ] pytest green: an 8-line invoice as ADMIN creates 8 lots and 8 Kardex rows in one
+      commit; a failing line rolls back all; as OPERATOR creates one request whose
+      approval creates all 8; a v1 payload still approves
+- [ ] In a browser: a 3-line invoice with one newly created product goes through
+
+## T-22 · Lot management
+
+**Wave** 6 · **Priority** P1 · **Source** `FUTURE.md` § B-2
+
+### OWNS
+- `backend/app/repositories/lote_repo.py`, `backend/app/api/v1/routers/products.py`, `backend/app/schemas/producto.py`
+- `frontend/src/pages/Inventario.tsx`, `frontend/src/components/inventory/**` *(new)*
+- tests: `backend/tests/api/test_lots_api.py`, `frontend/src/components/inventory/*.test.tsx`
+
+### Do
+1. `GET /api/v1/products/{id}/lots` also accepts `include=all` (inactive, empty and
+   expired lots) and returns supplier name, invoice, entry date, expiry, initial/current
+   quantity, unit cost, and a derived `estadoLote`: `ACTIVO | AGOTADO | VENCIDO |
+   INACTIVO`.
+2. `PATCH /api/v1/products/{id}/lots/{lote_id}` (ADMIN): metadata only — `fechaVencimiento`,
+   `numeroFactura`, `descripcion`, `activo`. Quantities and costs are immutable (422 if
+   sent). Deactivating a lot with live reservations is refused with `conflict` naming the
+   carts' count.
+3. Fix while you own `products.py`: `PATCH /products/{id}` with an unknown `idCategoria`
+   returns `not_found`/`validation_error`, not 500; the product response includes
+   `activo` and `ProductoUpdate` can reactivate a product (ADMIN).
+4. Inventario: a lot panel per product (drawer or expandable row) listing lots with a
+   state chip; ADMIN can edit metadata and deactivate/reactivate; everyone else reads.
+
+### Done when
+- [ ] pytest green, including: quantity edits refused; deactivated lots leave FEFO;
+      unknown category → 4xx
+- [ ] In a browser: an ADMIN edits a lot's expiry and deactivates an expired lot; a
+      VIEWER sees the panel read-only
+
+## T-24 · User management integrity and a live session role
+
+**Wave** 6 · **Priority** P2 · **Source** `FUTURE.md` § X-9, G-6 (role re-sync)
+
+### OWNS
+- `backend/app/api/v1/routers/users.py`, `backend/app/api/v1/routers/categories.py`
+- `frontend/src/pages/Usuarios.tsx`, `frontend/src/components/layout/AppLayout.tsx`, `frontend/src/stores/authStore.ts`
+- tests: `backend/tests/api/test_users_integrity.py`, `frontend/src/pages/Usuarios.test.tsx`
+
+### Do
+1. `rol` validated as `ADMIN | OPERATOR | VIEWER` (422 otherwise); duplicate email and
+   duplicate category name → `conflict`; an ADMIN cannot deactivate or demote themselves,
+   and the last active ADMIN cannot be deactivated or demoted (`conflict`).
+2. AppLayout calls `GET /auth/me` on mount and every 5 minutes; if the role or `activo`
+   changed, update the store (route guards then react); if the account is inactive,
+   log out.
+3. Usuarios migrates to `<DataTable>` with loading/error/empty states, a confirmation
+   before deactivating, and surfaces `problem.detail` on every mutation error.
+
+### Done when
+- [ ] pytest green for every integrity rule
+- [ ] In a browser: demoting an OPERATOR to VIEWER in one session removes `/despacho` from
+      the other session's sidebar within the refresh window
+
+---
+
+## T-27 · Point the frontend at the new report and Kardex APIs
+
+**Wave** 6 · **Priority** P2 · **Source** `FUTURE.md` § E-6, E-8 (frontend halves)
+
+### OWNS
+- `frontend/src/pages/Reportes.tsx`, `frontend/src/pages/Kardex.tsx`, `frontend/src/pages/Dashboard.tsx`
+- tests: `frontend/src/pages/Reportes.test.tsx`, `frontend/src/pages/Kardex.test.tsx` *(new)*
+
+### Do
+1. Reportes: each "Exportar" button downloads `GET /api/v1/reports/{report}/export?format=csv`
+   (and an XLSX option) through `lib/api.ts` with the auth header — blob download with
+   the server's filename — instead of building the CSV in the browser. Pass the page's
+   current filters.
+2. Kardex: follow `meta.nextCursor` with a "Cargar más" control (append rows; the
+   running balance is exact per page); drop the "mostrando los primeros N" notice once
+   paging works.
+3. Dashboard: request `/reports/movements?limit=10` (the param exists since T-14).
+
+### Done when
+- [ ] In a browser: a CSV and an XLSX export download with every row; Kardex loads a
+      second page whose first `saldo` continues the first page's last one
+
+---
+
+# Wave 7
+
+## T-20 · Let the user choose lots; rescue stale approvals
+
+**Wave** 7 · **Priority** P1 · **Source** `FUTURE.md` § A-2, D-4
+
+### OWNS
+- `backend/app/services/dispatch_service.py`, `backend/app/api/v1/routers/dispatch_carts.py`
+- `frontend/src/components/dispatch/**`, `frontend/src/pages/Despacho.tsx`
+- tests: `backend/tests/services/test_lot_selection.py`, `frontend/src/components/dispatch/*.test.tsx`
+
+### Do
+1. `POST /dispatch-carts/{id}/items` accepts optional `lotes: [{loteId, cantidad}]`
+   (units). Validate each lot: same product, active, enough *available* units (after
+   other carts' reservations), not expired unless `permitirVencido: true` (ADMIN only).
+   Reserve exactly those amounts through the existing reservation script. Without
+   `lotes`, FEFO as today.
+2. ProductDispatchDialog: "FEFO automático" on by default; off shows every eligible lot
+   with a per-lot quantity input, its packaging and expiry, a running total, and a
+   warning when the pick skips an earlier-expiring lot.
+3. Implement the "stale-lot preview" contract above, and make `execute_from_payload`
+   re-allocate short lines with FEFO at approval.
+
+### Done when
+- [ ] pytest green: manual picks respect other carts' reservations; expired lot refused
+      without the flag; an approval whose lots were consumed re-allocates and succeeds
+      when total stock allows, fails with the shortfall otherwise
+- [ ] In a browser: a manual two-lot pick shows both lots on the cart line
+
+## T-23 · Authorization detail and the request lifecycle
+
+**Wave** 7 · **Priority** P1 · **Source** `FUTURE.md` § F-1, F-2 (UI), D-2
+
+### OWNS
+- `backend/app/api/v1/routers/alerts.py`, `backend/app/repositories/alerta_repo.py`
+- `backend/app/tasks/request_expiry.py` *(new)*, `backend/app/worker.py`, `backend/app/core/config.py`
+- `backend/alembic/versions/0009_*.py` *(only if a column is needed)*
+- `backend/app/repositories/kardex_repo.py`, `frontend/src/pages/Kardex.tsx`
+- `frontend/src/pages/Alertas.tsx`, `frontend/src/pages/MisSolicitudes.tsx`
+- tests: `backend/tests/api/test_request_lifecycle.py`, `frontend/src/pages/Alertas.test.tsx`
+
+### Do
+1. `GET /api/v1/alerts/{id}/detail` (ADMIN, or the requester): the parsed request — lines
+   with product, presentation, units, unit cost, line totals, request total, requester,
+   requested-at, waiting time; for dispatch requests the stale-lot preview (contract
+   above) and a flag per line that would push the product under its minimum.
+2. Alertas: each request expands to that detail; Reject opens a dialog with a required
+   reason; approve shows what will change when the preview reports `cambio`.
+3. Cancel by the author: `POST /api/v1/alerts/{id}/cancel` (requester only, while
+   `PENDIENTE`) → estado `CANCELADA` via the same conditional claim; a PENDIENTE despacho
+   linked to it becomes `RECHAZADO` (call T-19's `DispatchService.reject_from_payload`). MisSolicitudes
+   gets a "Cancelar" action with confirmation.
+4. Expiry: `REQUEST_EXPIRY_DAYS` setting (default 7) in `core/config.py`; a daily Celery
+   task `request_expiry` marks older PENDIENTE requests `VENCIDA` (same claim, resolver
+   NULL, motivo "Vencida automáticamente").
+5. Kardex shows who authorized each movement (`id_usuario_autoriza` → name).
+
+### Done when
+- [ ] pytest green: cancel only by the author and only while pending; expiry task closes
+      old requests and leaves fresh ones; detail visible to the requester and ADMIN only
+- [ ] In a browser: an ADMIN expands a request, rejects it with a reason, and the
+      operator sees the reason in Mis solicitudes
+
+## T-26 · A dashboard for operators and viewers
+
+**Wave** 7 · **Priority** P1 · **Source** `FUTURE.md` § E-3
+
+### OWNS
+- `frontend/src/pages/Dashboard.tsx`, `frontend/src/routes.tsx`, `frontend/src/components/layout/Sidebar.tsx`
+- `backend/app/api/v1/routers/reports.py`, `backend/app/repositories/report_repo.py` — a new endpoint only
+- tests: `backend/tests/api/test_my_dashboard.py`, `frontend/src/pages/Dashboard.test.tsx`
+
+### Do
+1. `GET /api/v1/reports/my-dashboard` (any role): products at or under minimum, lots
+   expiring within the configured window, today's movements count, and for the caller:
+   pending / approved / rejected request counts this week and their five latest requests.
+2. `/` renders the admin dashboard for ADMIN and a scoped dashboard for OPERATOR and
+   VIEWER (no redirect to `/inventario`). VIEWER sees stock and expiry only.
+
+### Done when
+- [ ] pytest green; each role lands on `/` with no 403 in the network log (browser)
+
+---
+
+# Wave 8
+
+## T-25 · Responsive, accessible, and clean
+
+**Wave** 8 · **Priority** P2 · **Source** `FUTURE.md` § G-3, G-4
+
+### OWNS
+- `frontend/src/components/layout/**`, `frontend/src/components/ui/**`, `frontend/src/styles/globals.css`
+- `frontend/src/pages/Login.tsx`, `frontend/src/pages/Configuracion.tsx`, `frontend/src/pages/Reportes.tsx`, `frontend/src/routes.tsx`, `frontend/src/stores/authStore.ts`
+- `frontend/package.json`, `frontend/package-lock.json`
+
+### Do
+1. Sidebar collapses to a top bar + drawer under `md`; tables scroll horizontally inside
+   their card; modals get a small-viewport treatment; no horizontal page scroll at 375 px.
+2. Focus-visible styles on every interactive element; toasts in an `aria-live` region;
+   dialogs trap focus and label themselves; the ingress wizard is keyboard-completable.
+3. Confirmation dialog primitive (`ui/ConfirmDialog.tsx`) used for every destructive
+   action in your files (deactivate category/supplier, …).
+4. Dead code: `stockStatusChip` duplicates, `StatusChip`'s dead branch, `Modal`'s `size`,
+   unused `Button` variants, unused dependencies (each Radix package with zero imports,
+   `class-variance-authority`, `date-fns` — confirm with grep before removing).
+5. Code-split routes with `React.lazy` so the main chunk drops under 500 kB.
+
+### Done when
+- [ ] Playwright at 375×812 and 1366×900: every route usable, no horizontal scroll
+- [ ] Axe (via `@axe-core/playwright` in the scratch harness) reports no serious/critical
+      violations on Login, Inventario, Despacho, Alertas
+- [ ] build has no >500 kB chunk warning
 
 ---
 
