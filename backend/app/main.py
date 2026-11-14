@@ -6,10 +6,10 @@ import time
 import uuid
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter
+from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
@@ -20,13 +20,26 @@ from app.core.problems import (
     problem_exception_handler,
     rate_limited,
     unhandled_exception_handler,
+    validation_error,
 )
+from app.core.rate_limit import DefaultRateLimitMiddleware, limiter
 
 configure_logging(debug=settings.DEBUG)
 log = get_logger(__name__)
 
-# ── Rate limiter ──────────────────────────────────────────────────────────────
-limiter = Limiter(key_func=get_remote_address, default_limits=["300/minute"])
+
+async def request_validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    problem = validation_error(
+        "Los datos de la solicitud no son válidos.",
+        errors=[
+            {"field": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+            for error in exc.errors()
+        ],
+    )
+    problem.extra["instance"] = request.url.path
+    return problem.response()
 
 
 def create_app() -> FastAPI:
@@ -39,6 +52,7 @@ def create_app() -> FastAPI:
     )
 
     # ── Middleware ────────────────────────────────────────────────────────────
+    app.add_middleware(DefaultRateLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
@@ -63,6 +77,7 @@ def create_app() -> FastAPI:
     # ── Exception handlers ────────────────────────────────────────────────────
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, lambda req, exc: rate_limited().response())
+    app.add_exception_handler(RequestValidationError, request_validation_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(Problem, problem_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, unhandled_exception_handler)
@@ -74,7 +89,6 @@ def create_app() -> FastAPI:
         categories,
         config,
         dispatch_carts,
-        dispatches,
         health,
         kardex,
         products,
@@ -94,7 +108,6 @@ def create_app() -> FastAPI:
     app.include_router(
         dispatch_carts.router, prefix="/api/v1/dispatch-carts", tags=["dispatch-carts"]
     )
-    app.include_router(dispatches.router, prefix="/api/v1/dispatches", tags=["dispatches"])
     app.include_router(kardex.router, prefix="/api/v1/kardex", tags=["kardex"])
     app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
     app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["alerts"])

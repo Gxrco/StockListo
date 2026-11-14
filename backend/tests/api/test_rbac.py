@@ -104,21 +104,16 @@ async def test_dispatch_carts_operator_and_admin_not_viewer(
     assert (await client.post("/api/v1/dispatch-carts")).status_code == 403
 
 
-async def test_dispatches_operator_and_admin_not_viewer(
+async def test_dispatches_removed_for_every_role(
     client: AsyncClient,
     as_user: Callable[[Usuario], None],
     admin_user: Usuario,
     operator_user: Usuario,
     viewer_user: Usuario,
 ) -> None:
-    as_user(admin_user)
-    assert (await client.get("/api/v1/dispatches")).status_code != 403
-
-    as_user(operator_user)
-    assert (await client.get("/api/v1/dispatches")).status_code != 403
-
-    as_user(viewer_user)
-    assert (await client.get("/api/v1/dispatches")).status_code == 403
+    for user in (admin_user, operator_user, viewer_user):
+        as_user(user)
+        assert (await client.get("/api/v1/dispatches")).status_code == 404
 
 
 async def test_kardex_any_authenticated_role(

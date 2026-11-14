@@ -97,22 +97,15 @@ export default function Dashboard() {
     refetchInterval: 30_000,
   });
 
-  const { data: pendingDispatchesData } = useQuery({
-    queryKey: ["dispatches", "pending"],
-    queryFn: () => api.get<{ data: any[] }>("/dispatches?status=pending"),
-    refetchInterval: 30_000,
-  });
-
   const kpis = dashData?.data;
   const movements = recentData?.data ?? [];
   const criticalAlerts = alertsData?.data ?? [];
-  const pendingDispatches = pendingDispatchesData?.data ?? [];
 
   useEffect(() => {
     if (alertsData?.meta?.unreadCount !== undefined) {
-      setUnreadCount(alertsData.meta.unreadCount + pendingDispatches.length);
+      setUnreadCount(alertsData.meta.unreadCount);
     }
-  }, [alertsData, pendingDispatches.length, setUnreadCount]);
+  }, [alertsData, setUnreadCount]);
 
   const chartData = kpis?.chartData ?? [];
 
