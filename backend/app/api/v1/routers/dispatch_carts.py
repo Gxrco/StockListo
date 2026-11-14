@@ -21,6 +21,11 @@ class AddItemRequest(CamelModel):
     unit: Literal["unidad", "caja"] = "unidad"
 
 
+class CheckoutRequest(CamelModel):
+    destino: str = Field(default="", max_length=160)
+    observaciones: str | None = Field(default=None, max_length=500)
+
+
 @router.post("", status_code=201)
 async def create_cart(current_user: OperatorOrAdmin) -> dict:
     import uuid as _uuid
@@ -72,7 +77,9 @@ async def remove_item(cart_id: str, line_id: str, current_user: OperatorOrAdmin)
 
 
 @router.post("/{cart_id}/checkout")
-async def checkout(cart_id: str, current_user: OperatorOrAdmin) -> dict:
+async def checkout(
+    cart_id: str, current_user: OperatorOrAdmin, body: CheckoutRequest | None = None
+) -> dict:
     import uuid as _uuid
 
     async with AsyncUnitOfWork() as uow:
@@ -80,5 +87,7 @@ async def checkout(cart_id: str, current_user: OperatorOrAdmin) -> dict:
             cart_id,
             _uuid.UUID(current_user.id),
             current_user.role,
+            destino=body.destino if body else "",
+            observaciones=body.observaciones if body else None,
         )
         return {"data": result}

@@ -1,0 +1,61 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { DataTable } from "@/components/ui/DataTable";
+import { StatusChip } from "@/components/ui/StatusChip";
+import { Select } from "@/components/ui/Select";
+import { api } from "@/lib/api";
+import { currency, compareDecimal } from "@/lib/formatters";
+
+export const despachoEstados = {
+  EJECUTADO: { variant: "success", label: "Ejecutado" },
+  PENDIENTE: { variant: "warning", label: "Pendiente" },
+  RECHAZADO: { variant: "critical", label: "Rechazado" },
+} as const;
+
+export interface DespachoHeader {
+  id: string; numero: number; estado: keyof typeof despachoEstados; solicitante: string;
+  autorizo: string | null; destino: string; observaciones: string | null;
+  totalUnidades: number; totalCosto: string; createdAt: string; fechaEjecucion: string | null;
+}
+
+export default function Despachos() {
+  const [estado, setEstado] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [page, setPage] = useState(1);
+  const query = useQuery({
+    queryKey: ["despachos", estado, desde, hasta, page],
+    queryFn: () => {
+      const params = new URLSearchParams({ page: String(page), limit: "20" });
+      if (estado) params.set("estado", estado);
+      if (desde) params.set("desde", desde);
+      if (hasta) params.set("hasta", hasta);
+      return api.get<{ data: DespachoHeader[]; meta: { total: number } }>(`/despachos?${params}`);
+    },
+  });
+  return <div className="space-y-4">
+    <div>
+      <h1 className="text-xl font-bold text-gray-800">Notas de despacho</h1>
+      <p className="text-xs text-gray-500 mt-1">Consulta el estado y el detalle de tus despachos.</p>
+    </div>
+    <div className="flex flex-wrap gap-4 items-end">
+      <Select label="Estado" value={estado} onChange={e => { setEstado(e.target.value); setPage(1); }} options={[
+        { value: "", label: "Todos" }, { value: "EJECUTADO", label: "Ejecutado" },
+        { value: "PENDIENTE", label: "Pendiente" }, { value: "RECHAZADO", label: "Rechazado" },
+      ]} />
+      <label className="text-sm">Desde<input aria-label="Desde" className="block border rounded-btn p-2" type="date" value={desde} onChange={e => { setDesde(e.target.value); setPage(1); }} /></label>
+      <label className="text-sm">Hasta<input aria-label="Hasta" className="block border rounded-btn p-2" type="date" value={hasta} onChange={e => { setHasta(e.target.value); setPage(1); }} /></label>
+    </div>
+    <DataTable rows={query.data?.data ?? []} rowKey={row => row.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
+      columns={[
+        { id: "numero", header: "Número", cell: row => <Link className="underline" to={`/despachos/${row.id}`}>#{row.numero}</Link> },
+        { id: "fecha", header: "Fecha", cell: row => new Date(row.createdAt).toLocaleString("es-GT") },
+        { id: "estado", header: "Estado", cell: row => <StatusChip {...despachoEstados[row.estado]} /> },
+        { id: "solicitante", header: "Solicitante", cell: row => row.solicitante },
+        { id: "destino", header: "Destino", cell: row => row.destino || "Sin especificar" },
+        { id: "unidades", header: "Unidades", cell: row => row.totalUnidades },
+        { id: "costo", header: "Costo total", cell: row => currency(row.totalCosto), compare: (a, b) => compareDecimal(a.totalCosto, b.totalCosto) },
+      ]} pagination={{ mode: "server", page, pageSize: 20, total: query.data?.meta.total ?? 0, onPageChange: setPage }} />
+  </div>;
+}

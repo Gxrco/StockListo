@@ -68,6 +68,8 @@ interface Props {
 
 export function CartDrawer({ open, onClose }: Props) {
   const qc = useQueryClient();
+  const [destino, setDestino] = useState("");
+  const [observaciones, setObservaciones] = useState("");
   const { cartId, items, removeItem, clearCart } = useCartStore();
 
   const { setCartId, setItems } = useCartStore();
@@ -125,10 +127,13 @@ export function CartDrawer({ open, onClose }: Props) {
   };
 
   const checkoutMutation = useMutation({
-    mutationFn: () => api.post<{ data: { requiresAuthorization: boolean } }>(`/dispatch-carts/${cartId}/checkout`),
+    mutationFn: () => api.post<{ data: { requiresAuthorization: boolean } }>(`/dispatch-carts/${cartId}/checkout`, { destino: destino.trim(), observaciones: observaciones.trim() || null }),
     onSuccess: (res) => {
       const data = res.data;
       clearCart();
+      setDestino("");
+      setObservaciones("");
+      qc.invalidateQueries({ queryKey: ["despachos"] });
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
@@ -212,12 +217,18 @@ export function CartDrawer({ open, onClose }: Props) {
                 <span className="text-xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</span>
               </div>
 
+              <label className="block text-sm">Destino (obligatorio)
+                <input required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} className="mt-1 block w-full border rounded-btn p-2" />
+              </label>
+              <label className="block text-sm">Observaciones
+                <textarea maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} className="mt-1 block w-full border rounded-btn p-2" />
+              </label>
               <Button
                 variant="accent"
                 className="w-full"
                 onClick={() => checkoutMutation.mutate()}
                 loading={checkoutMutation.isPending}
-                disabled={expired || !!cartError || resetMutation.isPending || resetMutation.isError || items.length === 0}
+                disabled={!destino.trim() || expired || !!cartError || resetMutation.isPending || resetMutation.isError || items.length === 0}
               >
                 <CheckCircle2 size={16} />
                 Confirmar despacho

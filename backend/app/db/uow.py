@@ -11,6 +11,7 @@ from app.db.session import async_session_factory
 from app.repositories.alerta_repo import AlertaRepository
 from app.repositories.categoria_repo import CategoriaRepository
 from app.repositories.configuracion_repo import ConfiguracionRepository
+from app.repositories.despacho_repo import DespachoRepository
 from app.repositories.kardex_repo import KardexRepository
 from app.repositories.lote_repo import LoteRepository
 from app.repositories.producto_repo import ProductoRepository
@@ -20,6 +21,7 @@ from app.repositories.usuario_repo import UsuarioRepository
 
 
 class AsyncUnitOfWork:
+    despachos: DespachoRepository
     session: AsyncSession
 
     # Repositories are wired lazily so the UoW can also be used without all of them.
@@ -38,6 +40,7 @@ class AsyncUnitOfWork:
         self.usuarios = UsuarioRepository(self.session)
         self.productos = ProductoRepository(self.session)
         self.lotes = LoteRepository(self.session)
+        self.despachos = DespachoRepository(self.session)
         self.kardex = KardexRepository(self.session)
         self.alertas = AlertaRepository(self.session)
         self.categorias = CategoriaRepository(self.session)

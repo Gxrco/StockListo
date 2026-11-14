@@ -200,6 +200,10 @@ async def reject_alert(
             alert_id, "RECHAZADA", uuid.UUID(current_user.id), body.motivo if body else None
         ):
             raise conflict("Esta alerta ya fue procesada.")
+        if alerta.tipo == "DESPACHO_PENDIENTE" and alerta.payload_json:
+            from app.services.dispatch_service import DispatchService
+
+            await DispatchService(uow).reject_from_payload(json.loads(alerta.payload_json))
         await uow.commit()
         return {"data": {"alertaId": str(alert_id), "estado": "RECHAZADA"}}
 

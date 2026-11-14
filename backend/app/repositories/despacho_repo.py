@@ -1,0 +1,154 @@
+"""Dispatch persistence and scoped reads. No commits: callers own the transaction."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime, time
+
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.alerta_sistema import AlertaSistema
+from app.models.despacho import Despacho, DespachoLinea
+from app.models.lote import Lote
+from app.models.producto import Producto
+from app.models.usuario import Usuario
+
+
+class DespachoRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def add(self, despacho: Despacho, items: list[dict]) -> Despacho:
+        self.session.add(despacho)
+        await self.session.flush()
+        for item in items:
+            for lot in item["lotes"]:
+                # Version-less snapshots did not preserve presentation quantities.
+                presentation = (
+                    item.get("unit", "unidad") if "cantidadPresentacion" in lot else "unidad"
+                )
+                self.session.add(
+                    DespachoLinea(
+                        id_despacho=despacho.id,
+                        id_producto=uuid.UUID(item["productoId"]),
+                        id_lote=uuid.UUID(lot["loteId"]),
+                        cantidad=lot["cantidad"],
+                        unidad_presentacion=presentation,
+                        cantidad_presentacion=lot.get("cantidadPresentacion", lot["cantidad"]),
+                        costo_unitario=lot["costoUnitario"],
+                    )
+                )
+        await self.session.flush()
+        return despacho
+
+    async def for_payload(self, payload: dict) -> Despacho | None:
+        # Resolve the alert first: its id is the durable association, even if a
+        # v2 payload's despachoId is absent. Exact JSON also locates v1 requests.
+        alert_id = payload.get("alertaId")
+        if not alert_id and payload.get("despachoId"):
+            alert_id = await self.session.scalar(
+                select(Despacho.id_alerta).where(Despacho.id == uuid.UUID(payload["despachoId"]))
+            )
+        if not alert_id:
+            alert_id = await self.session.scalar(
+                select(AlertaSistema.id).where(
+                    AlertaSistema.tipo == "DESPACHO_PENDIENTE",
+                    cast(AlertaSistema.payload_json, JSONB) == payload,
+                )
+            )
+        if not alert_id:
+            return None
+        payload["alertaId"] = str(alert_id)
+        return await self.session.scalar(
+            select(Despacho).where(Despacho.id_alerta == uuid.UUID(str(alert_id))).with_for_update()
+        )
+
+    async def get(self, despacho_id: uuid.UUID) -> Despacho | None:
+        return await self.session.get(Despacho, despacho_id)
+
+    async def page(
+        self,
+        *,
+        owner: uuid.UUID | None,
+        estado: str | None,
+        desde: date | None,
+        hasta: date | None,
+        page: int,
+        limit: int,
+    ) -> tuple[list[dict], int]:
+        filters = []
+        if owner is not None:
+            filters.append(Despacho.id_usuario == owner)
+        if estado:
+            filters.append(Despacho.estado == estado)
+        if desde:
+            filters.append(Despacho.created_at >= datetime.combine(desde, time.min, UTC))
+        if hasta:
+            filters.append(Despacho.created_at <= datetime.combine(hasta, time.max, UTC))
+        total = await self.session.scalar(
+            select(func.count()).select_from(Despacho).where(*filters)
+        )
+        rows = (
+            await self.session.scalars(
+                select(Despacho)
+                .where(*filters)
+                .order_by(Despacho.created_at.desc(), Despacho.id.desc())
+                .offset((page - 1) * limit)
+                .limit(limit)
+            )
+        ).all()
+        return [await self.header(row) for row in rows], total or 0
+
+    async def header(self, row: Despacho) -> dict:
+        requester = await self.session.get(Usuario, row.id_usuario)
+        approver = (
+            await self.session.get(Usuario, row.id_usuario_autoriza)
+            if row.id_usuario_autoriza
+            else None
+        )
+        return {
+            "id": str(row.id),
+            "numero": row.numero,
+            "estado": row.estado,
+            "usuarioId": str(row.id_usuario),
+            "solicitante": requester.nombre if requester else None,
+            "usuarioAutorizaId": str(row.id_usuario_autoriza) if row.id_usuario_autoriza else None,
+            "autorizo": approver.nombre if approver else None,
+            "destino": row.destino,
+            "observaciones": row.observaciones,
+            "totalUnidades": row.total_unidades,
+            "totalCosto": str(row.total_costo),
+            "alertaId": str(row.id_alerta) if row.id_alerta else None,
+            "createdAt": row.created_at.isoformat(),
+            "fechaEjecucion": row.fecha_ejecucion.isoformat() if row.fecha_ejecucion else None,
+        }
+
+    async def detail(self, row: Despacho) -> dict:
+        lines = (
+            await self.session.execute(
+                select(DespachoLinea, Producto.nombre, Lote.fecha_vencimiento)
+                .join(Producto, Producto.id == DespachoLinea.id_producto)
+                .join(Lote, Lote.id == DespachoLinea.id_lote)
+                .where(DespachoLinea.id_despacho == row.id)
+                .order_by(Producto.nombre, DespachoLinea.id)
+            )
+        ).all()
+        return {
+            **await self.header(row),
+            "lineas": [
+                {
+                    "id": str(line.id),
+                    "productoId": str(line.id_producto),
+                    "productoNombre": name,
+                    "loteId": str(line.id_lote),
+                    "fechaVencimiento": expiry.isoformat() if expiry else None,
+                    "cantidad": line.cantidad,
+                    "unidadPresentacion": line.unidad_presentacion,
+                    "cantidadPresentacion": line.cantidad_presentacion,
+                    "costoUnitario": str(line.costo_unitario),
+                }
+                for line, name, expiry in lines
+            ],
+        }

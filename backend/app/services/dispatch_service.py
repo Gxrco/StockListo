@@ -14,6 +14,7 @@ import redis.asyncio as aioredis
 from app.core.config import settings
 from app.core.policy import load_policy, needs_authorization
 from app.core.problems import (
+    conflict,
     forbidden,
     invalid_credentials,
     not_found,
@@ -22,6 +23,7 @@ from app.core.problems import (
 )
 from app.core.redis import get_redis
 from app.db.uow import AsyncUnitOfWork
+from app.models.despacho import Despacho
 from app.models.movimiento_kardex import MovimientoKardex
 
 # Compatibility target for the existing autouse fixture; clients come from core.redis.
@@ -223,7 +225,17 @@ class DispatchService:
             self.redis.eval(RELEASE, 3, *self._cart_keys(cart_id), cart_id, "", str(CART_TTL)),
         )
 
-    async def checkout(self, cart_id: str, usuario_id: uuid.UUID, usuario_role: str) -> dict:
+    async def checkout(
+        self,
+        cart_id: str,
+        usuario_id: uuid.UUID,
+        usuario_role: str,
+        destino: str = "",
+        observaciones: str | None = None,
+    ) -> dict:
+        destino = destino.strip()
+        if len(destino) > 160 or (observaciones is not None and len(observaciones) > 500):
+            raise validation_error("Destino u observaciones demasiado largos.")
         cart = await self.get_cart(cart_id, usuario_id, usuario_role)
         items = cart.get("items", [])
         if not items:
@@ -251,6 +263,9 @@ class DispatchService:
             productos_lista = ", ".join(i["productoNombre"] for i in items)
             nombre_op = getattr(usuario, "nombre", "Operador")
             payload = {
+                "version": 2,
+                "destino": destino,
+                "observaciones": observaciones,
                 "tipo": "DESPACHO",
                 "cartId": cart_id,
                 "usuarioId": str(usuario_id),
@@ -270,10 +285,26 @@ class DispatchService:
                 id_usuario_solicitante=usuario_id,
                 id_producto=uuid.UUID(first_product_id) if first_product_id else None,
             )
+            despacho = await self.uow.despachos.add(
+                Despacho(
+                    estado="PENDIENTE",
+                    id_usuario=usuario_id,
+                    destino=destino,
+                    observaciones=observaciones,
+                    total_unidades=total_unidades,
+                    total_costo=total_costo,
+                    id_alerta=alerta.id,
+                ),
+                items,
+            )
+            payload.update(despachoId=str(despacho.id), alertaId=str(alerta.id))
+            alerta.payload_json = json.dumps(payload)
             await self.uow.commit()
             # Release Redis locks — stock stays untouched until approved
             await self.delete_cart(cart_id)
             return {
+                "despachoId": str(despacho.id),
+                "numero": despacho.numero,
                 "status": "PENDIENTE_AUTORIZACION",
                 "totalUnidades": total_unidades,
                 "totalCosto": str(total_costo),
@@ -281,7 +312,19 @@ class DispatchService:
                 "alertaId": str(alerta.id),
             }
 
+        despacho = await self.uow.despachos.add(
+            Despacho(
+                estado="PENDIENTE",
+                id_usuario=usuario_id,
+                destino=destino,
+                observaciones=observaciones,
+                total_unidades=total_unidades,
+                total_costo=total_costo,
+            ),
+            items,
+        )
         result = await self._execute_dispatch(
+            despacho=despacho,
             items=items,
             usuario_id=usuario_id,
             approver_id=None,
@@ -300,7 +343,24 @@ class DispatchService:
         total_costo = Decimal(payload["totalCosto"])
         usuario_id = uuid.UUID(payload["usuarioId"])
         cart_id = payload.get("cartId", "approved")
+        despacho = await self.uow.despachos.for_payload(payload)
+        if despacho is None:
+            despacho = await self.uow.despachos.add(
+                Despacho(
+                    estado="PENDIENTE",
+                    id_usuario=usuario_id,
+                    destino=payload.get("destino", ""),
+                    observaciones=payload.get("observaciones"),
+                    total_unidades=total_unidades,
+                    total_costo=total_costo,
+                    id_alerta=uuid.UUID(payload["alertaId"]) if payload.get("alertaId") else None,
+                ),
+                items,
+            )
+        if despacho.estado != "PENDIENTE":
+            raise conflict("Este despacho ya fue procesado.")
         return await self._execute_dispatch(
+            despacho=despacho,
             items=items,
             usuario_id=usuario_id,
             approver_id=approver_id,
@@ -309,9 +369,19 @@ class DispatchService:
             total_costo=total_costo,
         )
 
+    async def reject_from_payload(self, payload: dict) -> None:
+        """Mark the linked note rejected inside the alert router's transaction."""
+        despacho = await self.uow.despachos.for_payload(payload)
+        if despacho is not None:
+            if despacho.estado != "PENDIENTE":
+                raise conflict("Este despacho ya fue procesado.")
+            despacho.estado = "RECHAZADO"
+            await self.uow.session.flush()
+
     async def _execute_dispatch(
         self,
         *,
+        despacho: Despacho,
         items: list[dict],
         usuario_id: uuid.UUID,
         approver_id: uuid.UUID | None,
@@ -367,6 +437,7 @@ class DispatchService:
                 producto.stock_actual -= qty
 
                 mov = MovimientoKardex(
+                    id_despacho=despacho.id,
                     tipo="DESPACHO",
                     id_producto=lote.id_producto,
                     id_lote=lote.id,
@@ -398,7 +469,13 @@ class DispatchService:
                 dia=today,
             )
 
+        despacho.estado = "EJECUTADO"
+        despacho.id_usuario_autoriza = approver_id
+        despacho.fecha_ejecucion = datetime.now(UTC)
+        await self.uow.session.flush()
         return {
+            "despachoId": str(despacho.id),
+            "numero": despacho.numero,
             "status": "DESPACHO",
             "totalUnidades": total_unidades,
             "totalCosto": str(total_costo),
