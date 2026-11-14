@@ -62,9 +62,9 @@ and `beat` wait on via `service_completed_successfully`. Never add `alembic upgr
 back into a service command — that reintroduces the race this design removed.
 
 **What is mounted, and what is baked.** The backend containers mount `backend/app`,
-`backend/alembic`, `backend/tests` and `backend/pyproject.toml`, so edited tests and
-`[tool.*]` config are live for `dcl exec api pytest` / `mypy`. A **dependency** change in
-`pyproject.toml` still needs `dcl up -d --build`. The frontend mounts only `src`,
+`backend/alembic` and `backend/tests`, so edited tests are live for `dcl exec api pytest`.
+`pyproject.toml` (dependencies **and** `[tool.*]` config) is baked — any change to it
+needs `dcl up -d --build`. The frontend mounts only `src`,
 `index.html`, `vite.config.ts` and `tsconfig.json`. The four backend services build
 separate images, so `--build api` leaves `worker`, `beat` and `migrate` on the old image —
 rebuild them all.
@@ -162,46 +162,31 @@ backend/
   are new rows.
 - **RFC 7807 problems**: errors raised in code go through `core/problems.py` helpers
   (`not_found`, `validation_error`, `out_of_stock`, `lock_conflict`, `forbidden`,
-  `invalid_credentials`, `conflict`). **Exception:** there is no `RequestValidationError`
-  handler, so Pydantic body-validation 422s use FastAPI's default `{"detail": [...]}`
-  with no `type` — including the "exactly one of costoTotal/costoUnitario" rule.
-- **Redis cart**: dispatch carts live only in Redis. `cart:{id}:meta` has a TTL of
-  `STOCK_LOCK_TTL_SEC` (default 900 s) set at creation and never refreshed;
-  **`cart:{id}:items` has no TTL at all** and is orphaned when the meta key expires.
-  There is no cart table and no ownership check — any ADMIN/OPERATOR holding a cart id
-  can read, change or check it out.
+  `invalid_credentials`, `conflict`, `rate_limited`). Pydantic body-validation errors are
+  converted too: `RequestValidationError` → `application/problem+json`,
+  `type: "validation_error"`, `errors: [{field, message}]`.
+- **Redis cart and reservations**: dispatch carts live only in Redis — `cart:{id}:meta`,
+  `cart:{id}:items`, `cart:{id}:reservas`, all with TTL `STOCK_LOCK_TTL_SEC` (default
+  900 s) refreshed on every write. Stock is reserved per lot in
+  `reserva:lote:{lote_id}` (hash `cart_id → units`), atomically via a Lua script;
+  available = `cantidad_actual − Σ` reservations of carts whose meta key still exists.
+  The full schema is `plan.md` § "Shared contracts". Carts are owned: only their creator
+  (or an ADMIN) can read, change or check them out. There is no cart table.
 
 ### Known deviations from the intended design
 
 These are real; do not "document around" them. See `FUTURE.md` for the fixes.
 
-- **Stock reservation is not mutually exclusive.** `LOCK_KEY` is
-  `lock:lote:{lote_id}:cart:{cart_id}` (`dispatch_service.py:36`) — two different carts
-  produce two different keys and both `SET NX` calls succeed. The only thing it does block
-  is the **same cart adding the same product twice**, which fails with "reservado por otro
-  usuario".
-- **Stock writes are lost-update prone.** Both services read rows with `session.get()`,
-  compute in Python and write absolute values (`lote.cantidad_actual -= qty`,
-  `producto.stock_actual = …`). There is no `SELECT … FOR UPDATE`, no version column, and
-  the DB `CHECK (cantidad_actual >= 0)` cannot catch it: two concurrent checkouts of a
-  10-unit lot both write 0 and 20 units leave. Two concurrent ingresses of one product
-  leave `stock_actual` and the weighted cost reflecting only the last writer.
-- **Box→unit conversion uses the first lot's packaging** for the whole request
-  (`dispatch_service.py:79-83`).
-- **`configuracion_sistema` is write-only.** The table, `/api/v1/config` and the
-  Configuración → Alertas / Autorizaciones UI persist nine settings that **no service or
-  task reads**. `Settings.DISPATCH_AUTH_THRESHOLD_*` are unread too.
-- **`api/v1/routers/dispatches.py` is dead code.** It looks for Kardex rows with
-  `tipo="DESPACHO_PENDIENTE"`, which nothing writes. `GET /dispatches?status=pending`
-  always returns `[]`; `POST /dispatches/{id}/authorize` always 404s. The Dashboard still
-  polls it every 30 s (harmlessly — see Frontend).
-- **Celery tasks fail intermittently.** Each task wraps its coroutine in `asyncio.run()`
-  over the module-level async engine, so pooled asyncpg connections cross event loops:
-  `RuntimeError: … attached to a different loop`. On 2026-11-14 the worker log showed 12
-  of 25 `low_stock` runs failing. Stock alerts are generated unreliably.
-- **Rate limiting is not enforced.** `main.py` builds a slowapi `Limiter` with
-  `300/minute` and stores it on `app.state`, but never adds `SlowAPIMiddleware` and no
-  route is decorated. `/auth/login` is unlimited.
+- **Ingress writes are lost-update prone.** `IngressService._execute_ingress` reads the
+  product with `session.get()`, computes stock and weighted cost in Python and writes
+  absolute values; two concurrent ingresses of one product leave only the last writer's
+  totals. (Dispatch is fixed: it locks lots, then products, with `with_for_update()` in id
+  order.) `plan.md` § T-07 fixes ingress.
+- **Authorization rules ignore the config.** The Celery tasks read
+  `configuracion_sistema` through `core/policy.py` (cached in Redis, invalidated on
+  `PATCH /config`), but both services still decide with a bare `role != "ADMIN"`.
+  `Settings.DISPATCH_AUTH_THRESHOLD_*` are unread. `plan.md` § T-09.
+- **Approval is not atomic** — see Business flows → Authorization.
 
 ## Data model
 
@@ -255,17 +240,23 @@ The decision is a bare `usuario_role != "ADMIN"` (`ingress_service.py:52`), and
 ### Dispatch — `POST /api/v1/dispatch-carts/{id}/checkout`
 
 1. `POST /dispatch-carts` creates a Redis cart (the frontend does this on page mount).
-2. `POST /dispatch-carts/{id}/items` allocates the requested quantity across active lots
-   in **FEFO order** (`fecha_vencimiento ASC NULLS LAST, fecha_ingreso ASC`, from
-   `lote_repo.list_active_for_product`). Allocation is automatic; **already-expired lots
-   are not filtered out and are allocated first**. `cantidad` is unbounded and any `unit`
-   other than `"unidad"` is treated as boxes.
+2. `POST /dispatch-carts/{id}/items` (`{productId, cantidad >= 1, unit: "unidad"|"caja"}`)
+   reserves the quantity across active, **non-expired** lots in **FEFO order**
+   (`fecha_vencimiento ASC NULLS LAST, fecha_ingreso ASC`, from
+   `lote_repo.list_active_for_product`). Boxes are converted **per lot** with that lot's
+   own `unidades_por_caja`. The line records `cantidad` (total units),
+   `cantidadSolicitada` + `unit` (what was asked for), and per lot `cantidad`,
+   `unidadesPorCaja`, `cantidadPresentacion`, `costoUnitario`. Exceeding availability
+   → `out_of_stock` (409). The user cannot pick a lot.
 3. Checkout:
-   - **ADMIN** → decrements each lot and the product, appends one `DESPACHO` Kardex row
-     per lot (negative `cantidad`), upserts `STOCK_MINIMO` alerts for touched products.
-   - **Other roles** → creates a `DESPACHO_PENDIENTE` alert holding the cart snapshot and
-     deletes the cart. Stock is untouched until approval. `detalle` embeds every product
-     name, so a large cart overflows `varchar(500)` and returns 500.
+   - **ADMIN** → locks the lots, then the products (`FOR UPDATE`, id order), decrements
+     them, appends one `DESPACHO` Kardex row per lot (negative `cantidad`), upserts
+     `STOCK_MINIMO` alerts for touched products, releases the reservations.
+   - **Other roles** → creates a `DESPACHO_PENDIENTE` alert holding the cart snapshot
+     (`detalle` truncated to fit 500 chars; the full list stays in `payload_json`) and
+     deletes the cart. Stock is untouched until approval.
+
+Old-shape cart lines in in-flight `payload_json` (without the new fields) still replay.
 
 ### Authorization — `POST /api/v1/alerts/{id}/approve|reject`
 
@@ -290,9 +281,13 @@ Caveats, all open:
 
 | Task | Schedule | What it does |
 |---|---|---|
-| `low_stock.evaluate_low_stock` | every 300s | Upserts `STOCK_MINIMO` for `stock_actual <= stock_minimo`; `CRITICAL` at ≤50% of minimum; resolves alerts for products no longer low. **Fails ~half its runs** (see deviations). |
-| `expiring_lots.evaluate_expiring_lots` | daily 06:00 UTC | Upserts `VENCIMIENTO` for lots expiring within a **hardcoded 30 days**; `CRITICAL` at ≤7 days. Lots already expired are excluded; several lots of one product collapse into one alert (last writer wins). |
-| `cart_audit.audit_expired_carts` | every 60s | Logs a line. Nothing else. |
+| `low_stock.evaluate_low_stock` | every 300s | Skipped when `alertasStockActivas` is off. Upserts `STOCK_MINIMO` for `stock_actual <= stock_minimo`; `CRITICAL` at ≤50% of minimum; resolves alerts for products no longer low. |
+| `expiring_lots.evaluate_expiring_lots` | daily 06:00 UTC | Skipped when `alertasVencimientoActivas` is off. Upserts `VENCIMIENTO` for lots expiring within `diasAnticipacionVencimiento` days; `CRITICAL` at ≤ `max(1, window // 4)` days. Lots already expired are excluded; several lots of one product collapse into one alert (last writer wins). |
+| `cart_audit.audit_expired_carts` | every 60s | Garbage-collects `reserva:lote:*` fields whose cart meta key has expired (atomic Lua check-and-delete). |
+
+Each task wrapper runs its coroutine with `asyncio.run()` and disposes the engine pool
+and Redis connections in `finally` (`app.worker.run_task`), so no pooled connection
+crosses event loops.
 
 `POST /alerts/evaluate` (alias `/alerts/run-evaluation`) runs both evaluations inline in
 the API process — the reliable way to trigger them by hand. `routers/alerts.py:149-150`
@@ -317,8 +312,7 @@ product low for ten days holds ten pending alerts.
 | | `POST`, `PATCH /{id}` | **ADMIN + OPERATOR, executed directly, no queue** |
 | | `DELETE /{id}` (soft, 409 if stock > 0) | ADMIN |
 | `/api/v1/stock-ingress` | `POST` | ADMIN + OPERATOR |
-| `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR |
-| `/api/v1/dispatches` | dead (see deviations) | ADMIN + OPERATOR / ADMIN |
+| `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
 | `/api/v1/kardex` | `GET /products/{id}` | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation`, `/dashboard` | ADMIN |
 | `/api/v1/alerts` | `GET`, `POST /{id}/read`, `/mark-all-read`, `/{id}/approve`, `/{id}/reject`, `/evaluate`, `/run-evaluation` | ADMIN |
@@ -354,9 +348,8 @@ packages are imported; ten others plus `class-variance-authority` and `date-fns`
 unused.
 
 The sidebar badge is `alertStore.unreadCount`, written only while Dashboard or Alertas is
-mounted. Its source, `GET /alerts` `meta.unreadCount`, already counts unread pending
-authorization requests — so the `+ pendingDispatches.length` term on `Dashboard.tsx:113`
-adds a dead endpoint's always-zero result to a number that is already correct.
+mounted. Its source, `GET /alerts` `meta.unreadCount`, counts every unread pending alert,
+authorization requests included.
 
 ### Design system
 
@@ -419,7 +412,14 @@ calls `GET /auth/me`, so a role change shows only after re-login.
 - **Logout is local only**: `POST /auth/logout` is never called (the refresh token stays
   valid 7 days), and `cartStore` and the query cache are not cleared.
 - **Passwords**: argon2id via `argon2-cffi`.
-- **Rate limiting**: **not enforced** (see deviations).
+- **Rate limiting** (`core/rate_limit.py`): 300 requests/minute per client IP on every
+  `/api/` path except health, enforced by our own `DefaultRateLimitMiddleware` (slowapi's
+  middleware cannot see routes inside FastAPI 0.163's `_IncludedRouter`, so it is not
+  used); `POST /auth/login` is additionally limited to 10/minute via the slowapi
+  decorator. 429s are a `rate_limited` problem. Counters are in-process (per uvicorn
+  worker). `RATE_LIMIT_ENABLED=false` disables enforcement. Locally every browser request
+  arrives from the Vite container's IP, so all local users share one bucket; in prod,
+  uvicorn needs `--forwarded-allow-ips` to see real client IPs behind nginx.
 - Swagger / ReDoc are exposed in production under `/api/docs`.
 
 # Conventions
@@ -519,8 +519,11 @@ them testable without going through HTTP.
   `frontend/node_modules`, whose darwin-native esbuild and rollup break inside the image.
 - `frontend/package-lock.json` is the real lockfile and both CI and the Docker build
   depend on it via `npm ci`. There is no backend lockfile (dev tools are bounded ranges).
-- `app/core/redis.py` is the one shared async Redis client. `dispatch_service` still has
-  its own legacy client until T-04 moves it.
+- `app/core/redis.py` is the one shared async Redis client; use it for anything new.
+  (`dispatch_service._redis` survives only as a monkeypatch target for older tests.)
+- Local compose mounts **directories only**. A single-file bind mount goes stale as soon
+  as git rewrites the file (Docker keeps the old inode), which is why `pyproject.toml` is
+  baked, not mounted.
 - The host `frontend/node_modules` may have been installed from another branch; run
   `npm ci` before trusting a host `lint`/`test` result.
 - `backend/alembic.ini` has a hardcoded `sqlalchemy.url` that nothing uses —
@@ -534,8 +537,11 @@ them testable without going through HTTP.
 - **Backend changes not showing**: `uvicorn --reload` only watches `/app`. A dependency
   change in `pyproject.toml` needs `dcl up -d --build`. Celery tasks need
   `dcl restart worker beat`.
-- **No low-stock alerts appearing**: check `dcl logs worker` for `attached to a different
-  loop`. Use `POST /api/v1/alerts/evaluate` to run the evaluation inline.
+- **No alerts appearing**: check the toggles in Configuración → Alertas (the tasks honour
+  them), then `dcl logs worker`. `POST /api/v1/alerts/evaluate` runs the evaluation
+  inline.
+- **429 while testing locally**: all local traffic shares one rate-limit bucket (see
+  Security). Wait a minute, or run the API with `RATE_LIMIT_ENABLED=false`.
 - **Nothing starts**: check `dcl logs migrate`. If the migration fails, `api`, `worker`
   and `beat` never start — by design.
 - **Prod fails with `… is required`**: `infra/.env` has that secret empty. Note the
