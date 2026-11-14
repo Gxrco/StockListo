@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import selectinload
@@ -70,6 +70,36 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             stmt = stmt.where(AlertaSistema.tipo == tipo)
         stmt = stmt.order_by(AlertaSistema.created_at.desc()).limit(limit)
         result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_for_requester(
+        self,
+        usuario_id: uuid.UUID,
+        limit: int = 50,
+        cursor: tuple[datetime, uuid.UUID] | None = None,
+    ) -> list[AlertaSistema]:
+        stmt = (
+            select(AlertaSistema)
+            .where(
+                AlertaSistema.id_usuario_solicitante == usuario_id,
+                self._is_auth_type(),
+            )
+            .options(
+                selectinload(AlertaSistema.producto),
+                selectinload(AlertaSistema.usuario_solicitante),
+                selectinload(AlertaSistema.usuario_resolutor),
+            )
+        )
+        if cursor:
+            stmt = stmt.where(
+                or_(
+                    AlertaSistema.created_at < cursor[0],
+                    and_(AlertaSistema.created_at == cursor[0], AlertaSistema.id < cursor[1]),
+                )
+            )
+        result = await self.session.execute(
+            stmt.order_by(AlertaSistema.created_at.desc(), AlertaSistema.id.desc()).limit(limit)
+        )
         return list(result.scalars().all())
 
     async def count_unread(self) -> int:
