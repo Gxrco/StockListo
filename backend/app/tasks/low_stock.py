@@ -5,6 +5,7 @@ from datetime import date
 from celery import Task
 
 from app.core.policy import load_policy
+from app.repositories.producto_repo import stock_severity
 from app.worker import celery_app, run_task
 
 
@@ -25,8 +26,7 @@ async def run_low_stock_evaluation() -> None:
         low_product_ids = {p.id for p in low}
         await uow.alertas.resolve_stale_stock_alerts(low_product_ids)
         for p in low:
-            is_critical = p.stock_actual <= (p.stock_minimo * 0.5)
-            severidad = "CRITICAL" if is_critical else "WARNING"
+            severidad = stock_severity(p.stock_actual, p.stock_minimo)
             detalle = f"{p.nombre}: stock actual {p.stock_actual}, mínimo {p.stock_minimo}."
             await uow.alertas.upsert_for_day(
                 producto_id=p.id,

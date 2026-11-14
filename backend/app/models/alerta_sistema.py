@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -13,15 +13,34 @@ from app.models.base import Base, UUIDMixin
 class AlertaSistema(UUIDMixin, Base):
     __tablename__ = "alertas_sistema"
     __table_args__ = (
-        # Only applies when id_producto IS NOT NULL (NULL values exempt in PG unique index)
-        UniqueConstraint("id_producto", "tipo", "fecha_evaluacion_dia", name="uq_alerta_dia"),
+        # Ordinary NULL uniqueness preserves the authorization escape hatch.
+        Index(
+            "uq_alerta_dia",
+            "id_producto",
+            "tipo",
+            "fecha_evaluacion_dia",
+            unique=True,
+            postgresql_where=text("id_lote IS NULL"),
+        ),
+        Index(
+            "uq_alerta_lote_dia",
+            "id_producto",
+            "tipo",
+            "fecha_evaluacion_dia",
+            "id_lote",
+            unique=True,
+            postgresql_where=text("id_lote IS NOT NULL"),
+        ),
     )
 
     id_producto: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("productos.id"), nullable=True, index=True
     )
+    id_lote: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("lotes.id", name="fk_alertas_lote"), nullable=True
+    )
     id_usuario_solicitante: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=True
+        UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=True, index=True
     )
     id_usuario_resolutor: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=True

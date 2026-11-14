@@ -384,10 +384,9 @@ class DispatchService:
         for producto in touched_products.values():
             if not producto.activo or producto.stock_actual > producto.stock_minimo:
                 continue
-            is_critical = producto.stock_actual == 0 or producto.stock_actual <= (
-                producto.stock_minimo * 0.5
-            )
-            severidad = "CRITICAL" if is_critical else "WARNING"
+            from app.repositories.producto_repo import stock_severity
+
+            severidad = stock_severity(producto.stock_actual, producto.stock_minimo)
             await self.uow.alertas.upsert_for_day(
                 producto_id=producto.id,
                 tipo="STOCK_MINIMO",

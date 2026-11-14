@@ -2,11 +2,21 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.producto import Producto
 from app.repositories.base_repo import BaseRepository
+
+
+def stock_severity(stock_actual: int, stock_minimo: int) -> str:
+    return "CRITICAL" if stock_actual * 2 <= stock_minimo else "WARNING"
+
+
+def low_stock_condition() -> ColumnElement[bool]:
+    """Low includes zero stock, for both alerts/KPIs and the inventory filter."""
+    return and_(Producto.activo.is_(True), Producto.stock_actual <= Producto.stock_minimo)
 
 
 class ProductoRepository(BaseRepository[Producto]):
@@ -40,11 +50,7 @@ class ProductoRepository(BaseRepository[Producto]):
         elif status == "available":
             stmt = stmt.where(Producto.activo.is_(True), Producto.stock_actual > 0)
         elif status == "low":
-            stmt = stmt.where(
-                Producto.activo.is_(True),
-                Producto.stock_actual > 0,
-                Producto.stock_actual <= Producto.stock_minimo,
-            )
+            stmt = stmt.where(low_stock_condition())
         elif status == "out":
             stmt = stmt.where(Producto.stock_actual == 0)
 
@@ -59,10 +65,5 @@ class ProductoRepository(BaseRepository[Producto]):
         return result.scalar_one_or_none()
 
     async def find_low_stock(self) -> list[Producto]:
-        result = await self.session.execute(
-            select(Producto).where(
-                Producto.activo.is_(True),
-                Producto.stock_actual <= Producto.stock_minimo,
-            )
-        )
+        result = await self.session.execute(select(Producto).where(low_stock_condition()))
         return list(result.scalars().all())
