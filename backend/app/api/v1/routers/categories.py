@@ -5,8 +5,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 
-from app.core.problems import not_found
+from app.core.problems import conflict, not_found
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.categoria import Categoria
@@ -41,9 +42,14 @@ async def list_categories(_: AnyAuth) -> dict:
 @router.post("", status_code=201)
 async def create_category(body: CategoriaCreate, _: AdminOnly) -> dict:
     async with AsyncUnitOfWork() as uow:
+        if await uow.categorias.find_by_nombre(body.nombre):
+            raise conflict("Ya existe una categoría con ese nombre.")
         cat = Categoria(nombre=body.nombre, descripcion=body.descripcion)
-        await uow.categorias.add(cat)
-        await uow.commit()
+        try:
+            await uow.categorias.add(cat)
+            await uow.commit()
+        except IntegrityError as exc:
+            raise conflict("Ya existe una categoría con ese nombre.") from exc
         return {"data": {"id": str(cat.id), "nombre": cat.nombre}}
 
 
@@ -54,12 +60,18 @@ async def update_category(cat_id: uuid.UUID, body: CategoriaUpdate, _: AdminOnly
         if not cat:
             raise not_found("Categoría")
         if body.nombre is not None:
+            duplicate = await uow.categorias.find_by_nombre(body.nombre)
+            if duplicate and duplicate.id != cat.id:
+                raise conflict("Ya existe una categoría con ese nombre.")
             cat.nombre = body.nombre
         if body.descripcion is not None:
             cat.descripcion = body.descripcion
         if body.activo is not None:
             cat.activo = body.activo
-        await uow.commit()
+        try:
+            await uow.commit()
+        except IntegrityError as exc:
+            raise conflict("Ya existe una categoría con ese nombre.") from exc
         return {"data": {"id": str(cat.id), "nombre": cat.nombre}}
 
 

@@ -4,11 +4,12 @@ import { queryClient } from "@/lib/queryClient";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-interface User {
+export interface User {
   id: string;
   nombre: string;
   email: string;
   rol: string;
+  activo?: boolean;
 }
 
 interface Tokens {
@@ -21,6 +22,7 @@ interface AuthState {
   tokens: Tokens | null;
   login: (user: User, tokens: Tokens) => void;
   setTokens: (tokens: Tokens) => void;
+  setUser: (user: User) => void;
   logout: () => void;
 }
 
@@ -31,6 +33,7 @@ export const useAuthStore = create<AuthState>()(
       tokens: null,
       login: (user, tokens) => set({ user, tokens }),
       setTokens: (tokens) => set({ tokens }),
+      setUser: (user) => set({ user }),
       logout: () => {
         const refreshToken = useAuthStore.getState().tokens?.refreshToken;
         if (refreshToken) {
