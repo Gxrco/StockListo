@@ -77,7 +77,7 @@ That column is per lot: 3 boxes of a product packed 25/u in one lot and 12/u in 
 dispatches the wrong count. `ProductDispatchDialog.tsx:48` repeats it client-side, and
 `CartDrawer.tsx:79` labels base units with the box unit ("75 cajas" for 3 boxes of 25).
 
-### A-4 · Introduce the dispatch note as a real entity — ⬜ P1 · not scheduled
+### A-4 · Introduce the dispatch note as a real entity — ✅ done 2026-11-14 (T-19)
 
 A dispatch exists only as N Kardex rows sharing `referencia = cart_id`. No header, no
 document number, no recipient, no reason, no total, no reprint.
@@ -153,7 +153,7 @@ says "FIFO"; costs go through `parseFloat` and float multiplication
 derivation, weighted-average recalculation, lot creation and the `INGRESO` Kardex row are
 correct for a single writer (see A-7 for concurrency).
 
-### B-1 · Multi-line ingress per invoice — ⬜ P1 · not scheduled
+### B-1 · Multi-line ingress per invoice — ✅ done 2026-11-14 (T-21)
 
 One request creates one lot for one product. An eight-product invoice means eight wizard
 runs, eight unrelated lots and eight separate authorization requests.
@@ -164,7 +164,7 @@ runs, eight unrelated lots and eight separate authorization requests.
   combined total.
 - One authorization request per invoice. Depends on D-1.
 
-### B-2 · Lot management UI — ⬜ P1 · not scheduled
+### B-2 · Lot management UI — ✅ done 2026-11-14 (T-22)
 
 `GET /products/{id}/lots` exists but only the dispatch dialog uses it. From `Inventario`
 there is no way to see a product's lots, quantity, cost or expiry.
@@ -175,7 +175,7 @@ there is no way to see a product's lots, quantity, cost or expiry.
   immutable — adjust via A-6).
 - Deactivate an expired lot. `Lote.activo` exists and **no code path ever sets it False**.
 
-### B-3 · Inline product creation in the wizard — 🔴 P2 · not scheduled
+### B-3 · Inline product creation in the wizard — ✅ done 2026-11-14 (T-21)
 
 `IngressWizardDialog.tsx:3` promises "Search / select product (or create new inline)".
 There is no create path. Implement it, or fix the docstring (T-18 fixes the docstring).
@@ -282,7 +282,7 @@ The queue-and-replay mechanism works sequentially: operator submits → `*_PENDI
 with a JSON snapshot → admin approves → `execute_from_payload` replays it with
 `id_usuario_autoriza` recorded. Keep it; the gaps are around it.
 
-### D-1 · Promote pending operations to a real table — ⬜ P1 · not scheduled
+### D-1 · Promote pending operations to a real table — ⏸ deliberately not built (decision 2026-11-14: payload_json is atomic, attributed and versioned; see plan.md waves 6–8)
 
 A pending ingress is `json.dumps(...)` inside `alertas_sistema.payload_json`: no schema, no
 FK integrity, no queryability, no versioning, silent breakage if the payload shape changes
@@ -350,7 +350,7 @@ adds 0. Delete it — repointing it at pending alerts would double-count.
 `Home` sends anyone not ADMIN to `/inventario`. Give OPERATOR a scoped landing page: their
 pending requests (T-11 provides the data), today's activity, low-stock products.
 
-### E-4 · Fix the dashboard aggregation — ✅ done 2026-11-14 (T-14; despachosMes waits for A-4 → T-19)
+### E-4 · Fix the dashboard aggregation — ✅ done 2026-11-14 (T-14, T-19)
 
 `report_dashboard` calls `productos.list_paginated` three times (`reports.py:151-153`),
 sums valuation in Python, counts inactive products in `totalProductos`, and `despachosMes`
@@ -362,7 +362,7 @@ operation counting waits for A-4.
 `chartData` (`reports.py:201`) only contains days with movements, so the chart compresses
 gaps.
 
-### E-6 · Reports as a backend concern — 🟡 P2 · backend ✅ (T-14); Reportes export buttons still build CSV in the browser
+### E-6 · Reports as a backend concern — ✅ done 2026-11-14 (T-14, T-27)
 
 Every CSV export is built in the browser from already-fetched data. Caps: stock 500,
 movements 500, valuation 1000, expiry uncapped; no pagination; no date filter on stock or
@@ -384,7 +384,7 @@ valuation. `/reports/movements` filters `type` in Python **after** the 500-row l
 - Configuración: PATCH errors discard the problem detail; rejected numeric values stay on
   screen; supplier email always edits as blank; contacto/teléfono cannot be cleared.
 
-### E-8 · Kardex pagination is wrong — 🟡 P1 · backend ✅ (T-14); Kardex page does not follow nextCursor yet
+### E-8 · Kardex pagination is wrong — ✅ done 2026-11-14 (T-14, T-27)
 
 *New 2026-11-14.* `kardex_repo.py:42-62` computes the opening balance at `from_dt` even
 with a cursor, so page 2+ running balances are wrong; the cursor is
@@ -465,7 +465,7 @@ valuation shows "Cargando…" forever on error; Usuarios and the Dashboard table
 empty text while loading. Kardex renders an error for its product selector only. Every
 other query failure renders as "no data".
 
-### G-6 · Session handling logs users out and leaks state — ✅ done 2026-11-14 (T-18; role re-sync via /auth/me still open)
+### G-6 · Session handling logs users out and leaks state — ✅ done 2026-11-14 (T-18, T-24)
 
 *New 2026-11-14.*
 - `lib/api.ts:112-115` refreshes once **per failed request**, with no shared in-flight
@@ -560,7 +560,7 @@ unlimited attempts. Docs claimed otherwise.
 `{"detail": [...]}` with no `type` — including the ingress cost-exclusivity rule. The
 frontend's "branch on `problem.type`" contract does not hold for them.
 
-### X-9 · User-management integrity — 🟡 P2 · not scheduled
+### X-9 · User-management integrity — ✅ done 2026-11-14 (T-24, T-22)
 
 *New 2026-11-14.* `rol` is a free string on create/update (`routers/users.py:21, 26`);
 duplicate email, duplicate category name and an unknown `idCategoria` on product PATCH
