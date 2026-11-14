@@ -70,7 +70,7 @@ user decides which lot goes out.
 
 Depends on A-4 to have somewhere to record the choice.
 
-### A-3 · Fix box→unit conversion across lots — 🔴 P1 · T-04 (backend), T-17 (UI)
+### A-3 · Fix box→unit conversion across lots — ✅ done 2026-11-14 (T-04, T-17)
 
 `dispatch_service.py:79-83` converts the whole request with `lotes[0].unidades_por_caja`.
 That column is per lot: 3 boxes of a product packed 25/u in one lot and 12/u in another
@@ -136,7 +136,7 @@ computing. Testing it needs a two-connection fixture (T-15).
 - The operator path embeds every product name in `detalle varchar(500)`; a large cart
   overflows it and checkout returns 500.
 
-### A-9 · Dispatch UI correctness — 🟡 P1 · T-17
+### A-9 · Dispatch UI correctness — ✅ done 2026-11-14 (T-17)
 
 *New 2026-11-14.* The dialog keeps `unit`/`cantidad`/`lockError` across products
 (`ProductDispatchDialog.tsx:35-37`); "Vaciar carrito" and the expiry auto-remove are local
@@ -200,7 +200,7 @@ requested with an expiry two days out can be approved after it has passed.
 
 ## C. Alert business rules
 
-### C-1 · Make `configuracion_sistema` actually do something — 🟡 P0 · tasks ✅ (T-05), services T-09, UI T-12
+### C-1 · Make `configuracion_sistema` actually do something — 🟡 P0 · tasks ✅ (T-05), services ✅ (T-09), UI honesty T-12
 
 The migration, model, repository, `/api/v1/config` endpoints and two Configuración tabs
 persist nine settings. **No service and no task reads any of them.** Every toggle in the
@@ -227,7 +227,7 @@ sets `leida=True` **and** `estado='RESUELTA'` (`:85-93`), so no further alert fi
 that product that day even if it falls from WARNING to CRITICAL. A product that recovers
 and drops again the same day is suppressed too.
 
-### C-3 · Operators cannot see their own requests — ⬜ P1 · T-11
+### C-3 · Operators cannot see their own requests — ✅ done 2026-11-14 (T-11)
 
 `GET /alerts` is ADMIN-only (`routers/alerts.py:63-65`) and so are `/alertas` and
 `/reportes`. An operator submits, sees a toast, and can never learn the outcome. The
@@ -370,7 +370,7 @@ valuation. `/reports/movements` filters `type` in Python **after** the 500-row l
 (`reports.py:54-56`). `openpyxl` is declared and imported nowhere (the unused
 `StreamingResponse` import was removed by T-01).
 
-### E-7 · Page-level honesty — 🔴 P1 · T-10, T-12
+### E-7 · Page-level honesty — 🟡 P1 · Ingreso, Inventario, Kardex, Reportes ✅ (T-10); Dashboard, Configuracion T-12
 
 *New 2026-11-14.*
 - `Ingreso.tsx:14` (open to OPERATOR) calls the ADMIN-only `/reports/movements`; an
@@ -430,7 +430,7 @@ animation at all. `Toast` is plain state + `setTimeout`, not Radix, with no exit
 "animate out" is a lifecycle change, not a class fix. Use `tw-animate-css` (CSS-only,
 loaded with `@import`, not `@plugin`).
 
-### G-2 · Extract the table primitive — 🟡 P1 · T-10, T-12
+### G-2 · Extract the table primitive — 🟡 P1 · DataTable ✅ (T-10); Dashboard T-12, Usuarios + MisSolicitudes not scheduled
 
 *Corrected count.* Nine hand-rolled `<table>`s in six files: Dashboard, Ingreso,
 Inventario, Kardex, Reportes (×4) and **Usuarios** (missing from the August list). Build
@@ -457,7 +457,7 @@ container; full-screen modals on every viewport; no focus-visible pass, no `aria
 toasts, no keyboard path through the wizard; no confirmation on destructive actions;
 hover-only action buttons in Configuración.
 
-### G-5 · Loading and error states — 🔴 P1 · T-10, T-12
+### G-5 · Loading and error states — 🟡 P1 · four pages ✅ (T-10); Dashboard, Configuracion T-12
 
 *Corrected 2026-11-14.* `isError` appears nowhere. "Cargando…" in a cell exists in
 Inventario, Ingreso and Kardex; Reportes shows the *empty* text while loading and

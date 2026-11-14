@@ -135,8 +135,12 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-07 | Atomic, single, re-validated approval | ✅ merged — second approval is `conflict` 409; alerts expose `resolutorId`, `resolutorNombre`, `fechaResolucion`, `motivoResolucion`; reject body `{"motivo"}` optional |
 | T-08 | Animation layer | ✅ merged — `tw-animate-css` 1.4.0; modal keeps its own keyframes |
 | T-18 | Session, money, forms | ✅ merged — decimal helpers exported as contracted; remaining float conversions: CartDrawer, ProductDispatchDialog, Despacho (T-17), Kardex (T-10), Dashboard (T-12), Configuracion threshold (T-12) |
-| — | **wave 4 open** | |
-| T-09 … T-17 | | ⬜ not started |
+| T-09 | Policy in services | ✅ merged — thresholds apply to every role (ADMIN included), inclusive; `usuario_role` required; `DISPATCH_AUTH_THRESHOLD_*` deleted. Open product question: may an ADMIN approve their own above-threshold request? |
+| T-10 | DataTable primitive | ✅ merged — lint ceiling now 56; Dashboard, Usuarios, MisSolicitudes still hand-rolled |
+| T-11 | Operators see their requests | ✅ merged — `GET /alerts/mine`, `/mis-solicitudes`; asks T-13 for an index on `id_usuario_solicitante` |
+| T-17 | Dispatch UI matches backend | ✅ merged — plus `expiresAt` on cart responses and one server-driven countdown |
+| — | **wave 5 open** | |
+| T-12 … T-14 | | ⬜ not started |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
