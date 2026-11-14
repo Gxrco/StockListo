@@ -32,17 +32,9 @@ class IngressService:
         numero_factura: str | None,
         descripcion: str | None,
     ) -> dict:
-        # Validation
-        if cantidad_cajas <= 0:
-            raise validation_error("cantidad_cajas debe ser mayor a 0.")
-        if unidades_por_caja < 1:
-            raise validation_error("unidades_por_caja debe ser al menos 1.")
-        if costo_total is None and costo_unitario is None:
-            raise validation_error("Se requiere costo_total o costo_unitario.")
-        if costo_total is not None and costo_unitario is not None:
-            raise validation_error("Proporciona solo costo_total o costo_unitario, no ambos.")
-        if fecha_vencimiento and fecha_vencimiento <= date.today():
-            raise validation_error("fecha_vencimiento debe ser posterior a hoy.")
+        self._validate_ingress(
+            cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
+        )
 
         producto = await self.uow.productos.find_by_id(producto_id)
         if not producto or not producto.activo:
@@ -80,7 +72,7 @@ class IngressService:
             await self.uow.commit()
             return {"requiresAuthorization": True, "alertaId": str(alerta.id)}
 
-        return await self._execute_ingress(
+        result = await self._execute_ingress(
             producto_id=producto_id,
             usuario_id=usuario_id,
             approver_id=None,
@@ -93,6 +85,27 @@ class IngressService:
             numero_factura=numero_factura,
             descripcion=descripcion,
         )
+        await self.uow.commit()
+        return result
+
+    @staticmethod
+    def _validate_ingress(
+        cantidad_cajas: int,
+        unidades_por_caja: int,
+        costo_total: Decimal | None,
+        costo_unitario: Decimal | None,
+        fecha_vencimiento: date | None,
+    ) -> None:
+        if cantidad_cajas <= 0:
+            raise validation_error("cantidad_cajas debe ser mayor a 0.")
+        if unidades_por_caja < 1:
+            raise validation_error("unidades_por_caja debe ser al menos 1.")
+        if costo_total is None and costo_unitario is None:
+            raise validation_error("Se requiere costo_total o costo_unitario.")
+        if costo_total is not None and costo_unitario is not None:
+            raise validation_error("Proporciona solo costo_total o costo_unitario, no ambos.")
+        if fecha_vencimiento and fecha_vencimiento <= date.today():
+            raise validation_error("fecha_vencimiento debe ser posterior a hoy.")
 
     async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
         """Execute a previously stored pending ingress payload."""
@@ -131,6 +144,9 @@ class IngressService:
         numero_factura: str | None,
         descripcion: str | None,
     ) -> dict:
+        self._validate_ingress(
+            cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
+        )
         cantidad_unidades = cantidad_cajas * unidades_por_caja
 
         if costo_total is not None:
@@ -140,7 +156,7 @@ class IngressService:
             cu = costo_unitario  # type: ignore[assignment]
             ct = (cu * cantidad_unidades).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
-        producto = await self.uow.productos.find_by_id(producto_id)
+        producto = await self.uow.productos.get_for_update(producto_id)
         if not producto or not producto.activo:
             raise not_found("Producto")
         if approver_id is not None:
@@ -200,7 +216,6 @@ class IngressService:
             referencia=numero_factura,
         )
         await self.uow.kardex.append_movement(movimiento)
-        await self.uow.commit()
 
         return {
             "loteId": str(lote.id),
