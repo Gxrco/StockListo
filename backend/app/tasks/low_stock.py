@@ -1,16 +1,16 @@
 """Periodic task: evaluate products below minimum stock."""
 
-import asyncio
 from datetime import date
 
 from celery import Task
 
-from app.worker import celery_app
+from app.core.policy import load_policy
+from app.worker import celery_app, run_task
 
 
 @celery_app.task(name="app.tasks.low_stock.evaluate_low_stock", bind=True, max_retries=3)
 def evaluate_low_stock(self: Task) -> None:
-    asyncio.run(run_low_stock_evaluation())
+    run_task(run_low_stock_evaluation)
 
 
 async def run_low_stock_evaluation() -> None:
@@ -18,6 +18,9 @@ async def run_low_stock_evaluation() -> None:
 
     today = date.today()
     async with AsyncUnitOfWork() as uow:
+        policy = await load_policy(uow)
+        if not policy.alertas_stock_activas:
+            return
         low = await uow.productos.find_low_stock()
         low_product_ids = {p.id for p in low}
         await uow.alertas.resolve_stale_stock_alerts(low_product_ids)

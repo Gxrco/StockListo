@@ -11,6 +11,9 @@ class ConfiguracionRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def get(self) -> ConfiguracionSistema | None:
+        return await self.session.get(ConfiguracionSistema, SINGLETON_ID)
+
     async def get_or_create(self) -> ConfiguracionSistema:
         cfg = await self.session.get(ConfiguracionSistema, SINGLETON_ID)
         if cfg is None:
