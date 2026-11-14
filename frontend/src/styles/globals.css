@@ -1,18 +1,11 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 /* Tailwind v4 theme tokens — consumed by utility classes */
 @theme {
   --radius-btn: 0.7rem;
   --radius-card: 0.9rem;
-  --color-primary: hsl(187 96% 20%);
-  --color-accent: hsl(156 100% 42%);
-  --color-error: hsl(0 84% 60%);
-  --color-warning: hsl(38 92% 50%);
-  --color-info: hsl(217 91% 60%);
-  --color-background: hsl(210 18% 91%);
-  --color-surface: hsl(0 0% 100%);
-  --color-border: hsl(210 20% 88%);
-  --font-family-sans: Helvetica, Inter, Roboto, system-ui, sans-serif;
+  --font-sans: Helvetica, Inter, Roboto, system-ui, sans-serif;
   --tracking-wide: 0.01em;
 }
 
@@ -35,9 +28,6 @@
     --ring: 187 96% 20%;
     --ink: 226 29% 14%;
     --panel: 210 25% 97%;
-    /* Radius — also exposed via @theme above */
-    --radius-btn: 0.7rem;
-    --radius-card: 0.9rem;
   }
 }
 
@@ -66,10 +56,6 @@
 @layer components {
   .app-card {
     @apply bg-white border border-[hsl(var(--border))] rounded-(--radius-card) shadow-[0_10px_30px_rgba(15,23,42,0.035)];
-  }
-
-  .app-control {
-    @apply h-9 rounded-(--radius-btn) border border-[hsl(var(--border))] bg-white text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] outline-none transition-colors focus:ring-2 focus:ring-[hsl(var(--primary)/0.16)];
   }
 
   .brand-panel-pattern {
@@ -148,5 +134,12 @@
   }
   to {
     opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-modal,
+  .screen-modal-overlay {
+    animation: none;
   }
 }
