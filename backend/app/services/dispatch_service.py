@@ -4,36 +4,101 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Awaitable
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import cast
 
 import redis.asyncio as aioredis
 
 from app.core.config import settings
 from app.core.problems import (
+    forbidden,
     invalid_credentials,
-    lock_conflict,
     not_found,
     out_of_stock,
     validation_error,
 )
+from app.core.redis import get_redis
 from app.db.uow import AsyncUnitOfWork
 from app.models.movimiento_kardex import MovimientoKardex
 
+# Compatibility target for the existing autouse fixture; clients come from core.redis.
 _redis: aioredis.Redis | None = None
-
-
-def get_redis() -> aioredis.Redis:
-    global _redis
-    if _redis is None:
-        _redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
-    return _redis
 
 
 CART_TTL = settings.STOCK_LOCK_TTL_SEC
 CART_KEY = "cart:{cart_id}:meta"
 ITEMS_KEY = "cart:{cart_id}:items"
-LOCK_KEY = "lock:lote:{lote_id}:cart:{cart_id}"
+RESERVAS_KEY = "cart:{cart_id}:reservas"
+
+# Allocate the whole line or nothing, including its Redis snapshot and TTLs.
+RESERVE = """
+if redis.call('EXISTS', KEYS[1]) == 0 then return 'expired' end
+local item = cjson.decode(ARGV[2])
+local lots = cjson.decode(ARGV[3])
+local remaining = tonumber(ARGV[4])
+local reserved = {}
+local total = 0
+for _, lot in ipairs(lots) do
+    local key = 'reserva:lote:' .. lot.loteId
+    local fields = redis.call('HGETALL', key)
+    local available = lot.cantidad
+    for i = 1, #fields, 2 do
+        if redis.call('EXISTS', 'cart:' .. fields[i] .. ':meta') == 1 then
+            available = available - tonumber(fields[i+1])
+        end
+    end
+    local count = math.min(remaining, math.max(0, available))
+    if item.unit == 'caja' then
+        count = math.min(remaining, math.floor(math.max(0, available) / lot.unidadesPorCaja))
+    end
+    if count > 0 then
+        local units = count
+        if item.unit == 'caja' then units = count * lot.unidadesPorCaja end
+        table.insert(reserved, {loteId=lot.loteId, cantidad=units,
+            costoUnitario=lot.costoUnitario, unidadesPorCaja=lot.unidadesPorCaja,
+            cantidadPresentacion=count})
+        remaining = remaining - count
+        total = total + units
+    end
+    if remaining == 0 then break end
+end
+if remaining > 0 then return 'stock' end
+for _, lot in ipairs(reserved) do
+    redis.call('HINCRBY', 'reserva:lote:' .. lot.loteId, ARGV[1], lot.cantidad)
+    redis.call('SADD', KEYS[3], lot.loteId)
+end
+item.lotes = reserved
+item.cantidad = total
+local encoded = cjson.encode(item)
+redis.call('HSET', KEYS[2], item.lineId, encoded)
+for _, key in ipairs(KEYS) do redis.call('EXPIRE', key, ARGV[5]) end
+return encoded
+"""
+
+RELEASE = """
+if ARGV[2] == '' then
+    for _, lot in ipairs(redis.call('SMEMBERS', KEYS[3])) do
+        redis.call('HDEL', 'reserva:lote:' .. lot, ARGV[1])
+    end
+    redis.call('DEL', unpack(KEYS))
+else
+    local raw = redis.call('HGET', KEYS[2], ARGV[2])
+    if raw then
+        for _, lot in ipairs(cjson.decode(raw).lotes) do
+            local key = 'reserva:lote:' .. lot.loteId
+            local left = redis.call('HINCRBY', key, ARGV[1], -lot.cantidad)
+            if left <= 0 then
+                redis.call('HDEL', key, ARGV[1])
+                redis.call('SREM', KEYS[3], lot.loteId)
+            end
+        end
+        redis.call('HDEL', KEYS[2], ARGV[2])
+    end
+    for _, key in ipairs(KEYS) do redis.call('EXPIRE', key, ARGV[3]) end
+end
+"""
 
 
 class DispatchService:
@@ -47,11 +112,22 @@ class DispatchService:
         await self.redis.setex(CART_KEY.format(cart_id=cart_id), CART_TTL, json.dumps(meta))
         return {"cartId": cart_id, "expiresIn": CART_TTL}
 
-    async def get_cart(self, cart_id: str) -> dict:
+    async def get_cart(
+        self, cart_id: str, usuario_id: uuid.UUID | None = None, usuario_role: str = "OPERATOR"
+    ) -> dict:
         meta_raw = await self.redis.get(CART_KEY.format(cart_id=cart_id))
         if not meta_raw:
             raise not_found("Carrito")
-        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
+        meta = json.loads(meta_raw)
+        if (
+            usuario_id is not None
+            and usuario_role != "ADMIN"
+            and meta["usuarioId"] != str(usuario_id)
+        ):
+            raise forbidden("El carrito pertenece a otro usuario.")
+        items_raw = await cast(
+            Awaitable[dict], self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
+        )
         items = [json.loads(v) for v in items_raw.values()]
         return {**json.loads(meta_raw), "cartId": cart_id, "items": items}
 
@@ -62,84 +138,84 @@ class DispatchService:
         cantidad: int,
         unit: str,
         usuario_id: uuid.UUID,
+        usuario_role: str = "OPERATOR",
     ) -> dict:
-        cart_meta = await self.redis.get(CART_KEY.format(cart_id=cart_id))
-        if not cart_meta:
-            raise not_found("Carrito")
-
+        await self.get_cart(cart_id, usuario_id, usuario_role)
+        if cantidad < 1 or unit not in {"unidad", "caja"}:
+            raise validation_error("Cantidad o presentación inválida.")
         producto = await self.uow.productos.find_by_id(producto_id)
         if not producto or not producto.activo:
             raise not_found("Producto")
-
         lotes = await self.uow.lotes.list_active_for_product(producto_id)
-        total_disponible = sum(lote.cantidad_actual for lote in lotes)
-
-        unidades_solicitadas = (
-            cantidad
-            if unit == "unidad"
-            else cantidad * (lotes[0].unidades_por_caja if lotes else 1)
-        )
-        if unidades_solicitadas > total_disponible:
-            raise out_of_stock(f"Solo hay {total_disponible} unidades disponibles.")
-
-        reserved: list[dict] = []
-        remaining = unidades_solicitadas
-        rollback_keys: list[str] = []
-
-        for lote in lotes:
-            if remaining <= 0:
-                break
-            qty = min(remaining, lote.cantidad_actual)
-            lock_key = LOCK_KEY.format(lote_id=str(lote.id), cart_id=cart_id)
-            ok = await self.redis.set(lock_key, qty, nx=True, ex=CART_TTL)
-            if not ok:
-                for k in rollback_keys:
-                    await self.redis.delete(k)
-                raise lock_conflict(f"Stock del lote {lote.id} reservado por otro usuario.")
-            rollback_keys.append(lock_key)
-            reserved.append(
-                {"loteId": str(lote.id), "cantidad": qty, "costoUnitario": str(lote.costo_unitario)}
-            )
-            remaining -= qty
-
-        line_id = str(uuid.uuid4())
-        expires_at = datetime.now(UTC).timestamp() + CART_TTL
         item = {
-            "lineId": line_id,
+            "lineId": str(uuid.uuid4()),
             "productoId": str(producto_id),
             "productoNombre": producto.nombre,
-            "cantidad": unidades_solicitadas,
+            "cantidad": 0,
+            "cantidadSolicitada": cantidad,
             "unit": unit,
-            "lotes": reserved,
-            "expiresAt": expires_at,
+            "expiresAt": datetime.now(UTC).timestamp() + CART_TTL,
         }
-        await self.redis.hset(ITEMS_KEY.format(cart_id=cart_id), line_id, json.dumps(item))
-        return item
+        candidates = [
+            {
+                "loteId": str(lote.id),
+                "cantidad": lote.cantidad_actual,
+                "unidadesPorCaja": lote.unidades_por_caja,
+                "costoUnitario": str(lote.costo_unitario),
+            }
+            for lote in lotes
+        ]
+        result = await cast(
+            Awaitable[str],
+            self.redis.eval(
+                RESERVE,
+                3,
+                *self._cart_keys(cart_id),
+                cart_id,
+                json.dumps(item),
+                json.dumps(candidates),
+                str(cantidad),
+                str(CART_TTL),
+            ),
+        )
+        if result == "expired":
+            raise not_found("Carrito")
+        if result == "stock":
+            raise out_of_stock("No hay stock disponible para la presentación solicitada.")
+        return json.loads(result)
 
-    async def remove_item(self, cart_id: str, line_id: str) -> None:
-        items_key = ITEMS_KEY.format(cart_id=cart_id)
-        raw = await self.redis.hget(items_key, line_id)
-        if raw:
-            item = json.loads(raw)
-            for lot_entry in item.get("lotes", []):
-                await self.redis.delete(
-                    LOCK_KEY.format(lote_id=lot_entry["loteId"], cart_id=cart_id)
-                )
-            await self.redis.hdel(items_key, line_id)
+    @staticmethod
+    def _cart_keys(cart_id: str) -> list[str]:
+        return [key.format(cart_id=cart_id) for key in (CART_KEY, ITEMS_KEY, RESERVAS_KEY)]
 
-    async def delete_cart(self, cart_id: str) -> None:
-        items_raw = await self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
-        for raw in items_raw.values():
-            item = json.loads(raw)
-            for lot_entry in item.get("lotes", []):
-                await self.redis.delete(
-                    LOCK_KEY.format(lote_id=lot_entry["loteId"], cart_id=cart_id)
-                )
-        await self.redis.delete(ITEMS_KEY.format(cart_id=cart_id))
-        await self.redis.delete(CART_KEY.format(cart_id=cart_id))
+    async def remove_item(
+        self,
+        cart_id: str,
+        line_id: str,
+        usuario_id: uuid.UUID | None = None,
+        usuario_role: str = "OPERATOR",
+    ) -> None:
+        await self.get_cart(cart_id, usuario_id, usuario_role)
+        await cast(
+            Awaitable[str],
+            self.redis.eval(RELEASE, 3, *self._cart_keys(cart_id), cart_id, line_id, str(CART_TTL)),
+        )
+
+    async def delete_cart(
+        self,
+        cart_id: str,
+        usuario_id: uuid.UUID | None = None,
+        usuario_role: str = "OPERATOR",
+    ) -> None:
+        if usuario_id is not None:
+            await self.get_cart(cart_id, usuario_id, usuario_role)
+        await cast(
+            Awaitable[str],
+            self.redis.eval(RELEASE, 3, *self._cart_keys(cart_id), cart_id, "", str(CART_TTL)),
+        )
 
     async def checkout(self, cart_id: str, usuario_id: uuid.UUID, usuario_role: str) -> dict:
-        cart = await self.get_cart(cart_id)
+        cart = await self.get_cart(cart_id, usuario_id, usuario_role)
         items = cart.get("items", [])
         if not items:
             raise validation_error("El carrito está vacío.")
@@ -175,7 +251,9 @@ class DispatchService:
             alerta = await self.uow.alertas.create_auth_alert(
                 tipo="DESPACHO_PENDIENTE",
                 severidad="INFO",
-                detalle=f"Despacho pendiente: {total_unidades} uds. ({productos_lista}) — solicitado por {nombre_op}",
+                detalle=(
+                    f"Despacho pendiente: {total_unidades} uds. ({productos_lista}) — solicitado por {nombre_op}"
+                )[:500],
                 payload_json=json.dumps(payload),
                 id_usuario_solicitante=usuario_id,
                 id_producto=uuid.UUID(first_product_id) if first_product_id else None,
@@ -245,11 +323,21 @@ class DispatchService:
 
         movimientos_ids: list[str] = []
         touched_products = {}
+        locked_lotes = {}
+        lot_ids = sorted({entry["loteId"] for item in items for entry in item["lotes"]})
+        for lot_id in lot_ids:
+            lote = await self.uow.lotes.get_for_update(uuid.UUID(lot_id))
+            if not lote:
+                raise not_found("Lote")
+            locked_lotes[lot_id] = lote
+        for producto_id in sorted({lote.id_producto for lote in locked_lotes.values()}):
+            producto = await self.uow.productos.get_for_update(producto_id)
+            if not producto:
+                raise not_found("Producto")
+            touched_products[producto_id] = producto
         for item in items:
             for lot_entry in item["lotes"]:
-                lote = await self.uow.lotes.find_by_id(uuid.UUID(lot_entry["loteId"]))
-                if not lote:
-                    raise not_found("Lote")
+                lote = locked_lotes[lot_entry["loteId"]]
                 qty = lot_entry["cantidad"]
                 if lote.cantidad_actual < qty:
                     raise out_of_stock(
@@ -257,10 +345,8 @@ class DispatchService:
                         "El stock puede haber cambiado desde la solicitud."
                     )
                 lote.cantidad_actual -= qty
-                producto = await self.uow.productos.find_by_id(lote.id_producto)
-                if producto:
-                    producto.stock_actual -= qty
-                    touched_products[producto.id] = producto
+                producto = touched_products[lote.id_producto]
+                producto.stock_actual -= qty
 
                 mov = MovimientoKardex(
                     tipo="DESPACHO",
@@ -270,7 +356,7 @@ class DispatchService:
                     id_usuario_autoriza=approver_id,
                     cantidad=-qty,
                     costo_unitario=lote.costo_unitario,
-                    saldo_post_movimiento=producto.stock_actual if producto else 0,
+                    saldo_post_movimiento=producto.stock_actual,
                     referencia=cart_id,
                 )
                 await self.uow.kardex.append_movement(mov)

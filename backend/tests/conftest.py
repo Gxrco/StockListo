@@ -20,7 +20,7 @@ import pytest
 import pytest_asyncio
 import redis.asyncio as aioredis
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import event, inspect
+from sqlalchemy import Table, event, inspect, select
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -198,10 +198,26 @@ async def _two_sessions(
     finally:
         event.remove(TrackedSession, "after_flush", track_inserts)
         async with engine.begin() as connection:
+
+            async def delete_with_children(table: Table, ids: set) -> None:
+                for child in Base.metadata.tables.values():
+                    for fk in child.foreign_keys:
+                        if fk.column.table is table:
+                            child_ids = set(
+                                (
+                                    await connection.scalars(
+                                        select(child.c.id).where(fk.parent.in_(ids))
+                                    )
+                                ).all()
+                            )
+                            if child_ids:
+                                await delete_with_children(child, child_ids)
+                await connection.execute(table.delete().where(table.c.id.in_(ids)))
+
             for table in reversed(Base.metadata.sorted_tables):
                 ids = created.get(table.name)
                 if ids:
-                    await connection.execute(table.delete().where(table.c.id.in_(ids)))
+                    await delete_with_children(table, ids)
 
 
 @pytest_asyncio.fixture
@@ -211,9 +227,10 @@ async def two_sessions(
     """Two UoW factories on separate connections, with real commits.
 
     This breaks the default "nothing persists" rollback rule. Teardown tracks ORM
-    inserts at flush and deletes those IDs from every affected model table in reverse
-    foreign-key order, preserving existing dev rows. Use ORM inserts (not bulk/Core
-    INSERT), and do not modify pre-existing rows: their changes cannot be undone.
+    inserts at flush and recursively deletes rows referencing those IDs, including
+    bulk/Core inserts, before their parents, all in one transaction. Existing dev
+    rows unrelated to the tracked inserts are preserved. Use ORM inserts for root
+    rows, and do not modify pre-existing rows: their changes cannot be undone.
     Close each UoW before reusing its factory; use the other factory concurrently.
     """
     async with _two_sessions(engine) as factories:

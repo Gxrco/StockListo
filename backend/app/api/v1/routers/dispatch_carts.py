@@ -1,23 +1,24 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import Field
 
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
+from app.schemas.common import CamelModel
 from app.services.dispatch_service import DispatchService
 
 router = APIRouter()
 OperatorOrAdmin = Annotated[CurrentUser, Depends(require_role("ADMIN", "OPERATOR"))]
 
 
-class AddItemRequest(BaseModel):
-    productId: uuid.UUID
-    cantidad: int
-    unit: str = "unidad"
+class AddItemRequest(CamelModel):
+    product_id: uuid.UUID
+    cantidad: int = Field(ge=1)
+    unit: Literal["unidad", "caja"] = "unidad"
 
 
 @router.post("", status_code=201)
@@ -29,15 +30,21 @@ async def create_cart(current_user: OperatorOrAdmin) -> dict:
 
 
 @router.get("/{cart_id}")
-async def get_cart(cart_id: str, _: OperatorOrAdmin) -> dict:
+async def get_cart(cart_id: str, current_user: OperatorOrAdmin) -> dict:
     async with AsyncUnitOfWork() as uow:
-        return {"data": await DispatchService(uow).get_cart(cart_id)}
+        return {
+            "data": await DispatchService(uow).get_cart(
+                cart_id, uuid.UUID(current_user.id), current_user.role
+            )
+        }
 
 
 @router.delete("/{cart_id}", status_code=204)
-async def delete_cart(cart_id: str, _: OperatorOrAdmin) -> None:
+async def delete_cart(cart_id: str, current_user: OperatorOrAdmin) -> None:
     async with AsyncUnitOfWork() as uow:
-        await DispatchService(uow).delete_cart(cart_id)
+        await DispatchService(uow).delete_cart(
+            cart_id, uuid.UUID(current_user.id), current_user.role
+        )
 
 
 @router.post("/{cart_id}/items", status_code=201)
@@ -47,18 +54,21 @@ async def add_item(cart_id: str, body: AddItemRequest, current_user: OperatorOrA
     async with AsyncUnitOfWork() as uow:
         result = await DispatchService(uow).add_item(
             cart_id=cart_id,
-            producto_id=body.productId,
+            producto_id=body.product_id,
             cantidad=body.cantidad,
             unit=body.unit,
             usuario_id=_uuid.UUID(current_user.id),
+            usuario_role=current_user.role,
         )
         return {"data": result}
 
 
 @router.delete("/{cart_id}/items/{line_id}", status_code=204)
-async def remove_item(cart_id: str, line_id: str, _: OperatorOrAdmin) -> None:
+async def remove_item(cart_id: str, line_id: str, current_user: OperatorOrAdmin) -> None:
     async with AsyncUnitOfWork() as uow:
-        await DispatchService(uow).remove_item(cart_id, line_id)
+        await DispatchService(uow).remove_item(
+            cart_id, line_id, uuid.UUID(current_user.id), current_user.role
+        )
 
 
 @router.post("/{cart_id}/checkout")
