@@ -3,11 +3,15 @@ import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { compareDecimal, currency, formatDateTime } from "@/lib/formatters";
 import { tipoMovimientoChip } from "@/components/ui/StatusChip";
+interface KardexPage {
+    data: { id: string; fecha_movimiento: string; tipo: string; cantidad: number; costo_unitario: string | null; saldo_calculado: number; saldo_post_movimiento: number; descripcion: string | null }[];
+    meta: { nextCursor: string | null; productoNombre?: string };
+}
 export default function Kardex() {
     const navigate = useNavigate();
     const { productId: paramProductId } = useParams<{
@@ -31,13 +35,19 @@ export default function Kardex() {
         params.set("from", new Date(from + "T00:00:00").toISOString());
     if (to)
         params.set("to", new Date(to + "T23:59:59").toISOString());
-    const { data, isLoading, error, refetch } = useQuery({
+    const { data, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
         queryKey: ["kardex", productId, from, to],
-        queryFn: () => api.get<any>(`/kardex/products/${productId}?${params}`),
+        initialPageParam: "",
+        queryFn: ({ pageParam }) => {
+            const pageParams = new URLSearchParams(params);
+            if (pageParam) pageParams.set("cursor", pageParam);
+            return api.get<KardexPage>(`/kardex/products/${productId}?${pageParams}`);
+        },
+        getNextPageParam: (page) => page.meta.nextCursor ?? undefined,
         enabled: !!productId,
     });
-    const rows: any[] = data?.data ?? [];
-    const meta = data?.meta;
+    const rows = data?.pages.flatMap(page => page.data) ?? [];
+    const meta = data?.pages[0]?.meta;
     return (<div className="space-y-4">
       {/* Header */}
       <div className="flex items-center gap-3">
@@ -77,7 +87,7 @@ export default function Kardex() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={rows} rowKey={r => r.id} loading={!!productId && isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[{ id: "c0", header: "Fecha", cell: (r) => <>
+        <DataTable rows={rows} rowKey={r => r.id} loading={!!productId && isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[{ id: "c0", header: "Fecha", cell: (r) => <>
                     {formatDateTime(r.fecha_movimiento)}
                   </> }, { id: "c1", header: "Tipo", cell: (r) => <>{tipoMovimientoChip(r.tipo)}</> }, { id: "c2", header: "Cantidad", cell: (r) => <>
                     {r.cantidad > 0 ? `+${r.cantidad}` : r.cantidad}
@@ -88,7 +98,8 @@ export default function Kardex() {
                   </> }, { id: "c5", header: "Descripción", cell: (r) => <>
                     {r.descripcion ?? "—"}
                   </> }]}/>
-        {rows.length >= 50 && !error && <p className="p-4 text-xs text-gray-500">Mostrando los primeros {rows.length} movimientos. Ajusta las fechas para acotar el resultado.</p>}
+        {isFetchNextPageError && <p role="alert" className="p-4 text-sm text-red-600">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar más movimientos."}</p>}
+        {hasNextPage && <div className="p-4"><button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()} className="px-3 py-2 border rounded-btn text-sm disabled:opacity-50">{isFetchingNextPage ? "Cargando…" : isFetchNextPageError ? "Reintentar cargar más" : "Cargar más"}</button></div>}
       </div>
     </div>);
 }

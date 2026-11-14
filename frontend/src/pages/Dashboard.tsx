@@ -103,8 +103,7 @@ export default function Dashboard() {
 
   const { data: recentData, isLoading: movementsLoading, error: movementsError, refetch: refetchMovements } = useQuery({
     queryKey: ["reports", "movements", "recent"],
-    // Use limit=10 once T-14 lands the movements limit parameter.
-    queryFn: () => api.get<{ data: Movement[] }>("/reports/movements"),
+    queryFn: () => api.get<{ data: Movement[] }>("/reports/movements?limit=10"),
     refetchInterval: 30_000,
   });
 
