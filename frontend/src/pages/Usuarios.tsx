@@ -4,9 +4,19 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { UserPlus, Pencil, UserX } from "lucide-react";
-import { api } from "@/lib/api";
+import * as Dialog from "@radix-ui/react-dialog";
+import { DataTable } from "@/components/ui/DataTable";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Select } from "@/components/ui/Select";
+import { api, ApiError } from "@/lib/api";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
+
+interface Usuario { id: string; nombre: string; email: string; rol: "ADMIN" | "OPERATOR" | "VIEWER"; activo: boolean }
+
+function mutationError(error: unknown) {
+  toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo guardar el cambio. Intenta de nuevo.");
+}
 
 const ROL_OPTIONS = ["ADMIN", "OPERATOR", "VIEWER"] as const;
 
@@ -42,13 +52,15 @@ function RolChip({ rol }: { rol: string }) {
 export default function Usuarios() {
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
-  const [editing, setEditing] = useState<any | null>(null);
+  const [editing, setEditing] = useState<Usuario | null>(null);
 
-  const { data } = useQuery({
+  const [confirming, setConfirming] = useState<{ user: Usuario; data?: EditForm } | null>(null);
+
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["users"],
-    queryFn: () => api.get<any>("/users"),
+    queryFn: () => api.get<{ data: Usuario[] }>("/users"),
   });
-  const users: any[] = data?.data ?? [];
+  const users: Usuario[] = data?.data ?? [];
 
   const createForm = useForm<CreateForm>({
     resolver: zodResolver(createSchema),
@@ -67,7 +79,7 @@ export default function Usuarios() {
       setShowCreate(false);
       createForm.reset();
     },
-    onError: () => toast.error("No se pudo crear el usuario"),
+    onError: mutationError,
   });
 
   const editMut = useMutation({
@@ -76,8 +88,9 @@ export default function Usuarios() {
       qc.invalidateQueries({ queryKey: ["users"] });
       toast.success("Usuario actualizado");
       setEditing(null);
+      setConfirming(null);
     },
-    onError: () => toast.error("No se pudo actualizar el usuario"),
+    onError: mutationError,
   });
 
   const deactivateMut = useMutation({
@@ -85,11 +98,12 @@ export default function Usuarios() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["users"] });
       toast.success("Usuario desactivado");
+      setConfirming(null);
     },
-    onError: () => toast.error("No se pudo desactivar el usuario"),
+    onError: mutationError,
   });
 
-  function openEdit(u: any) {
+  function openEdit(u: Usuario) {
     setEditing(u);
     editForm.reset({ nombre: u.nombre, rol: u.rol, activo: u.activo });
   }
@@ -107,96 +121,53 @@ export default function Usuarios() {
         </button>
       </div>
 
-      <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-gray-100 bg-gray-50">
-              {["Nombre", "Email", "Rol", "Estado", ""].map((h) => (
-                <th key={h} className="px-5 py-3 text-left text-[11px] uppercase tracking-wide font-medium text-gray-400">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {users.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-5 py-8 text-center text-sm text-gray-400">Sin usuarios</td>
-              </tr>
-            ) : users.map((u: any) => (
-              <tr key={u.id} className="border-b border-gray-50 hover:bg-gray-50">
-                <td className="px-5 py-3 text-sm font-medium text-gray-800">{u.nombre}</td>
-                <td className="px-5 py-3 text-xs text-gray-500">{u.email}</td>
-                <td className="px-5 py-3"><RolChip rol={u.rol} /></td>
-                <td className="px-5 py-3">
-                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${u.activo ? "bg-green-100 text-green-800" : "bg-red-100 text-red-700"}`}>
-                    {u.activo ? "Activo" : "Inactivo"}
-                  </span>
-                </td>
-                <td className="px-5 py-3">
-                  <div className="flex gap-2 justify-end">
-                    <button
-                      onClick={() => openEdit(u)}
-                      className="p-1.5 text-gray-400 hover:text-[hsl(var(--primary))] rounded hover:bg-gray-100 transition-colors"
-                      title="Editar"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    {u.activo && (
-                      <button
-                        onClick={() => deactivateMut.mutate(u.id)}
-                        disabled={deactivateMut.isPending}
-                        className="p-1.5 text-gray-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
-                        title="Desactivar"
-                      >
-                        <UserX size={14} />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        rows={users} rowKey={(u) => u.id} loading={isLoading} error={error}
+        onRetry={() => void refetch()} empty={<EmptyState title="Sin usuarios" />}
+        columns={[
+          { id: "nombre", header: "Nombre", cell: (u) => u.nombre },
+          { id: "email", header: "Email", cell: (u) => u.email },
+          { id: "rol", header: "Rol", cell: (u) => <RolChip rol={u.rol} /> },
+          { id: "estado", header: "Estado", cell: (u) => u.activo ? "Activo" : "Inactivo" },
+          { id: "acciones", header: "Acciones", cell: (u) => <div className="flex gap-2">
+            <button title="Editar" aria-label={`Editar ${u.nombre}`} onClick={() => openEdit(u)}><Pencil size={14} /></button>
+            {u.activo && <button title="Desactivar" aria-label={`Desactivar ${u.nombre}`} disabled={deactivateMut.isPending} onClick={() => setConfirming({ user: u })}><UserX size={14} /></button>}
+          </div> },
+        ]}
+      />
 
       {/* Create Modal */}
       <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }}>
-        <ModalHeader><h2 className="text-base font-semibold text-gray-800">Nuevo usuario</h2></ModalHeader>
+        <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Nuevo usuario</Dialog.Title></ModalHeader>
         <form onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
           <ModalBody>
+            <Dialog.Description className="mb-4 text-sm text-gray-500">Completa los datos del usuario y su rol de acceso.</Dialog.Description>
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
-                <input {...createForm.register("nombre")}
+                <label htmlFor="create-nombre" className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
+                <input id="create-nombre" {...createForm.register("nombre")}
                   className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
                 {createForm.formState.errors.nombre && (
                   <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.nombre.message}</p>
                 )}
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Email</label>
-                <input {...createForm.register("email")} type="email"
+                <label htmlFor="create-email" className="block text-xs font-medium text-gray-700 mb-1">Email</label>
+                <input id="create-email" {...createForm.register("email")} type="email"
                   className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
                 {createForm.formState.errors.email && (
                   <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.email.message}</p>
                 )}
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Contraseña</label>
-                <input {...createForm.register("password")} type="password"
+                <label htmlFor="create-password" className="block text-xs font-medium text-gray-700 mb-1">Contraseña</label>
+                <input id="create-password" {...createForm.register("password")} type="password"
                   className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
                 {createForm.formState.errors.password && (
                   <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.password.message}</p>
                 )}
               </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Rol</label>
-                <select {...createForm.register("rol")}
-                  className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]">
-                  {ROL_OPTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </div>
+              <Select label="Rol" {...createForm.register("rol")} options={ROL_OPTIONS.map((r) => ({ value: r, label: r }))} />
             </div>
           </ModalBody>
           <ModalFooter>
@@ -213,23 +184,22 @@ export default function Usuarios() {
       </Modal>
 
       {/* Edit Modal */}
-      <Modal open={!!editing} onClose={() => setEditing(null)}>
-        <ModalHeader><h2 className="text-base font-semibold text-gray-800">Editar: {editing?.nombre ?? ""}</h2></ModalHeader>
-        <form onSubmit={editForm.handleSubmit((d) => editMut.mutate({ id: editing.id, data: d }))}>
+      <Modal open={!!editing && !confirming} onClose={() => setEditing(null)}>
+        <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Editar: {editing?.nombre ?? ""}</Dialog.Title></ModalHeader>
+        <form onSubmit={editForm.handleSubmit((d) => {
+          if (!editing) return;
+          if (editing.activo && d.activo === false) setConfirming({ user: editing, data: d });
+          else editMut.mutate({ id: editing.id, data: d });
+        })}>
           <ModalBody>
+            <Dialog.Description className="mb-4 text-sm text-gray-500">Completa los datos del usuario y su rol de acceso.</Dialog.Description>
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
-                <input {...editForm.register("nombre")}
+                <label htmlFor="edit-nombre" className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
+                <input id="edit-nombre" {...editForm.register("nombre")}
                   className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Rol</label>
-                <select {...editForm.register("rol")}
-                  className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]">
-                  {ROL_OPTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </div>
+              <Select label="Rol" {...editForm.register("rol")} options={ROL_OPTIONS.map((r) => ({ value: r, label: r }))} />
               <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
                 <input type="checkbox" {...editForm.register("activo")} className="rounded" />
                 Usuario activo
@@ -247,6 +217,18 @@ export default function Usuarios() {
             </button>
           </ModalFooter>
         </form>
+      </Modal>
+      <Modal open={!!confirming} onClose={() => setConfirming(null)}>
+        <ModalHeader><Dialog.Title>Desactivar usuario</Dialog.Title></ModalHeader>
+        <ModalBody><Dialog.Description>¿Desactivar a {confirming?.user.nombre}? Ya no podrá acceder al sistema.</Dialog.Description></ModalBody>
+        <ModalFooter>
+          <button type="button" className="px-4 py-2 text-sm rounded-btn hover:bg-gray-100" onClick={() => setConfirming(null)}>Cancelar</button>
+          <button type="button" className="px-4 py-2 text-sm text-white bg-red-600 rounded-btn disabled:opacity-50" disabled={deactivateMut.isPending || editMut.isPending} onClick={() => {
+            if (!confirming) return;
+            if (confirming.data) editMut.mutate({ id: confirming.user.id, data: confirming.data });
+            else deactivateMut.mutate(confirming.user.id);
+          }}>Confirmar desactivación</button>
+        </ModalFooter>
       </Modal>
     </div>
   );
