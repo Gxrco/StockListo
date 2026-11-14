@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
   Bell, Shield, Tag, Truck,
   Plus, Pencil, Trash2, Check, X,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { compareDecimal } from "@/lib/formatters";
+import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
@@ -78,15 +79,17 @@ function SettingRow({
   label,
   description,
   children,
+  unapplied,
 }: {
   label: string;
+  unapplied?: boolean;
   description?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-6 px-5 py-4 border-b border-gray-50 last:border-0">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-gray-800">{label}</p>
+        <p className="text-sm font-medium text-gray-800">{label}{unapplied && <span className="ml-2 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">no aplicado todavía</span>}</p>
         {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
       </div>
       <div className="shrink-0">{children}</div>
@@ -110,9 +113,11 @@ interface SysConfig {
 function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patch: Partial<SysConfig>) => void }) {
   const [dias, setDias] = useState(String(config.diasAnticipacionVencimiento));
 
+  useEffect(() => setDias(String(config.diasAnticipacionVencimiento)), [config.diasAnticipacionVencimiento]);
+
   function commitDias() {
-    const n = parseInt(dias, 10);
-    if (!isNaN(n) && n >= 1 && n <= 365) {
+    const n = Number(dias);
+    if (Number.isInteger(n) && n >= 1 && n <= 365) {
       onPatch({ diasAnticipacionVencimiento: n });
     } else {
       setDias(String(config.diasAnticipacionVencimiento));
@@ -127,7 +132,7 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
     >
       <SettingRow
         label="Stock mínimo"
-        description="Alerta cuando un producto cae por debajo del nivel mínimo configurado"
+        description="Alerta cuando el stock de un producto alcanza o cae por debajo del mínimo configurado"
       >
         <Toggle
           checked={config.alertasStockActivas}
@@ -145,7 +150,8 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
       </SettingRow>
       <SettingRow
         label="Solicitudes de ingreso"
-        description="Genera alerta de autorización cuando un operador registra un ingreso"
+        unapplied
+        description="Controlaría notificaciones de solicitudes de ingreso; esas notificaciones aún no existen."
       >
         <Toggle
           checked={config.alertasIngresoPendiente}
@@ -154,7 +160,8 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
       </SettingRow>
       <SettingRow
         label="Solicitudes de despacho"
-        description="Genera alerta de autorización cuando un operador solicita un despacho"
+        unapplied
+        description="Controlaría notificaciones de solicitudes de despacho; esas notificaciones aún no existen."
       >
         <Toggle
           checked={config.alertasDespachoPendiente}
@@ -188,15 +195,17 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
   const [umbralU, setUmbralU] = useState(String(config.despachoAuthUmbralUnidades));
   const [umbralM, setUmbralM] = useState(config.despachoAuthUmbralMonto);
 
+  useEffect(() => setUmbralU(String(config.despachoAuthUmbralUnidades)), [config.despachoAuthUmbralUnidades]);
+  useEffect(() => setUmbralM(config.despachoAuthUmbralMonto), [config.despachoAuthUmbralMonto]);
+
   function commitUmbralU() {
-    const n = parseInt(umbralU, 10);
-    if (!isNaN(n) && n >= 1) onPatch({ despachoAuthUmbralUnidades: n });
+    const n = Number(umbralU);
+    if (Number.isInteger(n) && n >= 1) onPatch({ despachoAuthUmbralUnidades: n });
     else setUmbralU(String(config.despachoAuthUmbralUnidades));
   }
 
   function commitUmbralM() {
-    const n = parseFloat(umbralM);
-    if (!isNaN(n) && n >= 0) onPatch({ despachoAuthUmbralMonto: umbralM });
+    if (/^\d+(?:\.\d+)?$/.test(umbralM) && compareDecimal(umbralM, "0") >= 0) onPatch({ despachoAuthUmbralMonto: umbralM });
     else setUmbralM(config.despachoAuthUmbralMonto);
   }
 
@@ -217,7 +226,7 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
       </SettingRow>
       <SettingRow
         label="Autorización en despacho"
-        description="Requiere aprobación del administrador antes de ejecutar el despacho"
+        description="Los usuarios no ADMIN requieren aprobación antes de ejecutar el despacho; los umbrales se aplican a todos."
       >
         <Toggle
           checked={config.requerirAuthDespacho}
@@ -226,7 +235,7 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
       </SettingRow>
       <SettingRow
         label="Umbral de unidades para autorización"
-        description="Despachos que superen esta cantidad de unidades requieren autorización"
+        description="Al alcanzar o superar estas unidades se requiere autorización para todos los roles, ADMIN incluido."
       >
         <input
           type="number"
@@ -244,7 +253,7 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
       </SettingRow>
       <SettingRow
         label="Umbral de monto para autorización"
-        description="Despachos cuyo valor total supere este monto requieren autorización"
+        description="Al alcanzar o superar este monto se requiere autorización para todos los roles, ADMIN incluido."
       >
         <div className="flex items-center gap-1">
           <span className="text-sm text-gray-500">Q</span>
@@ -445,15 +454,17 @@ function CategoriasSection() {
                     <p className="text-xs text-gray-500 truncate">{cat.descripcion}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-1 opacity-100">
                   <button
+                    aria-label={`Editar categoría ${cat.nombre}`}
                     onClick={() => startEdit(cat)}
                     className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-gray-700 hover:bg-gray-100"
                   >
                     <Pencil size={13} />
                   </button>
                   <button
-                    onClick={() => deleteMut.mutate(cat.id)}
+                    aria-label={`Desactivar categoría ${cat.nombre}`}
+                    onClick={() => { if (window.confirm(`¿Desactivar la categoría «${cat.nombre}»?`)) deleteMut.mutate(cat.id); }}
                     disabled={deleteMut.isPending}
                     className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
                   >
@@ -475,6 +486,7 @@ interface Proveedor {
   nombre: string;
   contacto: string | null;
   telefono: string | null;
+  email: string | null;
 }
 
 function ProveedoresSection() {
@@ -491,7 +503,7 @@ function ProveedoresSection() {
   const proveedores = data?.data ?? [];
 
   const createMut = useMutation({
-    mutationFn: (body: typeof addForm) => api.post("/suppliers", body),
+    mutationFn: (body: { nombre: string; contacto: string | null; telefono: string | null; email: string | null }) => api.post("/suppliers", body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["suppliers"] });
       setAddOpen(false);
@@ -523,7 +535,7 @@ function ProveedoresSection() {
 
   function startEdit(p: Proveedor) {
     setEditId(p.id);
-    setEditForm({ nombre: p.nombre, contacto: p.contacto ?? "", telefono: p.telefono ?? "", email: "" });
+    setEditForm({ nombre: p.nombre, contacto: p.contacto ?? "", telefono: p.telefono ?? "", email: p.email ?? "" });
     setAddOpen(false);
   }
 
@@ -531,9 +543,9 @@ function ProveedoresSection() {
     if (!addForm.nombre.trim()) return;
     createMut.mutate({
       nombre: addForm.nombre.trim(),
-      contacto: addForm.contacto.trim() || "",
-      telefono: addForm.telefono.trim() || "",
-      email: addForm.email.trim() || "",
+      contacto: addForm.contacto.trim() || null,
+      telefono: addForm.telefono.trim() || null,
+      email: addForm.email.trim() || null,
     });
   }
 
@@ -543,9 +555,9 @@ function ProveedoresSection() {
       id: editId,
       body: {
         nombre: editForm.nombre.trim(),
-        contacto: editForm.contacto.trim() || undefined,
-        telefono: editForm.telefono.trim() || undefined,
-        email: editForm.email.trim() || undefined,
+        contacto: editForm.contacto.trim(),
+        telefono: editForm.telefono.trim(),
+        email: editForm.email.trim(),
       },
     });
   }
@@ -680,15 +692,17 @@ function ProveedoresSection() {
                     </p>
                   )}
                 </div>
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-1 opacity-100">
                   <button
+                    aria-label={`Editar proveedor ${p.nombre}`}
                     onClick={() => startEdit(p)}
                     className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-gray-700 hover:bg-gray-100"
                   >
                     <Pencil size={13} />
                   </button>
                   <button
-                    onClick={() => deleteMut.mutate(p.id)}
+                    aria-label={`Desactivar proveedor ${p.nombre}`}
+                    onClick={() => { if (window.confirm(`¿Desactivar el proveedor «${p.nombre}»?`)) deleteMut.mutate(p.id); }}
                     disabled={deleteMut.isPending}
                     className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
                   >
@@ -711,6 +725,7 @@ const TAB_TRIGGER =
   "border-transparent text-gray-500 hover:text-gray-700";
 
 export default function Configuracion() {
+  const [resetVersion, setResetVersion] = useState(0);
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -728,9 +743,11 @@ export default function Configuracion() {
       );
       return { prev };
     },
-    onError: (_e, _v, ctx) => {
+    onError: (e, _v, ctx) => {
       qc.setQueryData(["config"], ctx?.prev);
-      toast.error("Error al guardar la configuración");
+      setResetVersion(v => v + 1);
+      toast.error(e instanceof ApiError ? e.problem.detail : "Error al guardar la configuración");
+      void qc.invalidateQueries({ queryKey: ["config"] });
     },
     onSuccess: (res) => {
       qc.setQueryData(["config"], res);
@@ -768,7 +785,7 @@ export default function Configuracion() {
             {isLoading || !config ? (
               <p className="py-10 text-center text-sm text-gray-400">Cargando...</p>
             ) : (
-              <AlertasSection config={config} onPatch={(p) => patchMut.mutate(p)} />
+              <AlertasSection key={resetVersion} config={config} onPatch={(p) => patchMut.mutate(p)} />
             )}
           </Tabs.Content>
 
@@ -776,7 +793,7 @@ export default function Configuracion() {
             {isLoading || !config ? (
               <p className="py-10 text-center text-sm text-gray-400">Cargando...</p>
             ) : (
-              <AutorizacionesSection config={config} onPatch={(p) => patchMut.mutate(p)} />
+              <AutorizacionesSection key={resetVersion} config={config} onPatch={(p) => patchMut.mutate(p)} />
             )}
           </Tabs.Content>
 

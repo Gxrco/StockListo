@@ -42,6 +42,7 @@ async def list_suppliers(_: AnyAuth) -> dict:
                     "nombre": p.nombre,
                     "contacto": p.contacto,
                     "telefono": p.telefono,
+                    "email": p.email,
                 }
                 for p in provs
             ]
