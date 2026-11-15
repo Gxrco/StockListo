@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { toast } from "@/components/ui/Toast";
 import { SolicitudDrawer } from "@/components/solicitudes/SolicitudDrawer";
+import { CorrectionDialog } from "@/components/solicitudes/CorrectionDialog";
 import { downloadSolicitudesCsv } from "@/components/solicitudes/downloadCsv";
 import { solicitudEstados, solicitudEstado, solicitudTipos, type SolicitudHeader } from "@/components/solicitudes/types";
 import { api, ApiError } from "@/lib/api";
@@ -36,6 +37,7 @@ export default function Solicitudes() {
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [correctionId, setCorrectionId] = useState<string | null>(null);
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [dateError, setDateError] = useState("");
@@ -89,7 +91,7 @@ export default function Solicitudes() {
     <DataTable rows={query.data?.data ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
       empty={<EmptyState title="Sin solicitudes" description="No hay solicitudes para los filtros aplicados." />}
       pagination={{ mode: "server", page, pageSize: 20, total: query.data?.meta.total ?? 0, onPageChange: setPage }} columns={[
-        { id: "numero", header: "Solicitud", cell: r => <Button variant="ghost" size="sm" className="underline" onClick={event => { detailTrigger.current = event.currentTarget; setSelectedId(r.id); }}>{r.referencia}</Button> },
+        { id: "numero", header: "Solicitud", cell: r => <Button variant="ghost" size="sm" className="underline whitespace-nowrap" onClick={event => { detailTrigger.current = event.currentTarget; setSelectedId(r.id); }}>{r.referencia}</Button> },
         { id: "tipo", header: "Tipo", cell: r => solicitudTipos[r.tipo] ?? r.tipo },
         { id: "estado", header: "Estado", cell: r => <div className="flex flex-wrap gap-1"><StatusChip {...solicitudEstado(r.estado)} />{r.autoaprobada && <StatusChip variant="warning" label="Autoaprobada" />}</div> },
         { id: "solicitante", header: "Solicitante", cell: r => r.solicitanteNombre ?? r.solicitanteId },
@@ -98,7 +100,9 @@ export default function Solicitudes() {
         { id: "costo", header: "Costo total", cell: r => r.totalCosto === null ? "—" : currency(r.totalCosto) },
         { id: "creada", header: "Creada", cell: r => formatDateTime(r.createdAt) },
         { id: "resuelta", header: "Resuelta", cell: r => r.fechaResolucion ? formatDateTime(r.fechaResolucion) : "—" },
+        { id: "correccion", header: "Corrección", cell: r => r.estado === "DEVUELTA" ? <div className="space-y-2"><p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">{r.comentarioDevolucion}</p>{r.solicitanteId === user?.id && <Button size="sm" onClick={() => setCorrectionId(r.id)}>Corregir</Button>}</div> : "—" },
       ]} />
     {selectedId && <SolicitudDrawer key={selectedId} id={selectedId} onClose={() => { setSelectedId(null); setTimeout(() => detailTrigger.current?.focus(), 0); }} supplierName={supplierName} authorName={authorName} />}
+    {correctionId && <CorrectionDialog key={correctionId} id={correctionId} onClose={() => setCorrectionId(null)} />}
   </div>;
 }

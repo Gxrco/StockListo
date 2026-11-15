@@ -23,6 +23,25 @@ class AdjustmentService:
     ) -> dict:
         if usuario_role not in ("ADMIN", "OPERATOR"):
             raise forbidden()
+        payload, locked_rows = await self.correction_payload(body, usuario_id)
+        _, product, _, _ = locked_rows
+        if usuario_role == "OPERATOR":
+            alert = await self.uow.alertas.create_auth_alert(
+                tipo="AJUSTE_PENDIENTE",
+                severidad="INFO",
+                detalle=f"{payload['tipo']}: {body.cantidad} unidades de {product.nombre}"[:500],
+                payload=payload,
+                id_usuario_solicitante=usuario_id,
+            )
+            result = {"requiresAuthorization": True, "alertaId": str(alert.id)}
+        else:
+            result = await self.execute_from_payload(payload, None, locked_rows=locked_rows)
+        await self.uow.commit()
+        return result
+
+    async def correction_payload(
+        self, body: AjusteCreate | DevolucionCreate, usuario_id: uuid.UUID
+    ) -> tuple[dict, tuple[Lote, Producto, DespachoLinea | None, Despacho | None]]:
         payload = {
             "version": 2,
             "tipo": "AJUSTE" if isinstance(body, AjusteCreate) else "DEVOLUCION",
@@ -39,19 +58,7 @@ class AdjustmentService:
             totalUnidades=body.cantidad,
             totalCosto=str(lot.costo_unitario * body.cantidad),
         )
-        if usuario_role == "OPERATOR":
-            alert = await self.uow.alertas.create_auth_alert(
-                tipo="AJUSTE_PENDIENTE",
-                severidad="INFO",
-                detalle=f"{payload['tipo']}: {body.cantidad} unidades de {product.nombre}"[:500],
-                payload=payload,
-                id_usuario_solicitante=usuario_id,
-            )
-            result = {"requiresAuthorization": True, "alertaId": str(alert.id)}
-        else:
-            result = await self.execute_from_payload(payload, None, locked_rows=locked_rows)
-        await self.uow.commit()
-        return result
+        return payload, locked_rows
 
     async def _resolve(
         self, body: AjusteCreate | DevolucionCreate

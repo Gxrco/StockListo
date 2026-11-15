@@ -40,6 +40,7 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
             <StatusChip {...solicitudEstado(detail.estado)} />
             {detail.autoaprobada && <StatusChip variant="warning" label="Autoaprobada" />}
           </div>
+          {detail.estado === "DEVUELTA" && <p className="rounded-card bg-amber-50 p-3 text-amber-900 whitespace-pre-wrap break-words">Comentario del administrador: {detail.comentarioDevolucion}</p>}
           <dl className="grid min-w-0 grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
             {[
               ["Solicitante", detail.solicitanteNombre ?? detail.solicitanteId],

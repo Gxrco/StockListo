@@ -16,12 +16,15 @@ export interface SolicitudLinea {
   descripcion: string | null;
   motivo: string | null;
   despachoLineaId: string | null;
+  cantidadSolicitada?: number | null;
 }
 
 export interface SolicitudVersion {
   id: string;
   numero: number;
   usuarioId: string;
+  usuarioNombre?: string | null;
+  evento?: "VERSION" | "DEVUELTA";
   comentario: string | null;
   createdAt: string;
   lineas: SolicitudLinea[];
@@ -52,6 +55,7 @@ export interface SolicitudHeader {
   createdAt: string;
   updatedAt: string;
   autoaprobada?: boolean;
+  comentarioDevolucion?: string | null;
 }
 
 export interface SolicitudDetail extends SolicitudHeader {
@@ -64,6 +68,7 @@ export const solicitudTipos: Record<string, string> = {
 
 export const solicitudEstados = {
   PENDIENTE: { variant: "warning", label: "Pendiente" },
+  DEVUELTA: { variant: "selfApproval", label: "Devuelta para corrección" },
   APROBADA: { variant: "success", label: "Aprobada" },
   RECHAZADA: { variant: "critical", label: "Rechazada" },
   CANCELADA: { variant: "neutral", label: "Cancelada" },

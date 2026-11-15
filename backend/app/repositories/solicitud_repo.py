@@ -86,13 +86,29 @@ def convertir_payload(payload: dict, alert: dict) -> tuple[dict, dict, list[dict
             int(item.get("cantidadCajas", 0)) * pack if kind == "INGRESO" else int(item["cantidad"])
         )
         total_units += units
-        entries = item.get("lotes") or [] if kind == "DESPACHO" else [item]
+        entries = (
+            (
+                item.get("lotes")
+                or [
+                    {
+                        "cantidad": units,
+                        "costoUnitario": item.get("costoUnitario"),
+                        "costoTotal": item.get("totalCosto"),
+                        "cantidadPresentacion": item.get("cantidadSolicitada"),
+                    }
+                ]
+            )
+            if kind == "DESPACHO"
+            else [item]
+        )
         for entry in entries:
             quantity = int(entry["cantidad"]) if kind == "DESPACHO" else units
             unit_cost = _decimal(entry.get("costoUnitario"))
             cost = _decimal(entry.get("costoTotal")) if kind == "INGRESO" else None
             if kind == "DESPACHO":
-                cost = (unit_cost or Decimal(0)) * quantity
+                cost = _decimal(entry.get("costoTotal"))
+                if cost is None:
+                    cost = (unit_cost or Decimal(0)) * quantity
             elif kind != "INGRESO":
                 cost = _decimal(item.get("totalCosto"))
             total_cost += cost if cost is not None else (unit_cost or Decimal(0)) * quantity
@@ -212,7 +228,15 @@ def replay(s: Solicitud) -> dict:
             ):
                 if lot_value is not None:
                     lot[key] = lot_value
-            groups[line.grupo]["lotes"].append(lot)
+            if line.id_lote is not None:
+                groups[line.grupo]["lotes"].append(lot)
+            else:
+                groups[line.grupo]["costoUnitario"] = dinero(
+                    line.costo_unitario, line.costo_unitario_original
+                )
+                groups[line.grupo]["totalCosto"] = dinero(
+                    line.costo_total, line.costo_total_original
+                )
         result["items"] = list(groups.values())
     elif s.tipo == "INGRESO":
         header = {
@@ -348,7 +372,12 @@ class SolicitudRepository:
         )
         claimed = await self.session.scalar(
             update(Solicitud)
-            .where(Solicitud.id_alerta == alert_id, Solicitud.estado == "PENDIENTE")
+            .where(
+                Solicitud.id_alerta == alert_id,
+                Solicitud.estado.in_(
+                    ("PENDIENTE", "DEVUELTA") if estado == "VENCIDA" else ("PENDIENTE",)
+                ),
+            )
             .values(
                 **values,
                 updated_at=now,
@@ -364,6 +393,106 @@ class SolicitudRepository:
             update(AlertaSistema).where(AlertaSistema.id == alert_id).values(**values, leida=True)
         )
         return True
+
+    async def return_for_correction(
+        self, alert_id: uuid.UUID, user_id: uuid.UUID, comentario: str
+    ) -> bool:
+        now = datetime.now(UTC)
+        request_id = await self.session.scalar(
+            update(Solicitud)
+            .where(Solicitud.id_alerta == alert_id, Solicitud.estado == "PENDIENTE")
+            .values(estado="DEVUELTA", updated_at=now)
+            .returning(Solicitud.id)
+        )
+        if request_id is None:
+            return False
+        # Negative numbers are line-less return events, never executable versions.
+        # The request row serializes event allocation with return/correct/resolve.
+        minimum = await self.session.scalar(
+            select(func.min(SolicitudVersion.numero)).where(
+                SolicitudVersion.id_solicitud == request_id
+            )
+        )
+        self.session.add(
+            SolicitudVersion(
+                id_solicitud=request_id,
+                numero=min(0, minimum or 0) - 1,
+                id_usuario=user_id,
+                comentario=comentario,
+                created_at=now,
+            )
+        )
+        await self.session.execute(
+            update(AlertaSistema)
+            .where(AlertaSistema.id == alert_id)
+            .values(estado="DEVUELTA", leida=True, detalle=comentario)
+        )
+        return True
+
+    async def claim_correction(self, s: Solicitud) -> bool:
+        return (
+            await self.session.scalar(
+                update(Solicitud)
+                .where(
+                    Solicitud.id == s.id,
+                    Solicitud.estado == "DEVUELTA",
+                    Solicitud.version_actual == s.version_actual,
+                )
+                .values(estado="PENDIENTE", updated_at=datetime.now(UTC))
+                .returning(Solicitud.id)
+            )
+            is not None
+        )
+
+    async def add_correction(self, s: Solicitud, payload: dict, comentario: str | None) -> int:
+        """Caller has claimed the request and locked all referenced stock rows."""
+        request, version, lines = convertir_payload(
+            payload,
+            {
+                "id": s.id_alerta,
+                "tipo": {"INGRESO": "INGRESO_PENDIENTE", "DESPACHO": "DESPACHO_PENDIENTE"}.get(
+                    s.tipo, "AJUSTE_PENDIENTE"
+                ),
+                "id_usuario_solicitante": s.id_usuario_solicitante,
+                "created_at": datetime.now(UTC),
+            },
+        )
+        number = s.version_actual + 1
+        for key in (
+            "id_proveedor",
+            "numero_factura",
+            "fecha_documento",
+            "version_origen",
+            "ingreso_lote",
+            "destino",
+            "observaciones",
+            "total_unidades",
+            "total_costo",
+            "total_costo_original",
+        ):
+            setattr(s, key, request[key])
+        s.version_actual = number
+        if s.tipo == "DEVOLUCION":
+            s.id_despacho = request["id_despacho"]
+        version.update(id_solicitud=s.id, numero=number, comentario=comentario)
+        self.session.add(SolicitudVersion(**version))
+        await self.session.flush()
+        self.session.add_all(SolicitudLinea(**line) for line in lines)
+        await self.session.execute(
+            update(AlertaSistema)
+            .where(AlertaSistema.id == s.id_alerta)
+            .values(
+                estado="PENDIENTE",
+                leida=False,
+                detalle=f"SOL-{s.numero}: versión {number} corregida",
+            )
+        )
+        return number
+
+    @staticmethod
+    def return_comment(s: Solicitud) -> str | None:
+        events = [v for v in s.versiones if v.numero < 0]
+        return min(events, key=lambda v: v.numero).comentario if events else None
 
     async def page(
         self,
@@ -431,6 +560,7 @@ class SolicitudRepository:
             "referencia": f"SOL-{s.numero}",
             "tipo": s.tipo,
             "estado": s.estado,
+            "comentarioDevolucion": self.return_comment(s),
             "autoaprobada": s.autoaprobada,
             "solicitanteId": str(s.id_usuario_solicitante),
             "solicitanteNombre": user.nombre if user else None,
@@ -482,13 +612,17 @@ class SolicitudRepository:
                         "despachoLineaId": str(line.id_despacho_linea)
                         if line.id_despacho_linea
                         else None,
+                        "cantidadSolicitada": line.cantidad_solicitada,
                     }
                 )
+            author = await self.session.get(Usuario, version.id_usuario)
             versions.append(
                 {
                     "id": str(version.id),
                     "numero": version.numero,
                     "usuarioId": str(version.id_usuario),
+                    "usuarioNombre": author.nombre if author else None,
+                    "evento": "DEVUELTA" if version.numero < 0 else "VERSION",
                     "comentario": version.comentario,
                     "createdAt": version.created_at.isoformat(),
                     "lineas": lines,

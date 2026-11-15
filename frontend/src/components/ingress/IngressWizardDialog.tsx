@@ -17,6 +17,7 @@ import { Select } from "@/components/ui/Select";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import type { SolicitudDetail } from "@/components/solicitudes/types";
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
 
@@ -59,7 +60,7 @@ function StepDots({ current, total }: { current: number; total: number }) {
   const labels = ["Producto", "Lote", "Costos", "Confirmar"];
 
   return (
-    <div className="flex min-w-[360px] items-start justify-center">
+    <div className="flex w-full max-w-sm min-w-0 items-start justify-center">
       {Array.from({ length: total }, (_, i) => (
         <div key={i} className="flex flex-1 items-start last:flex-none">
           <div className="flex flex-col items-center gap-1">
@@ -393,16 +394,23 @@ function InlineProduct({ onSelect, onCancel }: { onSelect: (p: Product) => void;
 interface Props {
   open: boolean;
   onClose: () => void;
+  correction?: SolicitudDetail;
 }
 
-export function IngressWizardDialog({ open, onClose }: Props) {
+export function IngressWizardDialog({ open, onClose, correction }: Props) {
   const qc = useQueryClient();
-  const [step, setStep] = useState(0);
-  const [lines, setLines] = useState<CompleteLine[]>([]);
+  const [step, setStep] = useState(correction ? 3 : 0);
+  const [lines, setLines] = useState<CompleteLine[]>(() => correction?.versiones.find(v => v.numero === correction.versionActual)?.lineas.map(l => ({
+    producto: { id: l.productoId, nombre: l.productoNombre ?? l.productoId, codigo: "", unidadBase: "unidad" },
+    step2: { cantidadCajas: l.cantidadPresentacion ?? 1, unidadesPorCaja: l.unidadesPorCaja ?? l.cantidad,
+      fechaVencimiento: l.fechaVencimiento ?? "", descripcion: l.descripcion ?? "" },
+    step3: l.costoTotal !== null ? { costMode: "total", costoTotal: l.costoTotal } : { costMode: "unitario", costoUnitario: l.costoUnitario ?? "" },
+  })) ?? []);
   const [editing, setEditing] = useState<number | null>(null);
-  const [proveedorId, setProveedorId] = useState("");
-  const [numeroFactura, setNumeroFactura] = useState("");
-  const [fecha, setFecha] = useState("");
+  const [proveedorId, setProveedorId] = useState(correction?.proveedorId ?? "");
+  const [numeroFactura, setNumeroFactura] = useState(correction?.numeroFactura ?? "");
+  const [fecha, setFecha] = useState(correction?.fechaDocumento ?? "");
+  const [comentario, setComentario] = useState("");
   const suppliers = useQuery({queryKey: ["suppliers"], queryFn: () => api.get<Envelope<{id: string; nombre: string}[]>>("/suppliers")});
   const [wizard, setWizard] = useState<WizardData>({ producto: null, step2: null, step3: null });
 
@@ -419,9 +427,10 @@ export function IngressWizardDialog({ open, onClose }: Props) {
   const handleClose = () => { onClose(); };
 
   const mutation = useMutation({
-    mutationFn: (payload: object) => api.post<Envelope<{requiresAuthorization?: boolean}>>("/stock-ingress/batch", payload),
+    mutationFn: (payload: object) => api.post<Envelope<{requiresAuthorization?: boolean}>>(correction ? `/solicitudes/${correction.id}/versiones` : "/stock-ingress/batch", payload),
     onSuccess: (res) => {
-      if (res?.data?.requiresAuthorization) {
+      if (correction) toast.success("Corrección enviada para autorización");
+      else if (res?.data?.requiresAuthorization) {
         toast.info("Ingreso enviado para autorización del administrador");
       } else {
         toast.success("Ingreso registrado exitosamente");
@@ -429,6 +438,7 @@ export function IngressWizardDialog({ open, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
+      for (const key of ["solicitudes", "solicitud", "request-detail", "my-dashboard"]) void qc.invalidateQueries({queryKey: [key]});
       handleClose();
     },
     onError: (e) => {
@@ -440,6 +450,7 @@ export function IngressWizardDialog({ open, onClose }: Props) {
   const handleConfirm = () => {
     if (!lines.length) return;
     mutation.mutate({
+      ...(correction ? { comentario: comentario.trim() || null } : {}),
       header: { proveedorId: proveedorId || null, numeroFactura: numeroFactura || null, fecha: fecha || null },
       lineas: lines.map(({producto, step2, step3}) => ({
         productoId: producto.id, cantidadCajas: step2.cantidadCajas, unidadesPorCaja: step2.unidadesPorCaja,
@@ -452,9 +463,9 @@ export function IngressWizardDialog({ open, onClose }: Props) {
   return (
     <Modal open={open} onClose={handleClose}>
       <ModalHeader>
-        <div className="flex items-center justify-between pr-8">
+        <div className="flex flex-wrap gap-4 items-center justify-between pr-8">
           <Title className="text-sm font-semibold text-gray-500 uppercase tracking-wide">
-            Nuevo ingreso de productos
+            {correction ? "Corregir solicitud de ingreso" : "Nuevo ingreso de productos"}
           </Title>
           <StepDots current={step} total={4} />
           <Description className="sr-only">Agrega líneas y confirma una factura de ingreso.</Description>
@@ -462,6 +473,7 @@ export function IngressWizardDialog({ open, onClose }: Props) {
       </ModalHeader>
 
       <ModalBody>
+        {correction?.comentarioDevolucion && <p className="mb-4 rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {correction.comentarioDevolucion}</p>}
         {step !== 3 && lines.length > 0 && <Button onClick={() => {setEditing(null); setWizard({producto:null, step2:null, step3:null}); setStep(3);}}>Volver a la factura</Button>}
         {step === 0 && (
           <Step1
@@ -517,9 +529,10 @@ export function IngressWizardDialog({ open, onClose }: Props) {
             </div>},
           ]} />
           <p className="text-right text-sm font-semibold">Total factura: {currency(lines.reduce((sum,l) => decimalAdd(sum, lineTotal(l)), "0"))}</p>
+          {correction && <Input label="Comentario de la corrección (opcional)" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
           <div className="flex justify-between gap-3 pt-2">
             <Button variant="ghost" disabled={lines.length >= 100 || mutation.isPending} onClick={() => {setWizard({producto:null, step2:null, step3:null}); setStep(0);}}>Agregar línea</Button>
-            <Button variant="accent" disabled={!lines.length} loading={mutation.isPending} onClick={handleConfirm}>Confirmar ingreso</Button>
+            <Button variant="accent" disabled={!lines.length} loading={mutation.isPending} onClick={handleConfirm}>{correction ? "Enviar corrección" : "Confirmar ingreso"}</Button>
           </div>
         </div>}
       </ModalBody>

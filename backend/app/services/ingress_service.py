@@ -154,6 +154,18 @@ class IngressService:
         await self.uow.commit()
         return result
 
+    async def correction_payload(
+        self, body: StockIngressBatchCreate, usuario_id: uuid.UUID
+    ) -> dict:
+        await self._validate_batch(body)
+        await self._lock_products({line.producto_id for line in body.lineas})
+        return {
+            "version": 2,
+            "tipo": "INGRESO_LOTE",
+            "usuarioId": str(usuario_id),
+            **body.model_dump(mode="json", by_alias=True),
+        }
+
     async def _lock_products(self, product_ids: set[uuid.UUID]) -> dict[uuid.UUID, Producto]:
         # Ingress creates new lots; only existing products need locks, all before writes.
         products = {}
