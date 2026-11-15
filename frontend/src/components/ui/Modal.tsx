@@ -6,21 +6,22 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-interface ModalProps {
+export interface ModalProps {
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
   className?: string;
+  onSubmit?: React.FormEventHandler<HTMLFormElement>;
 }
 
-export function Modal({ open, onClose, children, className }: ModalProps) {
+export function Modal({ open, onClose, children, className, onSubmit }: ModalProps) {
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="screen-modal-overlay fixed inset-0 z-40 bg-slate-950/10" />
+        <Dialog.Overlay className="screen-modal-overlay motion-reduce:animate-none fixed inset-0 z-40 bg-slate-950/10" />
         <Dialog.Content
           className={cn(
-            "screen-modal fixed inset-0 z-50",
+            "screen-modal motion-reduce:animate-none fixed inset-0 z-50",
             "bg-white shadow-[0_-24px_70px_rgba(15,23,42,0.18)]",
             "focus:outline-none",
             "flex flex-col overflow-hidden max-h-dvh",
@@ -28,13 +29,14 @@ export function Modal({ open, onClose, children, className }: ModalProps) {
           )}
         >
           <button
+            type="button"
             onClick={onClose}
-            className="absolute right-3 top-3 md:right-8 md:top-7 z-10 grid h-10 w-10 place-items-center rounded-btn border border-[hsl(var(--border))] bg-white text-gray-500 shadow-sm hover:text-gray-800 hover:bg-gray-50 transition-colors"
+            className="absolute right-3 top-3 md:right-8 md:top-7 z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-10 w-10 place-items-center rounded-btn border border-[hsl(var(--border))] bg-white text-gray-500 shadow-sm hover:text-gray-800 hover:bg-gray-50 transition-colors"
             aria-label="Cerrar"
           >
             <X size={16} />
           </button>
-          {children}
+          {onSubmit ? <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</form> : children}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -61,7 +63,7 @@ export function ModalBody({ children, className }: { children: React.ReactNode; 
 
 export function ModalFooter({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("shrink-0 border-t border-[hsl(var(--border))] bg-white px-4 py-4 md:px-8 md:py-5", className)}>
+    <div className={cn("shrink-0 border-t border-[hsl(var(--border))] bg-white px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-8 md:pt-5 md:pb-[max(1.25rem,env(safe-area-inset-bottom))]", className)}>
       <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-end gap-3">
         {children}
       </div>

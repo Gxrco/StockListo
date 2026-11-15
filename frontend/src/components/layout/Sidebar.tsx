@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -43,11 +43,18 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
 ];
 
 export function Sidebar() {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   const { user, logout } = useAuthStore();
   const { unreadCount } = useAlertStore();
 
   const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [key]);
+  useEffect(() => {
+    const media = window.matchMedia?.("(min-width: 64rem)");
+    const closeOnDesktop = () => { if (media?.matches) setOpen(false); };
+    media?.addEventListener("change", closeOnDesktop);
+    return () => media?.removeEventListener("change", closeOnDesktop);
+  }, []);
   const navigation = (
     <aside className="flex flex-col w-60 min-h-screen shrink-0 bg-[hsl(var(--panel))] border-r border-[hsl(var(--border))] py-5 px-3">
       {/* Logo */}
@@ -78,7 +85,7 @@ export function Sidebar() {
                       onClick={() => setOpen(false)}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex items-center gap-3 px-3 py-2.5 rounded-btn text-sm transition-all relative",
+                        "pointer-coarse:min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-btn text-sm transition-all relative",
                         active
                           ? "font-semibold text-[hsl(var(--primary))] bg-white shadow-[0_6px_18px_rgba(15,23,42,0.07)] border border-[hsl(var(--border))]"
                           : "text-gray-600 hover:bg-white/70 hover:text-gray-900",
@@ -108,7 +115,7 @@ export function Sidebar() {
           <p className="text-[11px] text-gray-400 truncate">{user.email}</p>
           <button
             onClick={logout}
-            className="mt-3 flex items-center gap-2 text-xs text-gray-500 hover:text-red-600 transition-colors"
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-3 flex items-center gap-2 text-xs text-gray-500 hover:text-red-600 transition-colors"
           >
             <LogOut size={13} />
             Cerrar sesión
@@ -119,17 +126,17 @@ export function Sidebar() {
     </aside>
   );
   return <>
-    <div className="hidden md:flex">{navigation}</div>
-    <header className="md:hidden flex items-center justify-between border-b bg-[hsl(var(--panel))] p-4">
+    <div className="hidden lg:flex">{navigation}</div>
+    <header className="lg:hidden flex items-center justify-between border-b bg-[hsl(var(--panel))] p-4">
       <span className="font-semibold text-[hsl(var(--primary))]">StockListo</span>
       <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog.Trigger asChild><button aria-label="Abrir menú" className="rounded-btn p-2"><Menu size={22} /></button></Dialog.Trigger>
+        <Dialog.Trigger asChild><button aria-label="Abrir menú" type="button" className="rounded-btn p-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11"><Menu size={22} /></button></Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
           <Dialog.Content className="fixed inset-y-0 left-0 z-50 max-w-[calc(100%-2rem)] overflow-y-auto bg-[hsl(var(--panel))] data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left duration-200 motion-reduce:animate-none">
             <Dialog.Title className="sr-only">Menú principal</Dialog.Title>
             <Dialog.Description className="sr-only">Navega por las secciones de StockListo.</Dialog.Description>
-            <Dialog.Close asChild><button aria-label="Cerrar menú" className="absolute right-2 top-2 rounded-btn p-2 bg-white"><X size={18} /></button></Dialog.Close>
+            <Dialog.Close asChild><button aria-label="Cerrar menú" type="button" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute right-2 top-2 rounded-btn p-2 bg-white"><X size={18} /></button></Dialog.Close>
             {navigation}
           </Dialog.Content>
         </Dialog.Portal>

@@ -22,7 +22,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           ref={ref}
           id={inputId}
           className={cn(
-            "w-full h-10 px-3 border rounded-btn text-sm bg-white transition-colors",
+            "w-full h-10 px-3 border rounded-btn text-base md:text-sm pointer-coarse:min-h-11 bg-white transition-colors",
             "placeholder:text-gray-400",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:border-transparent",
             error

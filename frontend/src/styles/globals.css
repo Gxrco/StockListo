@@ -146,7 +146,7 @@
 
 /* Shared keyboard treatment includes native controls in feature forms. */
 @layer base {
-  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid hsl(var(--primary));
     outline-offset: 3px;
   }
@@ -164,4 +164,29 @@
   .screen-modal form { min-width: 0; }
   .screen-modal input, .screen-modal select, .screen-modal textarea { max-width: 100%; }
   .screen-modal .grid { min-width: 0; }
+}
+
+/* Native feature controls inherit phone typography and coarse-pointer hit areas,
+   including controls supplied by existing pages to shared cards and modals. */
+@layer utilities {
+  :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    @apply max-md:text-base;
+  }
+  :where(button, [role="button"], input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    @apply pointer-coarse:min-h-11 pointer-coarse:min-w-11;
+  }
+  :where(a) {
+    @apply pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11;
+  }
+  :where(input[type="checkbox"], input[type="radio"], [role="switch"]) {
+    @apply pointer-coarse:min-h-11 pointer-coarse:min-w-11;
+  }
+}
+
+/* Place notifications at the top while a modal is present, clear of pinned actions. */
+body:has([role="dialog"][data-state="open"]) .toast-stack {
+  top: max(1rem, env(safe-area-inset-top));
+  bottom: auto;
+  max-height: 40dvh;
+  overflow-y: auto;
 }
