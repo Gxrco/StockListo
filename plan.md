@@ -151,8 +151,8 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-20 | Choose lots; rescue stale approvals | ✅ merged — manual `lotes` on add-item; `preview_payload`; FEFO re-allocation at approval |
 | T-23 | Authorization detail + lifecycle | ✅ merged — `/alerts/{id}/detail`, `/cancel`, daily `request_expiry`, required reject reason, Kardex "Autorizó" |
 | T-26 | Dashboards for every role | ✅ merged — `/reports/my-dashboard`; `/` no longer redirects |
-| — | **wave 8 open** — T-25 | |
-| T-25 | | ⬜ not started |
+| T-25 | Responsive, accessible, clean | ✅ merged — mobile nav drawer, focus rings, ConfirmDialog, lazy routes (largest chunk 386 kB), 12 unused deps removed, axe clean on Login/Inventario/Despacho/Alertas |
+| — | **wave 9 open** — T-28 | |
 | T-28 | Adjustments, write-offs, returns | ⬜ wave 9 |
 
 ### Human actions (not cards — repository settings only the owner can change)

@@ -430,14 +430,14 @@ animation at all. `Toast` is plain state + `setTimeout`, not Radix, with no exit
 "animate out" is a lifecycle change, not a class fix. Use `tw-animate-css` (CSS-only,
 loaded with `@import`, not `@plugin`).
 
-### G-2 · Extract the table primitive — 🟡 P1 · DataTable ✅ (T-10); Dashboard T-12, Usuarios + MisSolicitudes not scheduled
+### G-2 · Extract the table primitive — ✅ done 2026-11-14 (T-10, T-12, T-23, T-24)
 
 *Corrected count.* Nine hand-rolled `<table>`s in six files: Dashboard, Ingreso,
 Inventario, Kardex, Reportes (×4) and **Usuarios** (missing from the August list). Build
 `<DataTable>` (columns, skeleton, empty, error, decimal-aware sort, filter, pagination)
 and migrate.
 
-### G-3 · Finish the component library — 🟡 P2 · partly T-08, T-10
+### G-3 · Finish the component library — ✅ done 2026-11-14 (T-08, T-10, T-25)
 
 - `ui/Select.tsx` is imported by nothing (and is `h-10` with no chevron); raw `<select>`
   everywhere. `inputCls` is declared only in `Inventario.tsx:52` (and locally in
@@ -450,7 +450,7 @@ and migrate.
 - Dead code: `stockStatusChip` duplicated in two pages, the `*_PENDIENTE` branch in
   `StatusChip`, `Modal`'s `size` prop, `Button`'s `destructive` variant.
 
-### G-4 · Responsive and accessible — ⬜ P2 · not scheduled
+### G-4 · Responsive and accessible — ✅ done 2026-11-14 (T-25: mobile nav, focus rings, aria, axe clean on Login/Inventario/Despacho/Alertas)
 
 Fixed `w-60` sidebar with no mobile collapse; most tables lack a horizontal scroll
 container; full-screen modals on every viewport; no focus-visible pass, no `aria-live` on
