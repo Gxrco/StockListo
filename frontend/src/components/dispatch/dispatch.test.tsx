@@ -86,3 +86,29 @@ it("refreshes the cart countdown after removing an item", async () => {
   fireEvent.click(screen.getByText("Quitar"));
   expect(await screen.findByText("Reservado por 15:00")).toBeInTheDocument();
 });
+
+it("sends a manual two-lot selection in base units and warns about skipped FEFO", async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: [
+    { id: "early", unidadesPorCaja: 25, cantidadActual: 100, fechaVencimiento: "2098-01-01", costoUnitario: "0.1" },
+    { id: "late", unidadesPorCaja: 20, cantidadActual: 80, fechaVencimiento: "2099-01-01", costoUnitario: "0.2" },
+  ] });
+  const manual = { ...item, cantidad: 9, unit: "unidad", cantidadSolicitada: 9, lotes: [
+    { loteId: "early", cantidad: 3, costoUnitario: "0.1" },
+    { loteId: "late", cantidad: 6, costoUnitario: "0.2" },
+  ] };
+  vi.mocked(api.post).mockResolvedValue({ data: manual });
+  render(<ProductDispatchDialog product={{ id: "p", nombre: "Producto", codigo: "1", stockActual: 180, unidadBase: "unidad", costoPromedioPonderado: "0.1" }} cartId="cart" onClose={() => {}} />, { wrapper });
+  await screen.findByText(/100 uds disponibles/);
+  expect(screen.getByRole("checkbox", { name: "FEFO automático" })).toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name: "FEFO automático" }));
+  fireEvent.change(screen.getByLabelText("Unidades del lote early"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText("Unidades del lote late"), { target: { value: "6" } });
+  expect(screen.getByText(/Total seleccionado: 9 unidades/)).toBeInTheDocument();
+  expect(screen.getByText(/omite unidades de un lote que vence antes/)).toBeInTheDocument();
+  expect(screen.getByText(/1.50/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Agregar al carrito"));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/dispatch-carts/cart/items", {
+    productId: "p", cantidad: 9, unit: "unidad", lotes: [{ loteId: "early", cantidad: 3 }, { loteId: "late", cantidad: 6 }],
+  }));
+  expect(useCartStore.getState().items[0].lotes).toEqual(manual.lotes);
+});

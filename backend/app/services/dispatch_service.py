@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import cast
 
 import redis.asyncio as aioredis
+from sqlalchemy import delete
 
 from app.core.config import settings
 from app.core.policy import load_policy, needs_authorization
@@ -23,7 +24,7 @@ from app.core.problems import (
 )
 from app.core.redis import get_redis
 from app.db.uow import AsyncUnitOfWork
-from app.models.despacho import Despacho
+from app.models.despacho import Despacho, DespachoLinea
 from app.models.movimiento_kardex import MovimientoKardex
 
 # Compatibility target for the existing autouse fixture; clients come from core.redis.
@@ -55,6 +56,10 @@ for _, lot in ipairs(lots) do
     local count = math.min(remaining, math.max(0, available))
     if item.unit == 'caja' then
         count = math.min(remaining, math.floor(math.max(0, available) / lot.unidadesPorCaja))
+    end
+    if item.manual then
+        count = lot.solicitada
+        if available < count then return 'stock' end
     end
     if count > 0 then
         local units = count
@@ -150,6 +155,8 @@ class DispatchService:
         unit: str,
         usuario_id: uuid.UUID,
         usuario_role: str = "OPERATOR",
+        lotes: list[dict] | None = None,
+        permitir_vencido: bool = False,
     ) -> dict:
         await self.get_cart(cart_id, usuario_id, usuario_role)
         if cantidad < 1 or unit not in {"unidad", "caja"}:
@@ -157,11 +164,44 @@ class DispatchService:
         producto = await self.uow.productos.find_by_id(producto_id)
         if not producto or not producto.activo:
             raise not_found("Producto")
-        lotes = await self.uow.lotes.list_active_for_product(producto_id)
+        if permitir_vencido and usuario_role != "ADMIN":
+            raise forbidden("Solo ADMIN puede permitir lotes vencidos.")
+        picks = lotes
+        if picks is not None:
+            if (
+                not picks
+                or unit != "unidad"
+                or any(type(p["cantidad"]) is not int or p["cantidad"] < 1 for p in picks)
+                or len({str(p["loteId"]) for p in picks}) != len(picks)
+                or sum(p["cantidad"] for p in picks) != cantidad
+            ):
+                raise validation_error(
+                    "Los lotes deben sumar la cantidad en unidades, sin duplicados."
+                )
+            rows = await self.uow.lotes.list_for_product(producto_id)
+            by_id = {str(row.id): row for row in rows}
+            selected_lots = []
+            for pick in picks:
+                row = by_id.get(str(pick["loteId"]))
+                if (
+                    not row
+                    or not row.activo
+                    or (
+                        row.fecha_vencimiento
+                        and row.fecha_vencimiento < date.today()
+                        and not permitir_vencido
+                    )
+                ):
+                    raise validation_error("Lote inválido, inactivo o vencido para este producto.")
+                selected_lots.append(row)
+        else:
+            selected_lots = await self.uow.lotes.list_active_for_product(producto_id)
         item = {
             "lineId": str(uuid.uuid4()),
             "productoId": str(producto_id),
             "productoNombre": producto.nombre,
+            "manual": picks is not None,
+            "permitirVencido": permitir_vencido,
             "cantidad": 0,
             "cantidadSolicitada": cantidad,
             "unit": unit,
@@ -174,8 +214,11 @@ class DispatchService:
                 "unidadesPorCaja": lote.unidades_por_caja,
                 "costoUnitario": str(lote.costo_unitario),
             }
-            for lote in lotes
+            for lote in selected_lots
         ]
+        if picks is not None:
+            for candidate, pick in zip(candidates, picks, strict=True):
+                candidate["solicitada"] = pick["cantidad"]
         result = await cast(
             Awaitable[str],
             self.redis.eval(
@@ -336,14 +379,147 @@ class DispatchService:
         await self.delete_cart(cart_id)
         return result
 
+    async def _resolve_payload(
+        self, payload: dict, *, lock: bool = False
+    ) -> tuple[list[dict], dict]:
+        """Resolve in base units; SQL locks precede product locks on execution."""
+        candidates = {}
+        for product_id in sorted({item["productoId"] for item in payload["items"]}):
+            candidates[product_id] = await self.uow.lotes.list_active_for_product(
+                uuid.UUID(product_id)
+            )
+        rows = {str(row.id): row for group in candidates.values() for row in group}
+        for item in payload["items"]:
+            for entry in item["lotes"]:
+                lot_id = entry["loteId"]
+                if lot_id not in rows:
+                    row = await self.uow.lotes.find_by_id(uuid.UUID(lot_id))
+                    if row:
+                        rows[lot_id] = row
+        if lock:
+            for lot_id in sorted(rows):
+                row = await self.uow.lotes.get_for_update(uuid.UUID(lot_id))
+                if row:
+                    rows[lot_id] = row
+        products = {}
+        for product_id in sorted(candidates):
+            getter = self.uow.productos.get_for_update if lock else self.uow.productos.find_by_id
+            product = await getter(uuid.UUID(product_id))
+            products[product_id] = product
+            if lock and (not product or not product.activo):
+                raise validation_error("El producto ya no está activo.")
+        available = {}
+        for lot_id, row in rows.items():
+            reserved = 0
+            fields = await cast(Awaitable[dict], self.redis.hgetall(f"reserva:lote:{lot_id}"))
+            for cart_id, units in fields.items():
+                if cart_id == payload.get("cartId"):
+                    continue
+                if await self.redis.exists(CART_KEY.format(cart_id=cart_id)):
+                    reserved += int(units)
+            available[lot_id] = max(0, row.cantidad_actual - reserved)
+        resolved, lines = [], []
+        total = Decimal("0")
+        for item in payload["items"]:
+            product = products[item["productoId"]]
+            original = item["lotes"]
+            needed = item["cantidad"]
+
+            eligible_ids = {
+                lot_id
+                for lot_id, row in rows.items()
+                if product
+                and product.activo
+                and row.activo
+                and str(row.id_producto) == item["productoId"]
+                and (row.fecha_vencimiento is None or row.fecha_vencimiento >= date.today())
+            }
+            covered = sum(entry["cantidad"] for entry in original) == needed and all(
+                entry["loteId"] in eligible_ids and available[entry["loteId"]] >= entry["cantidad"]
+                for entry in original
+            )
+            allocations = (
+                [(entry["loteId"], entry["cantidad"]) for entry in original] if covered else []
+            )
+            if not covered:
+                remaining = needed
+                for candidate in candidates[item["productoId"]]:
+                    lot_id = str(candidate.id)
+                    count = min(remaining, available[lot_id]) if lot_id in eligible_ids else 0
+                    if count:
+                        allocations.append((lot_id, count))
+                        remaining -= count
+                    if remaining == 0:
+                        break
+            actual = []
+            for lot_id, count in allocations:
+                row = rows[lot_id]
+                available[lot_id] -= count
+                old: dict = next((entry for entry in original if entry["loteId"] == lot_id), {})
+                actual.append(
+                    {
+                        "loteId": lot_id,
+                        "cantidad": count,
+                        "costoUnitario": str(row.costo_unitario),
+                        "unidadesPorCaja": row.unidades_por_caja,
+                        "cantidadPresentacion": old.get("cantidadPresentacion", count)
+                        if covered
+                        else count,
+                    }
+                )
+                total += row.costo_unitario * count
+            short = needed - sum(entry["cantidad"] for entry in actual)
+            changed = [(e["loteId"], e["cantidad"]) for e in original] != allocations
+            resolved.append(
+                {
+                    **item,
+                    "unit": item.get("unit", "unidad") if covered else "unidad",
+                    "lotes": actual,
+                }
+            )
+            lines.append(
+                {
+                    "lineId": item.get("lineId"),
+                    "productoId": item["productoId"],
+                    "productoNombre": item["productoNombre"],
+                    "cantidad": needed,
+                    "lotesOriginales": original,
+                    "lotesActuales": actual,
+                    "cambio": changed,
+                    "faltante": short,
+                }
+            )
+        return resolved, {
+            "lines": lines,
+            "ejecutable": all(line["faltante"] == 0 for line in lines),
+            "totalCosto": str(total),
+        }
+
+    async def preview_payload(self, payload: dict) -> dict:
+        """Re-resolve a pending dispatch without writing or reserving stock."""
+        _, preview = await self._resolve_payload(payload)
+        return preview
+
     async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
         """Execute a previously stored pending dispatch payload."""
-        items = payload["items"]
-        total_unidades = payload["totalUnidades"]
-        total_costo = Decimal(payload["totalCosto"])
+        despacho = await self.uow.despachos.for_payload(payload)
+        if despacho is not None and despacho.estado != "PENDIENTE":
+            raise conflict("Este despacho ya fue procesado.")
+        items, preview = await self._resolve_payload(payload, lock=True)
+        if not preview["ejecutable"]:
+            shortages: dict[str, int] = {}
+            for line in preview["lines"]:
+                if line["faltante"]:
+                    key = f"{line['productoNombre']} ({line['productoId']})"
+                    shortages[key] = shortages.get(key, 0) + line["faltante"]
+            raise out_of_stock(
+                "Faltante por producto: "
+                + "; ".join(f"{name}: {count} unidades" for name, count in shortages.items())
+            )
+        total_unidades = sum(item["cantidad"] for item in items)
+        total_costo = Decimal(preview["totalCosto"])
         usuario_id = uuid.UUID(payload["usuarioId"])
         cart_id = payload.get("cartId", "approved")
-        despacho = await self.uow.despachos.for_payload(payload)
         if despacho is None:
             despacho = await self.uow.despachos.add(
                 Despacho(
@@ -355,10 +531,14 @@ class DispatchService:
                     total_costo=total_costo,
                     id_alerta=uuid.UUID(payload["alertaId"]) if payload.get("alertaId") else None,
                 ),
-                items,
+                [],
             )
-        if despacho.estado != "PENDIENTE":
-            raise conflict("Este despacho ya fue procesado.")
+        await self.uow.session.execute(
+            delete(DespachoLinea).where(DespachoLinea.id_despacho == despacho.id)
+        )
+        despacho.total_unidades = total_unidades
+        despacho.total_costo = total_costo
+        await self.uow.despachos.add(despacho, items)
         return await self._execute_dispatch(
             despacho=despacho,
             items=items,
