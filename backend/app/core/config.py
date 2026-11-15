@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     CURRENCY_SYMBOL: str = "Q"
     APP_NAME: str = "StockListo"
     DEBUG: bool = False
+    API_DOCS_ENABLED: bool = True
 
     # Observability
     OTEL_EXPORTER_OTLP_ENDPOINT: str = ""

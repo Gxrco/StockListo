@@ -8,6 +8,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Select } from "@/components/ui/Select";
+import { Input } from "@/components/ui/Input";
 import { api, ApiError } from "@/lib/api";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
@@ -33,8 +34,17 @@ const editSchema = z.object({
   activo: z.boolean().optional(),
 });
 
+const passwordSchema = z.object({
+  password: z.string().min(10, "Mínimo 10 caracteres").refine(value => value.trim().length > 0, "La contraseña no puede estar vacía"),
+  confirmation: z.string(),
+}).refine(data => data.password === data.confirmation, {
+  message: "Las contraseñas no coinciden",
+  path: ["confirmation"],
+});
+
 type CreateForm = z.infer<typeof createSchema>;
 type EditForm = z.infer<typeof editSchema>;
+type PasswordForm = z.infer<typeof passwordSchema>;
 
 function RolChip({ rol }: { rol: string }) {
   const map: Record<string, string> = {
@@ -53,6 +63,7 @@ export default function Usuarios() {
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<Usuario | null>(null);
+  const [resetting, setResetting] = useState<Usuario | null>(null);
 
   const [confirming, setConfirming] = useState<{ user: Usuario; data?: EditForm } | null>(null);
 
@@ -70,6 +81,22 @@ export default function Usuarios() {
   const editForm = useForm<EditForm>({
     resolver: zodResolver(editSchema),
   });
+
+  const passwordForm = useForm<PasswordForm>({ resolver: zodResolver(passwordSchema) });
+  const passwordMut = useMutation({
+    mutationFn: ({ id, password }: { id: string; password: string }) => api.patch(`/users/${id}`, { password }),
+    onSuccess: () => {
+      toast.success("Contraseña restablecida. El usuario deberá iniciar sesión de nuevo.");
+      setResetting(null);
+      passwordForm.reset();
+    },
+    onError: mutationError,
+  });
+
+  function closePasswordReset() {
+    setResetting(null);
+    passwordForm.reset();
+  }
 
   const createMut = useMutation({
     mutationFn: (d: CreateForm) => api.post("/users", d),
@@ -131,10 +158,30 @@ export default function Usuarios() {
           { id: "estado", header: "Estado", cell: (u) => u.activo ? "Activo" : "Inactivo" },
           { id: "acciones", header: "Acciones", cell: (u) => <div className="flex gap-2">
             <button title="Editar" aria-label={`Editar ${u.nombre}`} onClick={() => openEdit(u)}><Pencil size={14} /></button>
+            <button className="rounded-btn text-sm text-[hsl(var(--primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]" aria-label={`Restablecer contraseña de ${u.nombre}`} onClick={() => { passwordForm.reset(); setResetting(u); }}>Restablecer contraseña</button>
             {u.activo && <button title="Desactivar" aria-label={`Desactivar ${u.nombre}`} disabled={deactivateMut.isPending} onClick={() => setConfirming({ user: u })}><UserX size={14} /></button>}
           </div> },
         ]}
       />
+
+      <Modal open={!!resetting} onClose={closePasswordReset}>
+        <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Restablecer contraseña</Dialog.Title></ModalHeader>
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={passwordForm.handleSubmit(data => {
+          if (resetting) passwordMut.mutate({ id: resetting.id, password: data.password });
+        })}>
+          <ModalBody>
+            <Dialog.Description className="mb-4 text-sm text-gray-600">Establece una nueva contraseña para {resetting?.nombre}. Debe tener al menos 10 caracteres. El usuario deberá iniciar sesión de nuevo.</Dialog.Description>
+            <div className="space-y-4">
+              <Input label="Nueva contraseña" type="password" autoComplete="new-password" {...passwordForm.register("password")} error={passwordForm.formState.errors.password?.message} />
+              <Input label="Confirmar contraseña" type="password" autoComplete="new-password" {...passwordForm.register("confirmation")} error={passwordForm.formState.errors.confirmation?.message} />
+            </div>
+          </ModalBody>
+          <ModalFooter>
+            <button type="button" onClick={closePasswordReset} className="rounded-btn px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Cancelar</button>
+            <button type="submit" disabled={passwordMut.isPending} className="rounded-btn bg-[hsl(var(--primary))] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{passwordMut.isPending ? "Restableciendo..." : "Guardar contraseña"}</button>
+          </ModalFooter>
+        </form>
+      </Modal>
 
       {/* Create Modal */}
       <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }}>

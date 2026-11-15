@@ -46,9 +46,9 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.APP_NAME,
         version="1.0.0",
-        docs_url="/api/docs",
-        redoc_url="/api/redoc",
-        openapi_url="/api/openapi.json",
+        docs_url="/api/docs" if settings.API_DOCS_ENABLED else None,
+        redoc_url="/api/redoc" if settings.API_DOCS_ENABLED else None,
+        openapi_url="/api/openapi.json" if settings.API_DOCS_ENABLED else None,
     )
 
     # ── Middleware ────────────────────────────────────────────────────────────
