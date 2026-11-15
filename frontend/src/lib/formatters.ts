@@ -58,7 +58,13 @@ export function currency(value: string | number, symbol = CURRENCY_SYMBOL): stri
 }
 
 export function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("es-GT", { day: "2-digit", month: "short", year: "numeric" });
+  // A bare "YYYY-MM-DD" (expiry dates, document dates) is a calendar date, not an instant:
+  // `new Date("2027-01-13")` is UTC midnight, which renders as Jan 12 west of UTC.
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(iso);
+  return date.toLocaleDateString("es-GT", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 export function formatDateTime(iso: string): string {

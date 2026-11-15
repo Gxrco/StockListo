@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from unittest.mock import patch
@@ -44,6 +44,7 @@ import app.db.uow as uow_module
 import app.services.dispatch_service as dispatch_service_module
 from alembic import command
 from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.core.security import CurrentUser, get_current_user, hash_password
 from app.db.uow import AsyncUnitOfWork
 from app.main import app
@@ -183,6 +184,19 @@ async def viewer_user(uow: AsyncUnitOfWork) -> Usuario:
     user = await uow.usuarios.add(_new_user("VIEWER"))
     await uow.commit()
     return user
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits() -> Iterator[None]:
+    """Fresh rate-limit counters per test.
+
+    The limiter stays enforced (its own tests rely on that), but its counters are
+    in-process: without a reset, a suite that sends more than 300 requests within a
+    minute starts receiving 429s in whichever tests happen to run last.
+    """
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest_asyncio.fixture(autouse=True)
