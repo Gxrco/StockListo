@@ -274,10 +274,44 @@ async def test_dispatch_approval_rejects_inactive_entities(client, uow, as_user,
     entity.activo = False
     await uow.commit()
     response = await client.post(f"/api/v1/alerts/{queued['alertaId']}/approve")
-    assert response.status_code == 422
-    assert response.json()["type"] == "validation_error"
+    assert response.status_code == (422 if inactive == "producto" else 409)
+    assert response.json()["type"] == (
+        "validation_error" if inactive == "producto" else "out_of_stock"
+    )
     await assert_stock(uow, producto_id, 10, 1)
     alerta = await uow.alertas.find_by_id(uuid.UUID(queued["alertaId"]))
     await uow.session.refresh(alerta)
     assert alerta.estado == "PENDIENTE"
     assert alerta.fecha_resolucion is None
+
+
+async def test_dispatch_approval_reallocates_inactive_lot(client, uow, as_user):
+    producto_id, usuario_id = await seed(uow)
+    as_user(await uow.usuarios.find_by_id(usuario_id))
+    await IngressService(uow).register(**ingreso(producto_id, usuario_id), usuario_role="ADMIN")
+    service = DispatchService(uow)
+    cart = await service.create_cart(usuario_id)
+    item = await service.add_item(cart["cartId"], producto_id, 1, "unidad", usuario_id)
+    queued = await service.checkout(cart["cartId"], usuario_id, "OPERATOR")
+    original = await uow.lotes.find_by_id(uuid.UUID(item["lotes"][0]["loteId"]))
+    original.activo = False
+    await IngressService(uow).register(**ingreso(producto_id, usuario_id), usuario_role="ADMIN")
+    alternative = next(
+        lot for lot in await uow.lotes.list_for_product(producto_id) if lot.id != original.id
+    )
+    response = await client.post(f"/api/v1/alerts/{queued['alertaId']}/approve")
+    assert response.status_code == 200
+    await uow.session.refresh(original)
+    await uow.session.refresh(alternative)
+    assert original.cantidad_actual == 10
+    assert alternative.cantidad_actual == 9
+    movements = (
+        await uow.session.scalars(
+            select(MovimientoKardex).where(
+                MovimientoKardex.id_despacho == uuid.UUID(queued["despachoId"])
+            )
+        )
+    ).all()
+    assert [(movement.id_lote, movement.cantidad) for movement in movements] == [
+        (alternative.id, -1)
+    ]

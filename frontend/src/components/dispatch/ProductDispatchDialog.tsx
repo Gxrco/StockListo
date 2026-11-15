@@ -33,6 +33,8 @@ function ProductDialog({ product, cartId, onClose }: Props) {
   const qc = useQueryClient();
   const [unit, setUnit] = useState<"unidad" | "caja">("unidad");
   const [cantidad, setCantidad] = useState(1);
+  const [automatico, setAutomatico] = useState(true);
+  const [picks, setPicks] = useState<Record<string, number>>({});
   const [lockError, setLockError] = useState<string | null>(null);
   const { setCartId, addItem, clearCart } = useCartStore();
 
@@ -50,8 +52,8 @@ function ProductDialog({ product, cartId, onClose }: Props) {
   let resolvedUnits = 0;
   let totalCosto = "0";
   for (const lot of availableLots) {
-    const packaging = unit === "caja" ? lot.unidadesPorCaja : 1;
-    const count = Math.min(remaining, Math.floor(lot.cantidadActual / packaging));
+    const packaging = automatico && unit === "caja" ? lot.unidadesPorCaja : 1;
+    const count = automatico ? Math.min(remaining, Math.floor(lot.cantidadActual / packaging)) : (picks[lot.id] ?? 0);
     resolvedUnits += count * packaging;
     totalCosto = decimalAdd(totalCosto, decimalMul(lot.costoUnitario, count * packaging));
     remaining -= count;
@@ -63,14 +65,15 @@ function ProductDialog({ product, cartId, onClose }: Props) {
       setLockError(null);
 
       const addToCart = (activeCartId: string) =>
-        api.post<any>(`/dispatch-carts/${activeCartId}/items`, {
+        api.post<{ data: Parameters<typeof addItem>[0] }>(`/dispatch-carts/${activeCartId}/items`, {
           productId: product.id,
-          cantidad,
-          unit,
+          cantidad: automatico ? cantidad : resolvedUnits,
+          unit: automatico ? unit : "unidad",
+          ...(!automatico ? { lotes: availableLots.filter((lot) => (picks[lot.id] ?? 0) > 0).map((lot) => ({ loteId: lot.id, cantidad: picks[lot.id] })) } : {}),
         });
 
       const createCart = async () => {
-        const cart = await api.post<any>("/dispatch-carts");
+        const cart = await api.post<{ data: { cartId: string } }>("/dispatch-carts");
         setCartId(cart.data.cartId);
         return cart.data.cartId as string;
       };
@@ -116,7 +119,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
 
   if (!product) return null;
 
-  const maxCantidad = availableLots.reduce((sum, lot) => sum + (unit === "caja"
+  const maxCantidad = availableLots.reduce((sum, lot) => sum + (automatico && unit === "caja"
     ? Math.floor(lot.cantidadActual / lot.unidadesPorCaja) : lot.cantidadActual), 0);
   const isUnavailable = maxCantidad < 1 || lotsPending || !!lotsError;
 
@@ -155,6 +158,10 @@ function ProductDialog({ product, cartId, onClose }: Props) {
         </div>
 
         {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          <input type="checkbox" checked={automatico} onChange={(e) => setAutomatico(e.target.checked)} />
+          FEFO automático
+        </label>
         {/* Lots FEFO */}
         {lots.length > 0 && (
           <div>
@@ -168,6 +175,12 @@ function ProductDialog({ product, cartId, onClose }: Props) {
                       {l.fechaVencimiento ? `Vence: ${formatDate(l.fechaVencimiento)}` : "Sin vencimiento"}
                     </p>
                   </div>
+                  {!automatico && <input
+                    aria-label={`Unidades del lote ${l.id}`} type="number" min={0} max={l.cantidadActual} step={1}
+                    value={picks[l.id] ?? 0}
+                    onChange={(e) => setPicks({ ...picks, [l.id]: Math.min(l.cantidadActual, Math.max(0, Math.trunc(Number(e.target.value) || 0))) })}
+                    className="w-20 border border-gray-200 rounded-btn px-2 py-1 text-sm"
+                  />}
                   <span className="text-xs font-semibold text-[hsl(var(--primary))]">
                     {currency(l.costoUnitario)}
                   </span>
@@ -177,8 +190,13 @@ function ProductDialog({ product, cartId, onClose }: Props) {
           </div>
         )}
 
+        {!automatico && <>
+          <p className="text-sm text-gray-700">Total seleccionado: {resolvedUnits} unidades. Las reservas se confirman al agregar.</p>
+          {availableLots.some((lot, index) => (picks[lot.id] ?? 0) < lot.cantidadActual && availableLots.slice(index + 1).some((later) => (picks[later.id] ?? 0) > 0 && (lot.fechaVencimiento ?? "9999") < (later.fechaVencimiento ?? "9999"))) &&
+            <p role="alert" className="text-sm text-yellow-800">La selección omite unidades de un lote que vence antes.</p>}
+        </>}
         {/* Unit toggle */}
-        <div>
+        {automatico && <><div>
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Unidad de despacho</p>
           <div className="flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
             {(["unidad", "caja"] as const).map((u) => (
@@ -226,14 +244,15 @@ function ProductDialog({ product, cartId, onClose }: Props) {
           </div>
         </div>
 
+        </>}
         {/* Cost preview */}
         <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 flex items-center justify-between">
           <div>
             <p className="text-xs text-gray-500">
-              {cantidad} {unit}{cantidad > 1 ? "s" : ""}
-              {unit === "caja" ? ` ≈ ${resolvedUnits} unidades (según lotes)` : ""}
+              {automatico ? cantidad : resolvedUnits} {automatico ? unit : "unidad"}{(automatico ? cantidad : resolvedUnits) > 1 ? "s" : ""}
+              {automatico && unit === "caja" ? ` ≈ ${resolvedUnits} unidades (según lotes)` : ""}
             </p>
-            <p className="text-xs text-gray-400">Estimación FEFO; se confirma al reservar</p>
+            <p className="text-xs text-gray-400">{automatico ? "Estimación FEFO; se confirma al reservar" : "Selección manual en unidades; se confirma al reservar"}</p>
           </div>
           <div className="text-right">
             <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo estimado</p>
@@ -256,7 +275,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
           variant="primary"
           onClick={() => addMutation.mutate()}
           loading={addMutation.isPending}
-          disabled={cantidad < 1 || isUnavailable}
+          disabled={(automatico ? cantidad < 1 : resolvedUnits < 1) || isUnavailable}
         >
           <ShoppingCart size={15} />
           Agregar al carrito

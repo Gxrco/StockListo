@@ -15,10 +15,17 @@ router = APIRouter()
 OperatorOrAdmin = Annotated[CurrentUser, Depends(require_role("ADMIN", "OPERATOR"))]
 
 
+class LotPick(CamelModel):
+    lote_id: uuid.UUID
+    cantidad: int = Field(ge=1, strict=True)
+
+
 class AddItemRequest(CamelModel):
     product_id: uuid.UUID
     cantidad: int = Field(ge=1)
     unit: Literal["unidad", "caja"] = "unidad"
+    lotes: list[LotPick] | None = Field(default=None, min_length=1)
+    permitir_vencido: bool = False
 
 
 class CheckoutRequest(CamelModel):
@@ -64,6 +71,10 @@ async def add_item(cart_id: str, body: AddItemRequest, current_user: OperatorOrA
             unit=body.unit,
             usuario_id=_uuid.UUID(current_user.id),
             usuario_role=current_user.role,
+            lotes=[{"loteId": str(p.lote_id), "cantidad": p.cantidad} for p in body.lotes]
+            if body.lotes is not None
+            else None,
+            permitir_vencido=body.permitir_vencido,
         )
         return {"data": result}
 
