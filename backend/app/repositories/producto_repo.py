@@ -58,7 +58,9 @@ class ProductoRepository(BaseRepository[Producto]):
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total = (await self.session.execute(count_stmt)).scalar_one()
 
-        rows = await self.session.execute(stmt.order_by(Producto.nombre).offset(skip).limit(limit))
+        rows = await self.session.execute(
+            stmt.order_by(Producto.nombre, Producto.id).offset(skip).limit(limit)
+        )
         return list(rows.scalars().all()), total
 
     async def find_with_categoria(self, id: uuid.UUID) -> Producto | None:

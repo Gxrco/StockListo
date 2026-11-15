@@ -128,7 +128,7 @@ async def test_type_filter_precedes_latest_500(
     as_user(admin_user)
     response = await client.get("/api/v1/reports/movements", params={"type": "INGRESO"})
     assert response.status_code == 200
-    assert set(response.json()) == {"data"}
+    assert set(response.json()) == {"data", "meta"}
     rows = response.json()["data"]
     assert rows and all(r["tipo"] == "INGRESO" for r in rows)
     assert {str(p.id) for p in products} <= {r["productoId"] for r in rows}
@@ -182,7 +182,8 @@ async def test_default_shape_and_export_admin_only(
 ) -> None:
     as_user(admin_user)
     body = (await client.get(f"/api/v1/reports/{report}")).json()
-    assert set(body) == {"data"}
+    assert set(body) == {"data", "meta"}
+    assert "nextCursor" in body["meta"]
     if report == "valuation":
         assert set(body["data"]) == {"totalValuacion", "productos", "detalle"}
     else:

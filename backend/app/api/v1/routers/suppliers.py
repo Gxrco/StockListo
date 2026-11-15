@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from app.core.problems import not_found
@@ -32,9 +32,13 @@ class ProveedorUpdate(BaseModel):
 
 
 @router.get("")
-async def list_suppliers(_: AnyAuth) -> dict:
+async def list_suppliers(
+    _: AnyAuth,
+    search: str | None = None,
+    limit: int | None = Query(default=None, ge=1, le=10000),
+) -> dict:
     async with AsyncUnitOfWork() as uow:
-        provs = await uow.proveedores.list_active()
+        provs = await uow.proveedores.list_active(search=search, limit=limit)
         return {
             "data": [
                 {

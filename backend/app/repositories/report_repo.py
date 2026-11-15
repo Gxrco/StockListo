@@ -6,6 +6,7 @@ import base64
 import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Date, Select, cast, func, literal, select, tuple_
@@ -135,6 +136,16 @@ class ReportRepository:
             last = rows[-1]
             next_cursor = encode_cursor(str(last[field]), str(last.get("id", last.get("loteId"))))
         return rows, next_cursor
+
+    async def totals(self, report: str, **filters: Any) -> tuple[int, Decimal | None]:
+        # Aggregate the same filtered query before any cursor predicate or LIMIT.
+        stmt, *_ = self.query(report, **filters)
+        matching = stmt.subquery()
+        columns = [func.count().label("total")]
+        if report == "valuation":
+            columns.append(func.coalesce(func.sum(matching.c.valorTotal), 0).label("value"))
+        result = (await self.session.execute(select(*columns).select_from(matching))).one()
+        return int(result.total), result.value if report == "valuation" else None
 
     async def dashboard(self) -> dict:
         now = datetime.now(UTC)

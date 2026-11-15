@@ -66,7 +66,7 @@ class Solicitud(UUIDMixin, TimestampMixin, Base):
     total_costo_original: Mapped[Decimal | None] = mapped_column(Numeric())
 
     versiones: Mapped[list[SolicitudVersion]] = relationship(
-        order_by="SolicitudVersion.numero", lazy="selectin"
+        order_by="SolicitudVersion.numero", lazy="raise"
     )
 
 
@@ -80,7 +80,7 @@ class SolicitudVersion(UUIDMixin, Base):
     comentario: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     lineas: Mapped[list[SolicitudLinea]] = relationship(
-        order_by="SolicitudLinea.orden", lazy="selectin"
+        order_by="SolicitudLinea.orden", lazy="raise"
     )
 
 

@@ -1,4 +1,4 @@
-"""ADMIN reports; existing JSON shapes and optional pagination metadata."""
+"""ADMIN reports; existing JSON shapes with continuation metadata."""
 
 from __future__ import annotations
 
@@ -49,26 +49,18 @@ def dates(from_: datetime | None, to: datetime | None) -> None:
 
 async def page(report: Report, limit: int | None, cursor: str | None, **filters: object) -> dict:
     defaults = {"stock": 500, "movements": 500, "expiry": None, "valuation": 1000}
+    effective_limit = limit if limit is not None else defaults[report]
     async with AsyncUnitOfWork() as uow:
-        rows, next_cursor = await ReportRepository(uow.session).page(
-            report, limit if limit is not None else defaults[report], cursor, **filters
-        )
+        repo = ReportRepository(uow.session)
+        rows, next_cursor = await repo.page(report, effective_limit, cursor, **filters)
+        total, valuation = await repo.totals(report, **filters)
     data: list | dict = [wire(row) for row in rows]
     if report == "valuation":
-        data = {
-            "totalValuacion": str(sum((r["valorTotal"] for r in rows), Decimal(0)))
-            if rows
-            else "0",
-            "productos": len(rows),
-            "detalle": data,
-        }
-    response = {"data": data}
-    if limit is not None or cursor is not None:
-        response["meta"] = {
-            "limit": limit if limit is not None else defaults[report],
-            "nextCursor": next_cursor,
-        }
-    return response
+        data = {"totalValuacion": str(valuation), "productos": total, "detalle": data}
+    return {
+        "data": data,
+        "meta": {"limit": effective_limit, "nextCursor": next_cursor, "total": total},
+    }
 
 
 @router.get("/stock")

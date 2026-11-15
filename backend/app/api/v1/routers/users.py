@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 
@@ -45,9 +45,16 @@ class UserUpdate(BaseModel):
 
 
 @router.get("")
-async def list_users(_: AdminOnly) -> dict:
+async def list_users(
+    _: AdminOnly,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=50, ge=1, le=200),
+    search: str | None = None,
+    rol: Literal["ADMIN", "OPERATOR", "VIEWER"] | None = None,
+    activo: bool | None = None,
+) -> dict:
     async with AsyncUnitOfWork() as uow:
-        users = await uow.usuarios.list_all()
+        users, total = await uow.usuarios.page(page, limit, search, rol, activo)
         return {
             "data": [
                 {
@@ -58,7 +65,8 @@ async def list_users(_: AdminOnly) -> dict:
                     "activo": u.activo,
                 }
                 for u in users
-            ]
+            ],
+            "meta": {"total": total, "page": page, "limit": limit},
         }
 
 
