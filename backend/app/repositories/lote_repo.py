@@ -14,10 +14,11 @@ class LoteRepository(BaseRepository[Lote]):
     model = Lote
 
     async def get_for_update(self, id: uuid.UUID) -> Lote | None:
+        # FOR NO KEY UPDATE serializes stock writers while allowing FK key-share locks.
         result = await self.session.execute(
             select(Lote)
             .where(Lote.id == id)
-            .with_for_update()
+            .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
@@ -12,6 +11,7 @@ from app.core.problems import invalid_credentials, not_found, validation_error
 from app.db.uow import AsyncUnitOfWork
 from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex
+from app.models.producto import Producto
 from app.schemas.ingress import StockIngressBatchCreate
 
 
@@ -38,7 +38,7 @@ class IngressService:
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
         )
 
-        producto = await self.uow.productos.find_by_id(producto_id)
+        producto = (await self._lock_products({producto_id}))[producto_id]
         if not producto or not producto.activo:
             raise not_found("Producto")
 
@@ -70,7 +70,7 @@ class IngressService:
                 tipo="INGRESO_PENDIENTE",
                 severidad="INFO",
                 detalle=f"Ingreso pendiente: {cantidad_cajas} cajas de {producto.nombre} por {self._usuario_nombre(usuario)}",
-                payload_json=json.dumps(payload),
+                payload=payload,
                 id_usuario_solicitante=usuario_id,
                 id_producto=producto_id,
             )
@@ -89,6 +89,7 @@ class IngressService:
             fecha_vencimiento=fecha_vencimiento,
             numero_factura=numero_factura,
             descripcion=descripcion,
+            locked_product=producto,
         )
         await self.uow.commit()
         return result
@@ -123,6 +124,7 @@ class IngressService:
         units = sum(item[0] for item in totals)
         amount = sum((item[1] for item in totals), Decimal("0"))
         policy = await load_policy(self.uow)
+        locked_products = await self._lock_products({line.producto_id for line in body.lineas})
         if needs_authorization(usuario_role, "INGRESO", units, amount, policy):
             usuario = await self.uow.usuarios.find_by_id(usuario_id)
             if not usuario or not usuario.activo:
@@ -142,28 +144,37 @@ class IngressService:
                 tipo="INGRESO_PENDIENTE",
                 severidad="INFO",
                 detalle=detalle,
-                payload_json=json.dumps(payload),
+                payload=payload,
                 id_usuario_solicitante=usuario_id,
                 id_producto=None,
             )
             result = {"requiresAuthorization": True, "alertaId": str(alerta.id)}
         else:
-            result = await self._execute_batch(body, usuario_id, None)
+            result = await self._execute_batch(body, usuario_id, None, locked_products)
         await self.uow.commit()
         return result
+
+    async def _lock_products(self, product_ids: set[uuid.UUID]) -> dict[uuid.UUID, Producto]:
+        # Ingress creates new lots; only existing products need locks, all before writes.
+        products = {}
+        for product_id in sorted(product_ids):
+            product = await self.uow.productos.get_for_update(product_id)
+            if not product or not product.activo:
+                raise not_found("Producto")
+            products[product_id] = product
+        return products
 
     async def _execute_batch(
         self,
         body: StockIngressBatchCreate,
         usuario_id: uuid.UUID,
         approver_id: uuid.UUID | None,
+        locked_products: dict[uuid.UUID, Producto] | None = None,
     ) -> dict:
         # Validate every line before writing, including dates at approval time.
         await self._validate_batch(body)
-        for producto_id in sorted({line.producto_id for line in body.lineas}):
-            producto = await self.uow.productos.get_for_update(producto_id)
-            if not producto or not producto.activo:
-                raise not_found("Producto")
+        if locked_products is None:
+            locked_products = await self._lock_products({line.producto_id for line in body.lineas})
         results = []
         for line in body.lineas:
             results.append(
@@ -174,6 +185,7 @@ class IngressService:
                     proveedor_id=body.header.proveedor_id,
                     numero_factura=body.header.numero_factura,
                     fecha=body.header.fecha,
+                    locked_product=locked_products[line.producto_id],
                 )
             )
         return {
@@ -243,6 +255,7 @@ class IngressService:
         numero_factura: str | None,
         descripcion: str | None,
         fecha: date | None = None,
+        locked_product: Producto | None = None,
     ) -> dict:
         self._validate_ingress(
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
@@ -251,7 +264,9 @@ class IngressService:
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario
         )
 
-        producto = await self.uow.productos.get_for_update(producto_id)
+        producto = locked_product
+        if producto is None:
+            producto = (await self._lock_products({producto_id}))[producto_id]
         if not producto or not producto.activo:
             raise not_found("Producto")
         if approver_id is not None:

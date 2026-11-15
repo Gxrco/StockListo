@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -9,6 +8,8 @@ from httpx import AsyncClient
 
 from app.db.uow import AsyncUnitOfWork
 from app.models.alerta_sistema import AlertaSistema
+from app.models.categoria import Categoria
+from app.models.producto import Producto
 from app.models.usuario import Usuario
 
 
@@ -30,6 +31,10 @@ async def test_mine_scoping_pagination_and_resolution(
     )
     await uow.commit()
     now = datetime.now(UTC)
+    cat = await uow.categorias.add(Categoria(nombre=str(uuid.uuid4())))
+    product = await uow.productos.add(
+        Producto(codigo=str(uuid.uuid4()), nombre="Arroz", id_categoria=cat.id)
+    )
     own_ids = set()
     for requester, tipo in [
         (operator_user, "INGRESO_PENDIENTE"),
@@ -37,34 +42,47 @@ async def test_mine_scoping_pagination_and_resolution(
         (other, "DESPACHO_PENDIENTE"),
         (operator_user, "STOCK_MINIMO"),
     ]:
-        alert = AlertaSistema(
-            id_usuario_solicitante=requester.id,
-            tipo=tipo,
-            severidad="INFO",
-            detalle="Solicitud de prueba",
-            fecha_evaluacion_dia=date.today(),
-            created_at=now,
-            estado="RECHAZADA",
-            id_usuario_resolutor=admin_user.id,
-            fecha_resolucion=now,
-            motivo_resolucion="Factura incorrecta",
-            payload_json=json.dumps(
+        if tipo == "STOCK_MINIMO":
+            alert = AlertaSistema(
+                tipo=tipo,
+                severidad="INFO",
+                detalle="Stock",
+                fecha_evaluacion_dia=date.today(),
+                created_at=now,
+            )
+            uow.session.add(alert)
+            await uow.session.flush()
+        else:
+            payload = (
                 {
+                    "productoId": str(product.id),
                     "productoNombre": "Arroz",
                     "cantidadCajas": 2,
                     "unidadesPorCaja": 3,
                     "costoUnitario": "1.2500",
+                    "usuarioId": str(requester.id),
                 }
                 if tipo == "INGRESO_PENDIENTE"
                 else {
-                    "items": [{"productoNombre": "Frijol"}],
+                    "items": [],
+                    "productoNombre": "Frijol",
                     "totalUnidades": 4,
                     "totalCosto": "8.0000",
+                    "usuarioId": str(requester.id),
                 }
-            ),
-        )
-        uow.session.add(alert)
-        await uow.session.flush()
+            )
+            alert = await uow.alertas.create_auth_alert(
+                tipo=tipo,
+                severidad="INFO",
+                detalle="Solicitud de prueba",
+                payload=payload,
+                id_usuario_solicitante=requester.id,
+            )
+            alert.created_at = now
+            (await uow.solicitudes.for_alert(alert.id)).created_at = now
+            await uow.alertas.claim_for_resolution(
+                alert.id, "RECHAZADA", admin_user.id, "Factura incorrecta"
+            )
         if requester == operator_user and tipo != "STOCK_MINIMO":
             own_ids.add(str(alert.id))
     await uow.commit()

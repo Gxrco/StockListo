@@ -1,7 +1,6 @@
 """Stock, cost, cumulative returns and real row-lock serialization."""
 
 import asyncio
-import json
 import uuid
 from decimal import Decimal
 
@@ -135,7 +134,7 @@ async def test_queue_replay_no_commit_and_revalidation(uow, admin_user, operator
     assert lot.cantidad_actual == product.stock_actual == 5
     alert = await uow.alertas.find_by_id(uuid.UUID(result["alertaId"]))
     assert alert.tipo == "AJUSTE_PENDIENTE" and alert.id_producto is None
-    payload = json.loads(alert.payload_json)
+    payload = await uow.solicitudes.payload_for_alert(alert.id)
     assert payload["version"] == 2
 
     async def no_commit():
@@ -254,6 +253,10 @@ async def test_concurrent_returns_never_exceed_dispatch_line(two_sessions):
         user_id, line_id, lot_id = user.id, line.id, lot.id
         body = DevolucionCreate(despacho_id=note.id, linea_id=line.id, cantidad=4)
     async with first() as returning:
+        # Hold the rows in the services' lock order (lot, product, line) so the
+        # competing return blocks on the lot exactly as a real concurrent return would.
+        await returning.lotes.get_for_update(lot_id)
+        await returning.productos.get_for_update(product.id)
         await returning.despachos.line_for_update(line_id)
         started = asyncio.Event()
 

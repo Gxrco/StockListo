@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -30,7 +29,8 @@ class AdjustmentService:
             "usuarioId": str(usuario_id),
             **body.model_dump(mode="json", by_alias=True),
         }
-        lot, product, _, _ = await self._resolve(body)
+        locked_rows = await self._resolve(body)
+        lot, product, _, _ = locked_rows
         payload.update(
             loteId=str(lot.id),
             productoId=str(product.id),
@@ -44,12 +44,12 @@ class AdjustmentService:
                 tipo="AJUSTE_PENDIENTE",
                 severidad="INFO",
                 detalle=f"{payload['tipo']}: {body.cantidad} unidades de {product.nombre}"[:500],
-                payload_json=json.dumps(payload),
+                payload=payload,
                 id_usuario_solicitante=usuario_id,
             )
             result = {"requiresAuthorization": True, "alertaId": str(alert.id)}
         else:
-            result = await self.execute_from_payload(payload, None)
+            result = await self.execute_from_payload(payload, None, locked_rows=locked_rows)
         await self.uow.commit()
         return result
 
@@ -59,15 +59,13 @@ class AdjustmentService:
         line = None
         note = None
         if isinstance(body, DevolucionCreate):
-            # Lock line before lot, then product. Dispatch never locks existing lines.
-            line = await self.uow.despachos.line_for_update(body.linea_id)
+            # Read the references first; lock lot, product, then line before any writes.
+            line = await self.uow.session.get(DespachoLinea, body.linea_id)
             if not line or line.id_despacho != body.despacho_id:
                 raise not_found("Línea de despacho")
             note = await self.uow.despachos.get(body.despacho_id)
             if not note or note.estado != "EJECUTADO":
                 raise validation_error("Solo se puede devolver un despacho ejecutado.")
-            if body.cantidad > line.cantidad - line.cantidad_devuelta:
-                raise validation_error("La cantidad supera las unidades pendientes de devolución.")
             lot_id = line.id_lote
         else:
             lot_id = body.lote_id
@@ -77,6 +75,12 @@ class AdjustmentService:
         product = await self.uow.productos.get_for_update(lot.id_producto)
         if not product or not product.activo:
             raise not_found("Producto activo")
+        if isinstance(body, DevolucionCreate):
+            line = await self.uow.despachos.line_for_update(body.linea_id)
+            if not line or line.id_despacho != body.despacho_id:
+                raise not_found("Línea de despacho")
+            if body.cantidad > line.cantidad - line.cantidad_devuelta:
+                raise validation_error("La cantidad supera las unidades pendientes de devolución.")
         if not 0 <= lot.cantidad_actual + body.cantidad <= lot.cantidad_inicial:
             raise validation_error(
                 "El ajuste debe mantener el lote entre cero y su cantidad inicial."
@@ -85,13 +89,21 @@ class AdjustmentService:
             raise validation_error("El stock del producto no puede ser negativo.")
         return lot, product, line, note
 
-    async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID | None) -> dict:
+    async def execute_from_payload(
+        self,
+        payload: dict,
+        approver_id: uuid.UUID | None,
+        *,
+        locked_rows: tuple[Lote, Producto, DespachoLinea | None, Despacho | None] | None = None,
+    ) -> dict:
         if payload.get("version") != 2 or payload.get("tipo") not in ("AJUSTE", "DEVOLUCION"):
             raise validation_error("Payload de ajuste inválido.")
         body = (AjusteCreate if payload["tipo"] == "AJUSTE" else DevolucionCreate).model_validate(
             payload
         )
-        lot, product, line, note = await self._resolve(body)
+        if locked_rows is None:
+            locked_rows = await self._resolve(body)
+        lot, product, line, note = locked_rows
         requester_id = uuid.UUID(payload["usuarioId"])
         requester = await self.uow.usuarios.find_by_id(requester_id)
         if approver_id:

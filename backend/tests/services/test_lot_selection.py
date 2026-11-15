@@ -1,6 +1,5 @@
 """T-20 exact reservations and stale approval resolution (isolated DB/Redis fixtures)."""
 
-import json
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -122,7 +121,7 @@ async def test_approval_reallocates_and_records_actual_note_lines(
             cart_keys[0].split(":")[1], operator_user.id, "OPERATOR", "Bodega"
         )
         alert = await uow.alertas.find_by_id(uuid.UUID(queued["alertaId"]))
-        request = json.loads(alert.payload_json)
+        request = await uow.solicitudes.payload_for_alert(alert.id)
     lots[0].cantidad_actual = 0
     product.stock_actual = 10
     await uow.session.flush()

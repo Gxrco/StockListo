@@ -1,6 +1,5 @@
 """Dispatch note lifecycle, legacy replay and atomic stock linkage."""
 
-import json
 import uuid
 from decimal import Decimal
 
@@ -76,7 +75,7 @@ async def test_queued_note_approval_reuses_header_and_lines(uow, operator_user, 
     assert note.estado == "PENDIENTE"
     assert product.stock_actual == 12
     alert = await uow.alertas.find_by_id(note.id_alerta)
-    payload = json.loads(alert.payload_json)
+    payload = await uow.solicitudes.payload_for_alert(alert.id)
     assert payload["version"] == 2
     # The association must work with just the alert id too.
     del payload["despachoId"]
@@ -96,7 +95,7 @@ async def test_rejection_preserves_stock(uow, operator_user):
     result = await service.checkout(cart_id, operator_user.id, "OPERATOR")
     note = await uow.despachos.get(uuid.UUID(result["despachoId"]))
     alert = await uow.alertas.find_by_id(note.id_alerta)
-    await service.reject_from_payload(json.loads(alert.payload_json))
+    await service.reject_from_payload(await uow.solicitudes.payload_for_alert(alert.id))
     assert note.estado == "RECHAZADO"
     assert note.fecha_ejecucion is None
     assert product.stock_actual == 12
@@ -122,9 +121,10 @@ async def test_v1_replay_creates_note_and_links_original_alert(uow, operator_use
         tipo="DESPACHO_PENDIENTE",
         severidad="INFO",
         detalle="Solicitud anterior",
-        payload_json=json.dumps(payload),
+        payload=payload,
         id_usuario_solicitante=operator_user.id,
     )
+    payload = await uow.solicitudes.payload_for_alert(alert.id)
     result = await service.execute_from_payload(payload, admin_user.id)
     note = await uow.despachos.get(uuid.UUID(result["despachoId"]))
     assert note.id_alerta == alert.id
@@ -147,6 +147,8 @@ async def test_failed_approval_keeps_note_pending(uow, operator_user, admin_user
     product.activo = False
     await uow.session.flush()
     with pytest.raises(Problem):
-        await service.execute_from_payload(json.loads(alert.payload_json), admin_user.id)
+        await service.execute_from_payload(
+            await uow.solicitudes.payload_for_alert(alert.id), admin_user.id
+        )
     assert note.estado == "PENDIENTE"
     assert note.fecha_ejecucion is None

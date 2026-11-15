@@ -18,7 +18,7 @@ from app.models.despacho import Despacho
 from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex as Movimiento
 from app.models.producto import Producto
-from app.repositories.alerta_repo import auth_alert_types
+from app.models.solicitud import Solicitud
 from app.repositories.producto_repo import low_stock_condition
 
 
@@ -259,30 +259,29 @@ class ReportRepository:
                 Movimiento.fecha_movimiento < today + timedelta(days=1),
             )
         )
-        own_requests = (
-            AlertaSistema.id_usuario_solicitante == user_id,
-            AlertaSistema.tipo.in_(auth_alert_types),
-        )
+        own_requests = (Solicitud.id_usuario_solicitante == user_id,)
         counts = await self.session.execute(
-            select(AlertaSistema.estado, func.count().label("total"))
+            select(Solicitud.estado, func.count().label("total"))
             .where(
                 *own_requests,
-                AlertaSistema.created_at >= week_start,
-                AlertaSistema.created_at < week_start + timedelta(days=7),
+                Solicitud.created_at >= week_start,
+                Solicitud.created_at < week_start + timedelta(days=7),
             )
-            .group_by(AlertaSistema.estado)
+            .group_by(Solicitud.estado)
         )
         data["solicitudesSemana"] = {row.estado: row.total for row in counts}
         latest = await self.session.execute(
             select(
                 AlertaSistema.id,
                 AlertaSistema.tipo,
-                AlertaSistema.estado,
+                Solicitud.estado,
                 AlertaSistema.detalle,
-                AlertaSistema.created_at.label("fecha"),
+                Solicitud.created_at.label("fecha"),
             )
+            .select_from(Solicitud)
+            .join(AlertaSistema, Solicitud.id_alerta == AlertaSistema.id)
             .where(*own_requests)
-            .order_by(AlertaSistema.created_at.desc(), AlertaSistema.id.desc())
+            .order_by(Solicitud.created_at.desc(), AlertaSistema.id.desc())
             .limit(5)
         )
         data["ultimasSolicitudes"] = [dict(row) for row in latest.mappings()]

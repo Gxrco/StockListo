@@ -9,7 +9,9 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.alerta_sistema import AlertaSistema
 from app.models.producto import Producto
+from app.models.solicitud import Solicitud
 from app.repositories.base_repo import BaseRepository
+from app.repositories.solicitud_repo import SolicitudRepository
 
 auth_alert_types = ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE", "AJUSTE_PENDIENTE")
 
@@ -35,7 +37,9 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         stmt = (
             select(AlertaSistema)
             .outerjoin(Producto, AlertaSistema.id_producto == Producto.id)
+            .outerjoin(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
             .options(
+                selectinload(AlertaSistema.solicitud),
                 selectinload(AlertaSistema.producto),
                 selectinload(AlertaSistema.usuario_solicitante),
                 selectinload(AlertaSistema.usuario_resolutor),
@@ -44,7 +48,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         if archived:
             stmt = stmt.where(
                 or_(
-                    and_(self._is_auth_type(), AlertaSistema.estado != "PENDIENTE"),
+                    and_(self._is_auth_type(), Solicitud.estado != "PENDIENTE"),
                     and_(
                         self._is_non_auth_type(),
                         or_(
@@ -57,7 +61,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         else:
             stmt = stmt.where(
                 or_(
-                    and_(self._is_auth_type(), AlertaSistema.estado == "PENDIENTE"),
+                    and_(self._is_auth_type(), Solicitud.estado == "PENDIENTE"),
                     and_(
                         self._is_non_auth_type(),
                         AlertaSistema.estado == "PENDIENTE",
@@ -82,11 +86,10 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
     ) -> list[AlertaSistema]:
         stmt = (
             select(AlertaSistema)
-            .where(
-                AlertaSistema.id_usuario_solicitante == usuario_id,
-                self._is_auth_type(),
-            )
+            .join(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
+            .where(Solicitud.id_usuario_solicitante == usuario_id)
             .options(
+                selectinload(AlertaSistema.solicitud),
                 selectinload(AlertaSistema.producto),
                 selectinload(AlertaSistema.usuario_solicitante),
                 selectinload(AlertaSistema.usuario_resolutor),
@@ -108,9 +111,13 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         result = await self.session.execute(
             select(func.count())
             .select_from(AlertaSistema)
+            .outerjoin(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
             .where(
                 AlertaSistema.leida.is_(False),
-                AlertaSistema.estado == "PENDIENTE",
+                or_(
+                    and_(self._is_auth_type(), Solicitud.estado == "PENDIENTE"),
+                    and_(self._is_non_auth_type(), AlertaSistema.estado == "PENDIENTE"),
+                ),
             )
         )
         return int(result.scalar_one())
@@ -138,28 +145,15 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
     async def claim_for_resolution(
         self, alert_id: uuid.UUID, estado: str, resolver_id: uuid.UUID | None, motivo: str | None
     ) -> bool:
-        result = await self.session.execute(
-            update(AlertaSistema)
-            .where(AlertaSistema.id == alert_id, AlertaSistema.estado == "PENDIENTE")
-            .values(
-                estado=estado,
-                id_usuario_resolutor=resolver_id,
-                fecha_resolucion=func.now(),
-                motivo_resolucion=motivo,
-                leida=True,
-            )
-            .returning(AlertaSistema.id)
+        return await SolicitudRepository(self.session).claim_for_resolution(
+            alert_id, estado, resolver_id, motivo
         )
-        return result.scalar_one_or_none() is not None
 
     async def list_expired_requests(self, before: datetime) -> list[AlertaSistema]:
         result = await self.session.execute(
             select(AlertaSistema)
-            .where(
-                self._is_auth_type(),
-                AlertaSistema.estado == "PENDIENTE",
-                AlertaSistema.created_at < before,
-            )
+            .join(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
+            .where(Solicitud.estado == "PENDIENTE", Solicitud.created_at < before)
             .order_by(AlertaSistema.id)
         )
         return list(result.scalars().all())
@@ -167,7 +161,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
     async def set_estado(self, alerta_id: uuid.UUID, estado: str) -> None:
         await self.session.execute(
             update(AlertaSistema)
-            .where(AlertaSistema.id == alerta_id)
+            .where(AlertaSistema.id == alerta_id, self._is_non_auth_type())
             .values(estado=estado, leida=True)
         )
 
@@ -263,24 +257,15 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         tipo: str,
         severidad: str,
         detalle: str,
-        payload_json: str,
+        payload: dict,
         id_usuario_solicitante: uuid.UUID,
         id_producto: uuid.UUID | None = None,
     ) -> AlertaSistema:
-        from datetime import date as _date
-
-        alert_product_id = None if tipo in self.auth_alert_types else id_producto
-        alerta = AlertaSistema(
-            id_producto=alert_product_id,
-            id_usuario_solicitante=id_usuario_solicitante,
+        return await SolicitudRepository(self.session).create(
             tipo=tipo,
             severidad=severidad,
             detalle=detalle,
-            leida=False,
-            estado="PENDIENTE",
-            payload_json=payload_json,
-            fecha_evaluacion_dia=_date.today(),
+            payload=payload,
+            id_usuario_solicitante=id_usuario_solicitante,
+            id_producto=id_producto,
         )
-        self.session.add(alerta)
-        await self.session.flush()
-        return alerta

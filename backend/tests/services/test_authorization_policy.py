@@ -1,6 +1,5 @@
 """Service decisions use the cached database policy and exact monetary totals."""
 
-import json
 import uuid
 from decimal import Decimal
 from unittest.mock import AsyncMock
@@ -72,7 +71,7 @@ async def test_admin_amount_threshold_is_decimal(uow, admin_user, monkeypatch, t
     assert lote.cantidad_actual == (20 if queued else 16)
     if queued:
         alerta = await uow.alertas.find_by_id(uuid.UUID(result["alertaId"]))
-        assert json.loads(alerta.payload_json)["totalCosto"] == "0.4000"
+        assert (await uow.solicitudes.payload_for_alert(alerta.id))["totalCosto"] == "0.4000"
 
 
 @pytest.mark.parametrize(

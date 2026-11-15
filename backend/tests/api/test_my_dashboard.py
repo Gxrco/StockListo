@@ -10,32 +10,36 @@ from app.models.alerta_sistema import AlertaSistema
 @pytest.mark.asyncio
 async def test_my_dashboard_requests(client, uow, as_user, operator_user, admin_user):
     now = datetime.now(UTC)
+
+    async def seed_request(owner, tipo, estado, created, detalle):
+        alert = await uow.alertas.create_auth_alert(
+            tipo=tipo,
+            severidad="INFO",
+            detalle=detalle,
+            payload={"items": [], "usuarioId": str(owner)},
+            id_usuario_solicitante=owner,
+        )
+        request = await uow.solicitudes.for_alert(alert.id)
+        request.created_at = alert.created_at = created
+        if estado != "PENDIENTE":
+            await uow.alertas.claim_for_resolution(alert.id, estado, admin_user.id, None)
+
     for estado in ("PENDIENTE", "APROBADA", "RECHAZADA", "CANCELADA", "VENCIDA"):
-        uow.session.add(
-            AlertaSistema(
-                tipo="INGRESO_PENDIENTE",
-                estado=estado,
-                detalle=estado,
-                fecha_evaluacion_dia=now.date(),
-                created_at=now,
-                id_usuario_solicitante=operator_user.id,
-            )
+        await seed_request(operator_user.id, "DESPACHO_PENDIENTE", estado, now, estado)
+    await seed_request(admin_user.id, "DESPACHO_PENDIENTE", "PENDIENTE", now, "Excluded")
+    await seed_request(
+        operator_user.id, "DESPACHO_PENDIENTE", "PENDIENTE", now - timedelta(days=8), "Excluded"
+    )
+    uow.session.add(
+        AlertaSistema(
+            tipo="STOCK_MINIMO",
+            estado="PENDIENTE",
+            detalle="Excluded",
+            fecha_evaluacion_dia=now.date(),
+            created_at=now,
+            id_usuario_solicitante=operator_user.id,
         )
-    for owner, tipo, created in (
-        (admin_user.id, "DESPACHO_PENDIENTE", now),
-        (operator_user.id, "STOCK_MINIMO", now),
-        (operator_user.id, "INGRESO_PENDIENTE", now - timedelta(days=8)),
-    ):
-        uow.session.add(
-            AlertaSistema(
-                tipo=tipo,
-                estado="PENDIENTE",
-                detalle="Excluded",
-                fecha_evaluacion_dia=created.date(),
-                created_at=created,
-                id_usuario_solicitante=owner,
-            )
-        )
+    )
     await uow.commit()
     as_user(operator_user)
     response = await client.get("/api/v1/reports/my-dashboard")

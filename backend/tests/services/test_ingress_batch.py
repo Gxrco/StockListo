@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -124,7 +123,7 @@ async def test_operator_one_request_approval_eight_lines(
     result = await IngressService(uow).register_batch(body, operator_user.id, "OPERATOR")
     assert await counts(uow, batch_product.id) == (0, 0)
     alert = await uow.alertas.find_by_id(uuid.UUID(result["alertaId"]))
-    payload = json.loads(alert.payload_json)
+    payload = await uow.solicitudes.payload_for_alert(alert.id)
     assert payload["version"] == 2
     assert payload["tipo"] == "INGRESO_LOTE"
     assert len(payload["lineas"]) == 8
@@ -141,7 +140,7 @@ async def test_expired_approval_writes_nothing(
     body = StockIngressBatchCreate.model_validate(invoice(batch_product.id))
     result = await IngressService(uow).register_batch(body, operator_user.id, "OPERATOR")
     alert = await uow.alertas.find_by_id(uuid.UUID(result["alertaId"]))
-    payload = json.loads(alert.payload_json)
+    payload = await uow.solicitudes.payload_for_alert(alert.id)
     payload["lineas"][-1]["fechaVencimiento"] = (date.today() - timedelta(days=1)).isoformat()
     with patch.object(uow, "commit", new_callable=AsyncMock) as commit:
         with pytest.raises(Problem) as exc:
@@ -149,7 +148,10 @@ async def test_expired_approval_writes_nothing(
         assert getattr(exc.value, "type", None) == "validation_error"
         commit.assert_not_awaited()
     assert await counts(uow, batch_product.id) == (0, 0)
-    alert.payload_json = json.dumps(payload)
+    solicitud = await uow.solicitudes.for_alert(alert.id)
+    solicitud.versiones[0].lineas[-1].fecha_vencimiento = date.fromisoformat(
+        payload["lineas"][-1]["fechaVencimiento"]
+    )
     await uow.commit()
     as_user(admin_user)
     response = await client.post(f"/api/v1/alerts/{alert.id}/approve")
@@ -175,7 +177,7 @@ async def test_v1_still_approves(uow, batch_product, operator_user, admin_user, 
         descripcion=None,
     )
     alert = await uow.alertas.find_by_id(uuid.UUID(result["alertaId"]))
-    assert "version" not in json.loads(alert.payload_json)
+    assert "version" not in await uow.solicitudes.payload_for_alert(alert.id)
     as_user(admin_user)
     response = await client.post(f"/api/v1/alerts/{alert.id}/approve")
     assert response.status_code == 200

@@ -70,7 +70,7 @@ async def test_authorization_requests_escape_dedup(uow, alert_product, admin_use
             tipo="DESPACHO_PENDIENTE",
             severidad="WARNING",
             detalle="request",
-            payload_json="{}",
+            payload={"items": [], "usuarioId": str(admin_user.id)},
             id_usuario_solicitante=admin_user.id,
             id_producto=alert_product.id,
         )
