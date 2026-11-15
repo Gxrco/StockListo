@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>StockListo</title>
+  <rect width="128" height="128" fill="#025864" />
+  <g fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="36" y="32" width="56" height="28" rx="4" />
+    <path d="M64 32v10" />
+    <rect x="36" y="68" width="56" height="28" rx="4" />
+  </g>
+  <path d="m54 81 7 7 13-13" fill="none" stroke="#00D47E" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
