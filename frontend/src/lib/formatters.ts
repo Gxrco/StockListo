@@ -72,3 +72,18 @@ export function formatDateTime(iso: string): string {
     day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
+
+export interface LotLabelData {
+  loteId: string;
+  numeroFactura?: string | null;
+  fechaVencimiento?: string | null;
+  fechaIngreso?: string | null;
+}
+
+export function lotLabel(lot: LotLabelData): string {
+  const identity = lot.numeroFactura?.trim()
+    ? `Fact. ${lot.numeroFactura.trim()}`
+    : lot.fechaIngreso ? `Ingreso ${formatDate(lot.fechaIngreso)}` : `Lote ${lot.loteId.slice(0, 8)}`;
+  if (!lot.numeroFactura?.trim() && !lot.fechaIngreso && !lot.fechaVencimiento) return identity;
+  return `${identity} · ${lot.fechaVencimiento ? `vence ${formatDate(lot.fechaVencimiento)}` : "sin vencimiento"}`;
+}

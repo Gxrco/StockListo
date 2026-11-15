@@ -4,7 +4,7 @@ import { toast } from "@/components/ui/Toast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
-import { currency, decimalMul } from "@/lib/formatters";
+import { currency, decimalMul, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
 import { usePhoneLayout } from "@/components/ui/usePhoneLayout";
 import { Input } from "@/components/ui/Input";
@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { despachoEstados, type DespachoHeader } from "./Despachos";
 
-interface DespachoLinea {
+interface DespachoLinea extends LotLabelData {
   id: string; productoNombre: string; loteId: string; fechaVencimiento: string | null;
   cantidadDevuelta: number; cantidadRetornable: number;
   cantidad: number; unidadPresentacion: string; cantidadPresentacion: number; costoUnitario: string;
@@ -67,8 +67,7 @@ export default function DespachoDetalle() {
       {note.lineas.map(line => <li key={line.id} className="min-w-0 break-words rounded-card border border-gray-200 p-4 space-y-3">
         <h2 className="font-semibold">{line.productoNombre}</h2>
         <dl className="space-y-2 text-sm">
-          <div><dt>Lote</dt><dd className="font-mono">{line.loteId.slice(0, 8)}</dd></div>
-          <div><dt>Vencimiento</dt><dd>{line.fechaVencimiento ?? "Sin vencimiento"}</dd></div>
+          <div><dt>Lote</dt><dd>{lotLabel(line)}</dd></div>
           <div><dt>Presentación</dt><dd>{presentation(line)}</dd></div>
           <div><dt>Unidades</dt><dd>{line.cantidad}</dd></div>
           <div><dt>Costo unitario</dt><dd>{currency(line.costoUnitario)}</dd></div>
@@ -80,7 +79,7 @@ export default function DespachoDetalle() {
     <table className="w-full text-sm border-collapse">
       <thead><tr>{["Producto", "Lote y vencimiento", "Presentación", "Unidades", "Costo unitario", "Costo total"].map(label => <th scope="col" className="text-left border-b p-2" key={label}>{label}</th>)}</tr></thead>
       <tbody>{note.lineas.map(line => <tr key={line.id}>
-        <td className="p-2">{line.productoNombre}</td><td className="p-2"><span className="font-mono">{line.loteId.slice(0, 8)}</span><p className="mt-1 text-xs text-gray-500">{line.fechaVencimiento ? `Vence: ${line.fechaVencimiento}` : "Sin vencimiento"}</p></td>
+        <td className="p-2">{line.productoNombre}</td><td className="p-2">{lotLabel(line)}</td>
         <td className="p-2">{presentation(line)}</td>
         <td className="p-2">{line.cantidad}</td><td className="p-2">{currency(line.costoUnitario)}</td>
         <td className="p-2">{currency(decimalMul(line.costoUnitario, line.cantidad))}</td>
@@ -120,7 +119,7 @@ function ReturnForm({ despachoId, line }: { despachoId: string; line: DespachoLi
     onError: e => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo registrar la devolución"),
   });
   return <div className="border-t pt-3 space-y-2">
-    <p>{line.productoNombre} · Lote {line.loteId.slice(0, 8)} · Devueltas: {line.cantidadDevuelta} · Pendientes de devolución: {remaining}</p>
+    <p>{line.productoNombre} · {lotLabel(line)} · Devueltas: {line.cantidadDevuelta} · Pendientes de devolución: {remaining}</p>
     {remaining > 0 && <Button onClick={() => setOpen(!open)} aria-expanded={open}>Registrar devolución</Button>}
     {open && remaining > 0 && <form className="space-y-3" onSubmit={e => { e.preventDefault(); mutation.mutate(); }}>
       <Input label="Cantidad a devolver" type="number" inputMode="numeric" required min={1} max={remaining} step="1" value={cantidad} onChange={e => setCantidad(Number(e.target.value))} />

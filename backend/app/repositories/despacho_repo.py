@@ -152,7 +152,7 @@ class DespachoRepository:
     async def detail(self, row: Despacho) -> dict:
         lines = (
             await self.session.execute(
-                select(DespachoLinea, Producto.nombre, Lote.fecha_vencimiento)
+                select(DespachoLinea, Producto.nombre, Lote)
                 .join(Producto, Producto.id == DespachoLinea.id_producto)
                 .join(Lote, Lote.id == DespachoLinea.id_lote)
                 .where(DespachoLinea.id_despacho == row.id)
@@ -167,7 +167,11 @@ class DespachoRepository:
                     "productoId": str(line.id_producto),
                     "productoNombre": name,
                     "loteId": str(line.id_lote),
-                    "fechaVencimiento": expiry.isoformat() if expiry else None,
+                    "numeroFactura": lot.numero_factura,
+                    "fechaVencimiento": lot.fecha_vencimiento.isoformat()
+                    if lot.fecha_vencimiento
+                    else None,
+                    "fechaIngreso": lot.fecha_ingreso.isoformat(),
                     "cantidad": line.cantidad,
                     "cantidadDevuelta": line.cantidad_devuelta,
                     "cantidadRetornable": line.cantidad - line.cantidad_devuelta,
@@ -175,6 +179,6 @@ class DespachoRepository:
                     "cantidadPresentacion": line.cantidad_presentacion,
                     "costoUnitario": str(line.costo_unitario),
                 }
-                for line, name, expiry in lines
+                for line, name, lot in lines
             ],
         }

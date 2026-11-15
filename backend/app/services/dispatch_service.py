@@ -68,7 +68,8 @@ for _, lot in ipairs(lots) do
         if item.unit == 'caja' then units = count * lot.unidadesPorCaja end
         table.insert(reserved, {loteId=lot.loteId, cantidad=units,
             costoUnitario=lot.costoUnitario, unidadesPorCaja=lot.unidadesPorCaja,
-            cantidadPresentacion=count})
+            cantidadPresentacion=count, numeroFactura=lot.numeroFactura,
+            fechaVencimiento=lot.fechaVencimiento, fechaIngreso=lot.fechaIngreso})
         remaining = remaining - count
         total = total + units
     end
@@ -111,6 +112,16 @@ end
 """
 
 
+def _lot_labels(lot: Lote | None) -> dict:
+    return {
+        "numeroFactura": lot.numero_factura if lot else None,
+        "fechaVencimiento": lot.fecha_vencimiento.isoformat()
+        if lot and lot.fecha_vencimiento
+        else None,
+        "fechaIngreso": lot.fecha_ingreso.isoformat() if lot else None,
+    }
+
+
 class DispatchService:
     def __init__(self, uow: AsyncUnitOfWork) -> None:
         self.uow = uow
@@ -139,6 +150,17 @@ class DispatchService:
             Awaitable[dict], self.redis.hgetall(ITEMS_KEY.format(cart_id=cart_id))
         )
         items = [json.loads(v) for v in items_raw.values()]
+        # Redis snapshots created before lot labels remain readable.
+        labels_by_id = {}
+        for item in items:
+            for lot in item["lotes"]:
+                if not {"numeroFactura", "fechaVencimiento", "fechaIngreso"} <= lot.keys():
+                    lot_id = lot["loteId"]
+                    if lot_id not in labels_by_id:
+                        row = await self.uow.lotes.find_by_id(uuid.UUID(lot_id))
+                        labels_by_id[lot_id] = _lot_labels(row)
+                    for key, value in labels_by_id[lot_id].items():
+                        lot.setdefault(key, value)
         expires_at = await self._expires_at(cart_id)
         return {**meta, "cartId": cart_id, "items": items, "expiresAt": expires_at}
 
@@ -208,6 +230,7 @@ class DispatchService:
         candidates = [
             {
                 "loteId": str(lote.id),
+                **_lot_labels(lote),
                 "cantidad": lote.cantidad_actual,
                 "unidadesPorCaja": lote.unidades_por_caja,
                 "costoUnitario": str(lote.costo_unitario),
@@ -496,7 +519,9 @@ class DispatchService:
         total = Decimal("0")
         for item in payload["items"]:
             product = products[item["productoId"]]
-            original = item["lotes"]
+            original = [
+                {**_lot_labels(rows.get(entry["loteId"])), **entry} for entry in item["lotes"]
+            ]
             needed = item["cantidad"]
             boxes = not original and item.get("unit") == "caja"
 
@@ -541,6 +566,7 @@ class DispatchService:
                 actual.append(
                     {
                         "loteId": lot_id,
+                        **_lot_labels(row),
                         "cantidad": count,
                         "costoUnitario": str(row.costo_unitario),
                         "unidadesPorCaja": row.unidades_por_caja,

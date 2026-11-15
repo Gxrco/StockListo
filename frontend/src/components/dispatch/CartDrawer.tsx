@@ -4,14 +4,14 @@ import { X, ShoppingCart, AlertTriangle, CheckCircle2 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
-import { currency, decimalAdd, decimalMul } from "@/lib/formatters";
+import { currency, decimalAdd, decimalMul, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { toast } from "@/components/ui/Toast";
 
 type StoredLine = ReturnType<typeof useCartStore.getState>["items"][number];
 type DispatchLine = Omit<StoredLine, "lotes"> & {
   cantidadSolicitada?: number;
-  lotes: Array<StoredLine["lotes"][number] & { unidadesPorCaja?: number; cantidadPresentacion?: number }>;
+  lotes: Array<StoredLine["lotes"][number] & LotLabelData & { unidadesPorCaja?: number; cantidadPresentacion?: number }>;
 };
 const lineCost = (item: StoredLine) => item.lotes.reduce(
   (sum, lot) => decimalAdd(sum, decimalMul(lot.costoUnitario, lot.cantidad)), "0",
@@ -49,7 +49,7 @@ function CartLine({ item, cartId, onRemoved, onError }: {
 
       <ul className="mt-2 text-xs text-gray-500 space-y-1">
         {item.lotes.map((lot) => <li key={lot.loteId}>
-          Lote {lot.loteId}: {lot.cantidad} unidades
+          {lotLabel(lot)}: {lot.cantidad} unidades
           {lot.unidadesPorCaja != null && ` · ${lot.unidadesPorCaja} uds/caja`}
           {lot.cantidadPresentacion != null && ` · ${lot.cantidadPresentacion} ${item.unit === "caja" ? "cajas" : "unidades"}`}
           {` · ${currency(lot.costoUnitario)} por unidad`}

@@ -60,7 +60,7 @@ it.each([
   expect(await screen.findByText(wording, { selector: "dd" })).toBeInTheDocument();
   expect(screen.getByText(label, { selector: "span" })).toHaveClass(color);
 });
-it("abbreviates lots and pluralizes presentations", async () => {
+it("labels legacy lots with formatted expiry and pluralizes presentations", async () => {
   const loteId = "12345678-abcd-4321-abcd-123456789012";
   vi.mocked(api.get).mockResolvedValue({ data: { ...header, lineas: [
     ["unidad", 1], ["unidad", 2], ["caja", 1], ["caja", 3],
@@ -69,8 +69,7 @@ it("abbreviates lots and pluralizes presentations", async () => {
   expect(await screen.findByText("1 unidad")).toBeInTheDocument();
   for (const text of ["2 unidades", "1 caja", "3 cajas"]) expect(screen.getByText(text)).toBeInTheDocument();
   expect(screen.queryByText(loteId)).not.toBeInTheDocument();
-  expect(screen.getAllByText("12345678")).toHaveLength(4);
-  expect(screen.getAllByText("Vence: 2027-12-31")).toHaveLength(4);
+  expect(screen.getAllByText("Lote 12345678 · vence 31 dic 2027")).toHaveLength(4);
   for (const text of ["StockListo", "Nota de despacho #42", "Entregado por", "Recibido por"]) expect(screen.getByText(text)).toBeInTheDocument();
 });
 
