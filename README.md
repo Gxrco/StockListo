@@ -78,14 +78,14 @@ Espera ~30 s a que las migraciones corran y abre:
 |---|---|
 | `backend/app/**.py` | Nada. `uvicorn --reload` lo detecta. |
 | `frontend/src/**` | Nada. HMR de Vite. |
-| `backend/tests/**` | No está montado: queda horneado por `COPY . .`. `dcl up -d --build api` antes de `dcl exec api pytest`. |
-| `backend/pyproject.toml` (secciones `[tool.*]`: ruff/mypy/pytest) | No está montado: `dcl up -d --build api` antes de ejecutar `ruff`, `mypy` o `pytest` en la API. |
+| `backend/tests/**` | Está montado: `dcl exec api pytest` usa los cambios al momento. |
+| `backend/pyproject.toml` (secciones `[tool.*]`: ruff/mypy/pytest) | Está horneado: `dcl up -d --build` antes de ejecutar las herramientas. |
 | `backend/pyproject.toml` (dependencias) | `up -d --build api worker beat migrate` |
 | `frontend/package.json` y demás archivos fuera de los montajes | `up -d --build web`. Solo se montan `src`, `index.html`, `vite.config.ts` y `tsconfig.json`. |
 | Un archivo de migración | `docker compose -f infra/docker-compose.yml run --rm migrate` |
 | `infra/.env` | `up -d` (recrea los contenedores) |
 
-En el backend solo se montan `backend/app` y `backend/alembic`; el resto queda
+En el backend se montan `backend/app`, `backend/alembic` y `backend/tests`; el resto queda
 horneado en la imagen. Los alias `dcl` y `dcp` se definen en «Comandos habituales».
 
 Las tareas Celery (`worker`, `beat`) también montan el código y se reinician con el
@@ -117,11 +117,10 @@ CORS_ORIGINS=https://tu-dominio.com
 docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --build
 ```
 
-Compose solo exige `POSTGRES_PASSWORD` y `REDIS_PASSWORD` con `:?`: rechaza
-valores ausentes o vacíos, pero acepta los placeholders no vacíos de `.env.example`.
-Nada comprueba `JWT_SECRET` ni `BOOTSTRAP_ADMIN_PASSWORD`; si faltan, el backend usa
-`change-me` y `Admin1234!`, respectivamente. Copiar la plantilla no activa la guarda
-ni sustituye la revisión manual de los cinco valores.
+Compose exige los cuatro secretos (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`,
+`JWT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD`): si alguno falta o está vacío, el stack
+no arranca. Los placeholders no vacíos de `.env.example` **no se detectan**;
+copiar la plantilla no sustituye la revisión manual de secretos y `CORS_ORIGINS`.
 
 La app queda en `http://<host>:${HTTP_PORT:-80}`.
 Swagger (`/api/docs`) y ReDoc (`/api/redoc`) también son accesibles en producción:
@@ -136,12 +135,17 @@ FastAPI los registra siempre y nginx redirige todo `/api/` a la API.
 | Puertos publicados | `5173`, `8000`, `5432`, `6379` | Solo `HTTP_PORT` |
 | Usuario del backend | root | `stocklisto`, no privilegiado |
 | Redis | Sin contraseña | `requirepass` obligatorio |
-| Secretos faltantes | Usa defaults | Solo falla por `POSTGRES_PASSWORD` / `REDIS_PASSWORD` ausentes o vacíos; acepta placeholders y no valida JWT ni contraseña del admin |
+| Secretos faltantes | Usa defaults | Falla si falta o está vacío cualquiera de los cuatro secretos; acepta placeholders |
 | API | `--reload`, 1 proceso | `--workers ${API_WORKERS:-2}` |
 | Logs | Sin límite | Rotados, 10 MB × 3 |
 
 `docker-compose.prod.yml` habla HTTP plano a propósito. Pon TLS delante (un proxy
-inverso o un balanceador que termine HTTPS).
+inverso o un balanceador que termine HTTPS). Configura uvicorn con
+`--forwarded-allow-ips` para confiar en el proxy y aplicar los límites por IP real
+del cliente; sin ello, todos comparten la IP de nginx.
+
+El stack fue probado de extremo a extremo: fallback de la SPA, API vía nginx,
+gzip, assets con caché `immutable` y migraciones desde una base vacía.
 
 ### Migraciones en el despliegue
 
@@ -165,12 +169,14 @@ Un solo archivo, `infra/.env`, sirve a los dos stacks. La plantilla comentada es
 | `POSTGRES_USER` / `POSTGRES_DB` | `stocklisto` | |
 | `POSTGRES_PASSWORD` | `stocklisto` | **Obligatoria en prod** |
 | `REDIS_PASSWORD` | `stocklisto-redis-change-me` | Sin efecto en local. **Obligatoria en prod** |
-| `JWT_SECRET` | placeholder | `openssl rand -hex 32` |
+| `JWT_SECRET` | placeholder | **Obligatoria en prod**. Generar con `openssl rand -hex 32`. |
 | `JWT_ACCESS_TTL_MIN` | `30` | Vida del access token |
 | `JWT_REFRESH_TTL_DAYS` | `7` | Vida del refresh token |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:8000` | Separadas por coma |
-| `STOCK_LOCK_TTL_SEC` | `900` | TTL del carrito en Redis |
-| `BOOTSTRAP_ADMIN_PASSWORD` | `Admin1234!` | Solo se lee en `0002_seed_admin` |
+| `STOCK_LOCK_TTL_SEC` | `900` | TTL del carrito y sus reservas; se renueva al escribir. |
+| `REQUEST_EXPIRY_DAYS` | `7` | Vencimiento automático de solicitudes pendientes. |
+| `RATE_LIMIT_ENABLED` | `true` | `false` desactiva los límites en la API; útil para pruebas locales. |
+| `BOOTSTRAP_ADMIN_PASSWORD` | `Admin1234!` | **Obligatoria en prod**. Solo se lee en `0002_seed_admin`. |
 | `CURRENCY_SYMBOL` | `Q` | El backend la declara pero no la lee. El frontend usa `VITE_CURRENCY_SYMBOL` (default `Q`), que ningún compose ni `.env.example` establece. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | vacío | Solo activa `FastAPIInstrumentor.instrument_app`; no hay exporter ni `TracerProvider` configurados, así que establecerla actualmente no tiene efecto visible. |
 | `DEBUG` | `false` (backend) | Ambos compose la fuerzan: `true` en local, `false` en prod; `.env` no la cambia en Docker. En ejecución nativa activa el SQL echo de SQLAlchemy (y el logging de depuración). |
@@ -225,11 +231,16 @@ dcl exec api mypy app
 dcl exec api pytest
 ```
 
-`dcl exec api pytest` ejecuta las pruebas horneadas en la imagen: tras editar
-`backend/tests/` o su configuración, ejecuta `dcl up -d --build api`. Usa la base de
-desarrollo `stocklisto` (salvo que cambies `POSTGRES_DB`), con sus filas existentes
-visibles. Cada prueba que accede a la BD usa una transacción externa que se revierte
-al terminar; sus escrituras no persisten, aunque el servicio haga `commit`.
+`dcl exec api pytest` usa código y pruebas montados, y una BD aislada
+`stocklisto_test`: el compose local fija `TEST_DATABASE_URL`; pytest la crea si falta
+y aplica las migraciones automáticamente. Sin esa variable, usa `DATABASE_URL`
+si ya termina en `_test`, o añade ese sufijo. No usa la BD de desarrollo.
+Las pruebas revierten sus transacciones; las de concurrencia usan conexiones y
+commits reales y limpian sus filas al terminar.
+
+`pyproject.toml` está horneado, tanto dependencias como configuración de herramientas:
+tras cambiarlo, ejecuta `dcl up -d --build`. Reconstruye los cuatro servicios del
+backend; reconstruir solo `api` deja `worker`, `beat` y `migrate` con la imagen anterior.
 
 Calidad del frontend, en el host con **Node.js 20+**, desde `frontend/`:
 
@@ -239,7 +250,10 @@ npm ci
 npm run typecheck
 npm run lint
 npm test
+npm run build
 ```
+
+ESLint exige cero errores y un máximo de **24 warnings** (`--max-warnings 24`).
 
 ---
 
@@ -286,13 +300,13 @@ Nota: `localhost` funciona aquí porque el compose local publica los puertos de 
 backend/
   app/
     api/v1/routers/   Capa HTTP — validación y serialización, sin lógica de negocio
-    services/         auth_service, ingress_service, dispatch_service
+    services/         auth_service, ingress_service, dispatch_service, adjustment_service
     repositories/     Consultas SQLAlchemy async (Repository Pattern)
     models/           ORM: Producto, Lote, MovimientoKardex, AlertaSistema, ...
     schemas/          DTOs Pydantic (CamelModel → camelCase en el cable)
     db/               Session factory async + AsyncUnitOfWork
     core/             config, JWT + argon2, RFC 7807, structlog
-    tasks/            Celery: low_stock, expiring_lots, cart_audit
+    tasks/            Celery: low_stock, expiring_lots, cart_audit, request_expiry
     main.py           App factory, middleware, exception handlers
   tests/              pytest: conftest.py + api/ + services/
   alembic/            Migraciones versionadas
@@ -301,7 +315,8 @@ backend/
 frontend/
   src/
     pages/            Login, Dashboard, Inventario, Ingreso, Despacho, Kardex,
-                      Alertas, Reportes, Usuarios, Configuracion
+                      Alertas, Reportes, Usuarios, Configuracion, MisSolicitudes,
+                      Despachos, DespachoDetalle (imprimible)
     components/       ingress/, dispatch/, layout/, ui/
     stores/           Zustand: auth (localStorage), cart (sessionStorage), alerts
     lib/              Cliente API (auto-refresh en 401 + parseo RFC 7807), formatters
@@ -329,7 +344,10 @@ infra/
 - **RFC 7807** — todos los errores pasan por `core/problems.py`. El frontend ramifica
   sobre `problem.type`.
 - **Carrito en Redis** — los carritos de despacho viven solo en Redis
-  (`cart:{id}:meta`, `cart:{id}:items`) con TTL `STOCK_LOCK_TTL_SEC`. No hay tabla.
+  (`cart:{id}:meta`, `cart:{id}:items`, `cart:{id}:reservas`) con TTL
+  `STOCK_LOCK_TTL_SEC`. Las reservas por lote (`reserva:lote:{id}`) son atómicas y
+  descuentan la disponibilidad para otros carritos. Solo el dueño o ADMIN opera el
+  carrito. No hay tabla; las escrituras de stock bloquean filas en PostgreSQL.
 
 ---
 
@@ -339,9 +357,11 @@ infra/
 |---|---|
 | **Producto** | `codigo` único, `stock_actual` y `costo_promedio_ponderado` materializados por los servicios dentro de la UoW. `id_categoria` obligatoria. |
 | **Lote** | Una fila por ingreso. `cantidad_inicial`, `cantidad_actual`, `unidades_por_caja`, `costo_total`, `costo_unitario`, `fecha_vencimiento`, `numero_factura`. `CHECK (0 <= cantidad_actual <= cantidad_inicial)`. |
-| **MovimientoKardex** | Append-only. `tipo` ∈ `INGRESO`, `DESPACHO`. `cantidad` con signo, `saldo_post_movimiento`, `id_usuario`, `id_usuario_autoriza`, `referencia`. |
-| **AlertaSistema** | Dos cosas en una tabla: alertas de sistema (`STOCK_MINIMO`, `VENCIMIENTO`, generadas por Celery) y solicitudes de autorización (`INGRESO_PENDIENTE`, `DESPACHO_PENDIENTE`, con la operación completa en `payload_json`). |
-| **ConfiguracionSistema** | Fila única. ⚠️ Se escribe pero **nadie la lee** — ver `plan.md` § T-05 / § T-09. |
+| **MovimientoKardex** | Append-only. `tipo` ∈ `INGRESO`, `DESPACHO`, `AJUSTE`, `DEVOLUCION`. `cantidad` con signo, `saldo_post_movimiento`, `id_usuario`, `id_usuario_autoriza`, `referencia`, `id_lote`, `id_despacho`. |
+| **AlertaSistema** | Dos cosas en una tabla: alertas de sistema (`STOCK_MINIMO`, `VENCIMIENTO`, generadas por Celery) y solicitudes de autorización (`INGRESO_PENDIENTE`, `DESPACHO_PENDIENTE`, `AJUSTE_PENDIENTE`, con la operación completa en `payload_json`). Estados de solicitud: `PENDIENTE`, `APROBADA`, `RECHAZADA`, `CANCELADA`, `VENCIDA`; de sistema: `PENDIENTE`, `RESUELTA`. Guarda solicitante, resolutor, fecha y motivo de resolución. |
+| **Despacho** | Nota numerada con destino, observaciones, unidades, costo, solicitante y autorizador. Estado `EJECUTADO`, `PENDIENTE` o `RECHAZADO`; enlaza la solicitud y los movimientos. |
+| **DespachoLinea** | Producto, lote, cantidad en unidades, presentación, costo unitario y `cantidad_devuelta` (`0 <= cantidad_devuelta <= cantidad`). |
+| **ConfiguracionSistema** | Fila única (`id = 1`); gobierna alertas y autorizaciones. La política se cachea en Redis y se invalida al guardar configuración. |
 
 El dominio está en español (`producto`, `lote`, `despacho`, `cantidad`) y se mantiene
 así. El cable es camelCase; Python es snake_case.
@@ -353,43 +373,88 @@ así. El cable es camelCase; Python es snake_case.
 ### Ingreso — `POST /api/v1/stock-ingress`
 
 Entra `(cantidadCajas, unidadesPorCaja)` más **exactamente uno** de `costoTotal` o
-`costoUnitario`; el servicio deriva el otro. El stock se guarda siempre en unidades
-base (`cantidadCajas × unidadesPorCaja`).
+`costoUnitario`; el servicio deriva el otro. El stock se guarda en unidades base.
+ADMIN ejecuta; OPERATOR encola si Configuración → Autorizaciones exige autorización
+de ingreso. Ejecutar crea el lote, añade `INGRESO` al Kardex, recalcula el costo
+promedio ponderado y sube el stock. Encolar crea `INGRESO_PENDIENTE` sin tocar stock.
 
-- **ADMIN** → ejecuta ya: crea `Lote`, añade fila `INGRESO` al Kardex, recalcula el
-  costo promedio ponderado y sube `stock_actual`.
-- **Otro rol** → no toca stock. Crea una alerta `INGRESO_PENDIENTE` con la petición
-  completa en `payload_json`. Responde `{"requiresAuthorization": true, "alertaId": …}`.
-
-Una petición = un producto = un lote. No hay ingreso multilínea por factura todavía.
+El asistente permite una factura multilínea, añadir/editar/quitar líneas y crear un
+producto en línea. `POST /api/v1/stock-ingress/batch` recibe cabecera (proveedor,
+factura, fecha opcional) y de 1 a 100 líneas: ejecuta todo en una transacción o crea
+una sola solicitud por factura. Una línea inválida revierte todo.
 
 ### Despacho — carrito en Redis
 
-1. `POST /dispatch-carts` crea el carrito.
-2. `POST /dispatch-carts/{id}/items` reparte la cantidad entre los lotes activos en
-   orden **FEFO** (`fecha_vencimiento ASC NULLS LAST, fecha_ingreso ASC`). El reparto
-   es automático; el usuario no elige el lote.
-3. `POST /dispatch-carts/{id}/checkout`:
-   - **ADMIN** → descuenta cada lote y el producto, añade una fila `DESPACHO` por lote
-     (cantidad negativa) y reevalúa las alertas `STOCK_MINIMO`.
-   - **Otro rol** → crea una alerta `DESPACHO_PENDIENTE` con la foto del carrito y
-     libera el carrito. El stock no se toca hasta la aprobación.
+1. `POST /api/v1/dispatch-carts` crea el carrito. Añadir ítems reserva stock por lote
+   de forma atómica; disponibilidad = stock del lote menos reservas vigentes.
+2. El reparto por defecto es **FEFO**: lotes activos y no vencidos, primero por
+   vencimiento y luego por ingreso. Las cajas se convierten con las unidades por
+   caja de cada lote. También se pueden elegir lotes manualmente; la UI avisa si
+   se omite uno que vence antes. Solo ADMIN puede permitir lotes vencidos.
+3. `POST /api/v1/dispatch-carts/{id}/checkout` recibe destino y observaciones
+   opcionales. Ejecuta o encola según configuración y umbrales. Ejecutar bloquea
+   lotes y productos, descuenta stock, añade `DESPACHO` por lote al Kardex y libera
+   reservas. Encolar crea `DESPACHO_PENDIENTE`, elimina el carrito y deja el stock intacto.
+
+Ambos caminos crean una nota numerada: `EJECUTADO` o `PENDIENTE`. En `/despachos`
+ADMIN ve todas y OPERATOR las propias; `/despachos/:id` muestra la nota imprimible.
+La aprobación ejecuta la nota; rechazo, cancelación o vencimiento la dejan `RECHAZADO`.
 
 ### Autorización — `POST /api/v1/alerts/{id}/approve|reject`
 
-Solo ADMIN. Aprobar lee `payload_json` y llama a `IngressService.execute_from_payload`
-o `DispatchService.execute_from_payload` con el id del aprobador (queda en
-`id_usuario_autoriza`), y luego marca la alerta como `APROBADA`.
+Solo ADMIN aprueba o rechaza. La resolución y el movimiento de stock son una sola
+transacción: una solicitud se ejecuta una única vez, incluso con aprobaciones
+simultáneas. Se registra quién autorizó, cuándo y el motivo de resolución.
+
+El detalle (`GET /api/v1/alerts/{id}/detail`, ADMIN o solicitante) muestra líneas,
+totales y previsualización. Al aprobar un despacho se revalidan productos y lotes;
+si los lotes originales ya no cubren la cantidad, se reasignan por FEFO. La UI
+muestra los cambios; si falta stock real, la operación falla sin cambios parciales.
+La UI exige **motivo de rechazo** (la API aún lo admite como opcional).
+
+El solicitante sigue sus operaciones en `/mis-solicitudes` y puede cancelar una
+pendiente (`POST /api/v1/alerts/{id}/cancel` → `CANCELADA`). Las solicitudes de más
+de `REQUEST_EXPIRY_DAYS` (7 por defecto) vencen automáticamente como `VENCIDA`.
+Las resueltas se archivan y dejan de contar como no leídas.
+
+### Ajustes, bajas y devoluciones — `/ajustes`, `/devoluciones`
+
+Son endpoints bajo `/api/v1`, operados desde el panel de lotes y la nota de despacho.
+Las correcciones añaden movimientos al Kardex; nunca editan movimientos anteriores.
+
+- **Ajuste** (`POST /api/v1/ajustes`): cantidad con signo sobre un lote, dentro de
+  `0..cantidad_inicial`, con motivo obligatorio (`CONTEO`, `DANO`, `PERDIDA`,
+  `VENCIMIENTO`, `OTRO`). «Dar de baja» un lote vencido lo lleva a cero con motivo
+  `VENCIMIENTO`.
+- **Devolución** (`POST /api/v1/devoluciones`): devuelve unidades de una línea de
+  despacho ejecutado al lote original, a su costo, sin superar la cantidad aún
+  retornable. Registra `DEVOLUCION` y acumula `cantidad_devuelta`.
+- ADMIN ejecuta; OPERATOR siempre genera `AJUSTE_PENDIENTE`, con el mismo ciclo de
+  detalle, aprobación, rechazo, cancelación y vencimiento. VIEWER no puede operar.
 
 ### Alertas — Celery Beat
 
 | Tarea | Frecuencia | Qué hace |
 |---|---|---|
-| `low_stock.evaluate_low_stock` | 300 s | `STOCK_MINIMO` cuando `stock_actual <= stock_minimo`; `CRITICAL` bajo el 50 % |
-| `expiring_lots.evaluate_expiring_lots` | Diaria 06:00 UTC | `VENCIMIENTO` para lotes a ≤30 días (fijo en código); `CRITICAL` a ≤7 |
-| `cart_audit.audit_expired_carts` | 60 s | Solo escribe una línea de log |
+| `low_stock.evaluate_low_stock` | 300 s | Si `alertasStockActivas`: `STOCK_MINIMO` cuando `stock_actual <= stock_minimo`; `CRITICAL` a ≤50 % del mínimo. Resuelve las que ya no aplican. |
+| `expiring_lots.evaluate_expiring_lots` | Diaria 06:00 UTC | Si `alertasVencimientoActivas`: una alerta por lote dentro de `diasAnticipacionVencimiento`; `CRITICAL` a ≤ `max(1, ventana // 4)` días o ya vencido. |
+| `cart_audit.audit_expired_carts` | 60 s | Elimina reservas cuyos carritos expiraron. |
+| `request_expiry` | Diaria 06:30 UTC | Marca como `VENCIDA` las solicitudes pendientes que superan el plazo. |
 
-`POST /alerts/evaluate` corre ambas evaluaciones al momento, para probar a mano.
+Se deduplican por día: stock mínimo por producto, vencimiento por lote. Una alerta
+leída o resuelta **se reabre si empeora la severidad**; no si sigue igual. Las de
+días anteriores se resuelven al emitir la actual. Los lotes vencidos activos con
+stock también alertan. `POST /api/v1/alerts/evaluate` ejecuta ambas evaluaciones
+al momento. Las tareas liberan conexiones entre ejecuciones; el fallo por mezclar
+event loops está corregido.
+
+### Dashboards, reportes y Kardex
+
+Todos acceden a `/`: ADMIN ve el dashboard completo; OPERATOR ve stock,
+vencimientos, movimientos del día, solicitudes propias y acciones rápidas; VIEWER,
+solo stock y vencimientos. Los reportes de ADMIN exportan todas las filas en
+**CSV o XLSX** desde el backend. El Kardex es paginado («Cargar más», cursor),
+con saldo acumulado correcto entre páginas y columna **«Autorizó»**.
 
 ---
 
@@ -397,14 +462,17 @@ o `DispatchService.execute_from_payload` con el id del aprobador (queda en
 
 | Ruta | ADMIN | OPERATOR | VIEWER |
 |---|---|---|---|
-| `/` Dashboard | ✅ | → `/inventario` | → `/inventario` |
-| `/inventario`, `/kardex` | ✅ | ✅ | ✅ |
-| `/ingreso`, `/despacho` | ✅ | ✅ (encolado) | ❌ |
+| `/` Dashboard | ✅ Completo | ✅ Según rol | ✅ Stock y vencimientos |
+| `/inventario`, `/kardex/:productId?` | ✅ | ✅ | ✅ |
+| `/ingreso`, `/despacho`, `/mis-solicitudes`, `/despachos`, `/despachos/:id` | ✅ | ✅ | ❌ |
 | `/alertas`, `/reportes`, `/usuarios`, `/configuracion` | ✅ | ❌ | ❌ |
 
 - **ADMIN** — todo, incluida la aprobación de solicitudes.
-- **OPERATOR** — ingreso y despacho, ambos encolados para aprobación; también crea
-  y edita productos directamente (`POST /products`, `PATCH /products/{id}`).
+- **OPERATOR** — ingreso y despacho ejecutan o se encolan según Configuración →
+  Autorizaciones; ajustes y devoluciones siempre se encolan. Crea y edita productos
+  directamente (`POST /products`, `PATCH /products/{id}`); cambiar `activo` es solo ADMIN.
+- **Umbrales de despacho** — unidades o monto, inclusivos, aplican a **todos los
+  roles**, incluido ADMIN. Actualmente ADMIN puede aprobar su propia solicitud.
 - **VIEWER** — solo lectura.
 
 `RequireRole` en el frontend lee el store de Zustand persistido: es una guarda de UX,
@@ -415,16 +483,17 @@ el backend.
 guardado hasheado). `get_current_user` relee el usuario de la BD en cada request y
 rechaza cuentas desactivadas. Contraseñas con argon2id.
 
-⚠️ No hay rate limiting efectivo, tampoco en `/auth/login`: `main.py` crea un
-`Limiter` con `default_limits=["300/minute"]` y lo guarda en `app.state`, pero no
-añade `SlowAPIMiddleware` ni hay rutas con `@limiter.limit`. Pendiente: ver `FUTURE.md`.
+**Rate limiting efectivo:** 300 peticiones/min por IP en `/api/` (salvo health),
+y además 10/min en login. Devuelve 429 `rate_limited`; los contadores son por
+proceso de uvicorn. `RATE_LIMIT_ENABLED=false` desactiva la aplicación de límites.
 
 ---
 
 ## Migraciones
 
 Cadena actual: `0001` → `0002` → `0003` (`update_admin_email`) → `0004_auth_alerts` →
-`0005_system_config`.
+`0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` →
+`0008_despachos` → `0009_devoluciones`.
 
 ⚠️ Revisa a mano cada `alembic revision --autogenerate`: los nombres de índices de
 los modelos y las migraciones difieren, así que puede proponer cambios de índices
@@ -434,36 +503,29 @@ ajenos a la modificación que intentas hacer.
 
 ## Estado del proyecto
 
-El código funciona para el camino feliz, pero hay desviaciones reales entre lo que la
-UI promete y lo que el backend hace. Estado revisado al **2026-11-14**:
+Estado revisado al **2026-11-14**, tras las últimas integraciones:
 
-1. **La reserva de stock no reserva.** `LOCK_KEY` incluye el id del carrito
-   (`lock:lote:{lote_id}:cart:{cart_id}`), así que dos carritos sobre el mismo lote
-   generan claves distintas y ambos `SET NX` tienen éxito. No hay `SELECT … FOR UPDATE`
-   en ninguna parte.
-2. **`configuracion_sistema` es de solo escritura.** La tabla, los endpoints
-   `/api/v1/config` y las pestañas de Configuración → Alertas / Autorizaciones guardan
-   nueve ajustes que **ningún servicio ni tarea lee**. Cada interruptor de esa pantalla
-   miente.
-3. **Calidad y CI** (medido el 2026-11-14 con el stack reconstruido):
-   - Backend: `ruff` limpio; `pytest` 18 pruebas en verde (cobertura 60 %); `mypy`
-     limpio con las versiones de agosto pero **8 errores** con las que instala hoy un
-     build nuevo (mypy 2.4, redis-py 8), porque las dependencias de desarrollo no están
-     fijadas.
-   - Frontend en `main`: `npm run lint` falla (no hay config de ESLint) y `npm test`
-     falla (no hay pruebas). La rama local `task/T-03-frontend-test-harness` lo
-     resuelve (13 pruebas, lint en verde), pero **nunca se subió**.
-   - CI: **GitHub Actions está deshabilitado en el repositorio**. El workflow se ha
-     ejecutado una sola vez (2026-06-01, fallido); los PR #1 y #2 se fusionaron sin
-     ningún check, y `main` no tiene protección de rama.
-4. **Las tareas de alertas fallan la mitad de las veces.** Cada ejecución de
-   `low_stock` llama a `asyncio.run` sobre el motor async global, y las conexiones del
-   pool cruzan event loops: `RuntimeError: ... attached to a different loop`. El
-   2026-11-14 el log del worker mostraba 12 de 25 ejecuciones fallidas. Comprueba con
-   `dcl logs worker`; `POST /api/v1/alerts/evaluate` corre la evaluación de forma fiable.
+- **Producto:** ingreso por factura multilínea con creación de productos en línea;
+  despacho con reservas por lote, FEFO o selección manual y nota imprimible;
+  autorizaciones con detalle, rechazo motivado, cancelación, vencimiento y
+  reasignación de lotes; ajustes, bajas y devoluciones; alertas configurables por
+  lote, dashboards por rol, exportaciones CSV/XLSX y Kardex paginado con autorizador.
+- **Calidad:** ~244 pruebas pytest contra `stocklisto_test` aislada y ~77 pruebas
+  vitest. Ruff, mypy y ESLint en verde (ESLint admite hasta 24 warnings).
+  Flujos verificados con Playwright y accesibilidad con axe, sin hallazgos graves
+  ni críticos. Reservas, configuración y tareas Celery ya funcionan.
+- **CI pendiente:** GitHub Actions sigue deshabilitado a nivel de repositorio.
+  Existe `.github/workflows/ci.yml`, pero no corre; hay que habilitar Actions y
+  proteger `main`. Ejecuta los controles localmente.
+- **Decisiones de producto abiertas:** canal de notificaciones, aprobación parcial,
+  editar una solicitud antes de aprobar, regla de autoaprobación y significado de
+  `alertasIngresoPendiente` / `alertasDespachoPendiente` (sin efecto operativo hoy;
+  no desactivan la creación de solicitudes). El almacenamiento de solicitudes en
+  `payload_json` se conserva deliberadamente.
 
-El inventario completo con veredicto por funcionalidad está en **`FUTURE.md`**. El
-tablero ejecutable, troceado en tareas aisladas, está en **`plan.md`**.
+Consulta **`FUTURE.md`** y **`plan.md`** («Not scheduled») para las decisiones
+pendientes; sus descripciones históricas de problemas ya resueltos no son fallos
+actuales del producto.
 
 ---
 
@@ -479,24 +541,31 @@ Docker Desktop no entrega eventos de archivo de forma fiable. El compose ya acti
 polling vía `VITE_USE_POLLING=1`. Si aun así no recarga, `dcl restart web`.
 
 **Los cambios del backend no se reflejan**
-`uvicorn --reload` solo vigila `/app`. Solo `backend/app` y `backend/alembic` están
-montados: `backend/tests/` y `pyproject.toml` están horneados; cambiarlos exige
-`dcl up -d --build api` antes de ejecutar las pruebas o las herramientas de calidad.
+`backend/app`, `backend/alembic` y `backend/tests` están montados. Los cambios en
+`pyproject.toml`, incluso `[tool.*]`, exigen `dcl up -d --build` para reconstruir
+`api`, `worker`, `beat` y `migrate`. Tras cambiar tareas, `dcl restart worker beat`.
 
-**Las alertas de stock bajo no aparecen**
-Consulta `dcl logs worker`: `low_stock` crea un event loop por ejecución con
-`asyncio.run` y reutiliza el motor async global, lo que puede causar
-`RuntimeError: ... attached to a different loop`. Como alternativa manual, un ADMIN
-puede llamar a `POST /api/v1/alerts/evaluate`: ejecuta la evaluación directamente
-en el proceso de la API.
+**Una dependencia nueva del frontend no aparece**
+`node_modules` se instala al construir la imagen: `dcl up -d --build web` tras
+cambiar `frontend/package.json` o el lockfile.
+
+**429 al probar en local**
+Vite hace que todos los navegadores compartan una IP y el mismo límite. Espera un
+minuto o ejecuta la API con `RATE_LIMIT_ENABLED=false`. En Docker, añade esa variable
+al entorno del servicio `api` y recréalo; ponerla solo en `.env` no la inyecta.
+
+**No aparecen alertas**
+Revisa Configuración → Alertas y `dcl logs worker`. Un ADMIN puede forzar la
+evaluación con `POST /api/v1/alerts/evaluate`.
 
 **`migrate` falla y nada arranca**
 Es el comportamiento esperado. `dcl logs migrate` para ver el error. Tras arreglarlo,
 `dcl up -d`.
 
-**El stack de producción no arranca: `REDIS_PASSWORD is required`**
-`infra/.env` no tiene `REDIS_PASSWORD`. Cópiala desde `infra/.env.example`. Producción
-falla en vez de usar un default a propósito.
+**El stack de producción no arranca: `… is required`**
+Falta o está vacío uno de los cuatro secretos: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`,
+`JWT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD`. Define valores fuertes en `infra/.env`.
+Los placeholders de la plantilla no se detectan: sustitúyelos a mano.
 
 **El build de la imagen tarda muchísimo / se queda sin espacio**
 Comprueba que existan `backend/.dockerignore` y `frontend/.dockerignore`. Sin ellos el
