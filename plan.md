@@ -163,7 +163,7 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | — | public-hosting hardening (PR #50) | ✅ merged — ADMIN password reset, `API_DOCS_ENABLED`, proxy headers |
 | T-34 | Complete and bounded backend lists | ⏳ wave 13 |
 | T-35 | Shared responsive UI and shell | ⏳ wave 13 |
-| T-36 | Installable on a phone | ⏳ wave 13 |
+| T-36 | Installable on a phone | ✅ merged — manifest, SVG + PNG icons, iOS meta, nginx MIME/caching; Chromium reports no installability errors; no service worker |
 | T-37 | Pages: complete navigation, phone layouts | ⏳ wave 14 (after 13) |
 | T-38 | Phone transaction flows and detail views | ⏳ wave 14 (after 13) |
 
