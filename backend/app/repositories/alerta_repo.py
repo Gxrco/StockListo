@@ -11,10 +11,12 @@ from app.models.alerta_sistema import AlertaSistema
 from app.models.producto import Producto
 from app.repositories.base_repo import BaseRepository
 
+auth_alert_types = ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE", "AJUSTE_PENDIENTE")
+
 
 class AlertaRepository(BaseRepository[AlertaSistema]):
     model = AlertaSistema
-    auth_alert_types = ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE")
+    auth_alert_types = auth_alert_types
 
     def _is_auth_type(self) -> ColumnElement[bool]:
         return AlertaSistema.tipo.in_(self.auth_alert_types)

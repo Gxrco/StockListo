@@ -13,7 +13,7 @@ function show() {
   vi.mocked(api.get).mockResolvedValue({ data: [lot] });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><LotPanel product={{ id: "product", nombre: "Producto" }} onClose={() => {}} /></QueryClientProvider>);
 }
-it.each(["VIEWER", "OPERATOR"])("shows lots read-only for %s", async r => {
+it.each(["VIEWER", "OPERATOR"])("keeps metadata read-only for %s", async r => {
   role = r; show();
   expect(await screen.findByText("Proveedor", { selector: "td" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Editar lote" })).not.toBeInTheDocument();
@@ -26,4 +26,18 @@ it("lets ADMIN save metadata only", async () => {
   fireEvent.click(screen.getByLabelText("Lote activo"));
   fireEvent.click(screen.getByRole("button", { name: "Guardar lote" }));
   await vi.waitFor(() => expect(api.patch).toHaveBeenCalledWith("/products/product/lots/lot", { fechaVencimiento: "2026-12-01", numeroFactura: "F1", descripcion: null, activo: false }));
+});
+
+it.each(["ADMIN", "OPERATOR", "VIEWER"])("limits adjustment actions for %s", async r => {
+  role = r; show();
+  await screen.findByText("Proveedor", { selector: "td" });
+  if (r === "VIEWER") expect(screen.queryByRole("button", { name: "Ajustar" })).not.toBeInTheDocument();
+  else expect(screen.getByRole("button", { name: "Ajustar" })).toBeInTheDocument();
+});
+it("offers write-off only for expired stocked lots", async () => {
+  role = "ADMIN";
+  vi.mocked(api.get).mockResolvedValue({ data: [{ ...lot, estadoLote: "VENCIDO" }] });
+  render(<QueryClientProvider client={new QueryClient()}><LotPanel product={{ id: "product", nombre: "Producto" }} onClose={() => {}} /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Dar de baja" }));
+  expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveValue(-5);
 });

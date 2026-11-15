@@ -13,6 +13,7 @@ from app.core.problems import conflict, forbidden, not_found, validation_error
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.alerta_sistema import AlertaSistema
+from app.repositories.alerta_repo import auth_alert_types
 from app.schemas.common import CamelModel
 
 router = APIRouter()
@@ -49,7 +50,7 @@ def _payload_product_name(a: AlertaSistema) -> str | None:
 
 
 def _serialize_alert(a: AlertaSistema) -> dict:
-    is_auth = a.tipo in ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE")
+    is_auth = a.tipo in auth_alert_types
     is_archived = a.estado != "PENDIENTE" if is_auth else a.leida or a.estado != "PENDIENTE"
     return {
         "id": str(a.id),
@@ -161,6 +162,24 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
     payload = json.loads(alerta.payload_json or "{}")
     dispatch = alerta.tipo == "DESPACHO_PENDIENTE"
     raw_lines = payload.get("items", []) if dispatch else payload.get("lineas", [payload])
+    adjustment = alerta.tipo == "AJUSTE_PENDIENTE"
+    if adjustment:
+        raw_lines = [
+            {
+                **payload,
+                "cantidadCajas": payload["cantidad"],
+                "unidadesPorCaja": 1,
+                "costoTotal": payload["totalCosto"],
+                "unit": "unidad",
+                "lotes": [
+                    {
+                        "loteId": payload["loteId"],
+                        "cantidad": payload["cantidad"],
+                        "costoUnitario": payload["costoUnitario"],
+                    }
+                ],
+            }
+        ]
     requested_units: dict[str, int] = {}
     for line in raw_lines:
         product_id = line["productoId"]
@@ -205,9 +224,14 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
                 "totalCosto": str(total),
                 "lotes": lots,
                 "bajoMinimo": bool(
-                    dispatch
+                    (dispatch or (adjustment and units < 0))
                     and product
-                    and product.stock_actual - requested_units[line["productoId"]]
+                    and product.stock_actual
+                    + (
+                        requested_units[line["productoId"]]
+                        if adjustment
+                        else -requested_units[line["productoId"]]
+                    )
                     < product.stock_minimo
                 ),
             }
@@ -250,6 +274,8 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
         ),
         "destino": payload.get("destino"),
         "observaciones": payload.get("observaciones"),
+        "motivo": payload.get("motivo"),
+        "detalle": payload.get("detalle"),
         "preview": preview,
         "previewDisponible": preview_available,
     }
@@ -321,7 +347,7 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
         alerta = await uow.alertas.find_by_id(alert_id)
         if not alerta:
             raise not_found("Alerta")
-        if alerta.tipo not in ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE"):
+        if alerta.tipo not in auth_alert_types:
             raise validation_error("Solo se pueden aprobar solicitudes de autorización.")
         if not alerta.payload_json:
             raise validation_error("Esta alerta no tiene payload ejecutable.")
@@ -336,6 +362,10 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
             from app.services.ingress_service import IngressService
 
             result = await IngressService(uow).execute_from_payload(payload, approver_id)
+        elif alerta.tipo == "AJUSTE_PENDIENTE":
+            from app.services.adjustment_service import AdjustmentService
+
+            result = await AdjustmentService(uow).execute_from_payload(payload, approver_id)
         else:
             from app.services.dispatch_service import DispatchService
 
@@ -353,7 +383,7 @@ async def reject_alert(
         alerta = await uow.alertas.find_by_id(alert_id)
         if not alerta:
             raise not_found("Alerta")
-        if alerta.tipo not in ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE"):
+        if alerta.tipo not in auth_alert_types:
             raise validation_error("Solo se pueden rechazar solicitudes de autorización.")
         if not await uow.alertas.claim_for_resolution(
             alert_id, "RECHAZADA", uuid.UUID(current_user.id), body.motivo if body else None

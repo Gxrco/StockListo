@@ -84,6 +84,7 @@ def create_app() -> FastAPI:
 
     # ── Routers ───────────────────────────────────────────────────────────────
     from app.api.v1.routers import (
+        ajustes,
         alerts,
         auth,
         categories,
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
         users,
     )
 
+    app.include_router(ajustes.router, prefix="/api/v1", tags=["ajustes"])
     app.include_router(health.router)
     app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
