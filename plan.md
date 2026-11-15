@@ -152,8 +152,8 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-23 | Authorization detail + lifecycle | ✅ merged — `/alerts/{id}/detail`, `/cancel`, daily `request_expiry`, required reject reason, Kardex "Autorizó" |
 | T-26 | Dashboards for every role | ✅ merged — `/reports/my-dashboard`; `/` no longer redirects |
 | T-25 | Responsive, accessible, clean | ✅ merged — mobile nav drawer, focus rings, ConfirmDialog, lazy routes (largest chunk 386 kB), 12 unused deps removed, axe clean on Login/Inventario/Despacho/Alertas |
-| — | **wave 9 open** — T-28 | |
-| T-28 | Adjustments, write-offs, returns | ⬜ wave 9 |
+| T-28 | Adjustments, write-offs, returns | ✅ merged — `AJUSTE`/`DEVOLUCION` Kardex rows, `AJUSTE_PENDIENTE` requests, migration `0009_devoluciones` |
+| — | **board complete** — remaining items in "Not scheduled" are product decisions | |
 
 ### Human actions (not cards — repository settings only the owner can change)
 

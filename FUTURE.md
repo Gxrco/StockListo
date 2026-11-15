@@ -98,7 +98,7 @@ method that does not exist (`:163-167`). It also carries a second, dead authoriz
 mechanism. Delete it and its frontend caller. `tests/api/test_rbac.py:107-121` asserts on
 this route and must change with it.
 
-### A-6 · Adjustments, returns and cancellation — ⬜ P2 · not scheduled
+### A-6 · Adjustments, returns and cancellation — ✅ done 2026-11-14 (T-28)
 
 `tipo` is only ever `INGRESO` or `DESPACHO`. No `AJUSTE`, no return, no reversal of a
 mistaken dispatch, no write-off of an expired lot. Add `AJUSTE` / `DEVOLUCION` with a
