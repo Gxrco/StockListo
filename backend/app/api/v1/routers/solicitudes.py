@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
+from collections.abc import AsyncIterator
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 
 from app.core.problems import forbidden, not_found, validation_error
 from app.core.security import CurrentUser, require_role
@@ -48,6 +52,105 @@ async def list_requests(
             "data": [await uow.solicitudes.header(row) for row in rows],
             "meta": {"page": page, "limit": limit, "total": total},
         }
+
+
+@router.get("/export")
+async def export_requests(
+    _: Annotated[CurrentUser, Depends(require_role("ADMIN"))],
+    format: Literal["csv"] = "csv",
+    tipo: Literal["INGRESO", "DESPACHO", "AJUSTE", "DEVOLUCION"] | None = None,
+    estado: Literal["PENDIENTE", "APROBADA", "RECHAZADA", "CANCELADA", "VENCIDA"] | None = None,
+    solicitante: uuid.UUID | None = None,
+    proveedor: uuid.UUID | None = None,
+    producto: uuid.UUID | None = None,
+    desde: date | None = None,
+    hasta: date | None = None,
+) -> StreamingResponse:
+    """Export every matching header, using the list repository without a row cap."""
+    if desde and hasta and desde > hasta:
+        raise validation_error("desde debe ser anterior o igual a hasta.")
+
+    def csv_row(values: list) -> str:
+        buffer = io.StringIO(newline="")
+        csv.writer(buffer).writerow(values)
+        return buffer.getvalue()
+
+    def safe_text(value: object) -> str:
+        text = str(value) if value is not None else ""
+        # Quoting alone does not prevent spreadsheet formula execution.
+        unsafe = text.startswith(("\t", "\r", "\n")) or text.lstrip().startswith(
+            ("=", "+", "-", "@")
+        )
+        return "'" + text if unsafe else text
+
+    async def content() -> AsyncIterator[str]:
+        yield "\ufeff" + csv_row(
+            [
+                "Solicitud",
+                "Tipo",
+                "Estado",
+                "Solicitante",
+                "Proveedor",
+                "Factura",
+                "Unidades",
+                "Costo total",
+                "Creada",
+                "Resuelta",
+                "Resolutor",
+                "Motivo de resolución",
+                "Versión",
+                "Autoaprobada",
+            ]
+        )
+        async with AsyncUnitOfWork() as uow:
+            page = 1
+            while True:
+                rows, total = await uow.solicitudes.page(
+                    owner=None,
+                    tipo=tipo,
+                    estado=estado,
+                    solicitante=solicitante,
+                    proveedor=proveedor,
+                    producto=producto,
+                    desde=desde,
+                    hasta=hasta,
+                    page=page,
+                    limit=200,
+                )
+                for row in rows:
+                    header = await uow.solicitudes.header(row)
+                    supplier = (
+                        await uow.proveedores.find_by_id(row.id_proveedor)
+                        if row.id_proveedor
+                        else None
+                    )
+                    yield csv_row(
+                        [
+                            safe_text(header[key])
+                            for key in ("referencia", "tipo", "estado", "solicitanteNombre")
+                        ]
+                        + [
+                            safe_text(supplier.nombre if supplier else header["proveedorId"]),
+                            safe_text(header["numeroFactura"]),
+                            header["totalUnidades"],
+                            header["totalCosto"],
+                            header["createdAt"],
+                            header["fechaResolucion"],
+                            safe_text(header["resolutorNombre"]),
+                            safe_text(header["motivoResolucion"]),
+                            header["versionActual"],
+                            "Sí" if header.get("autoaprobada") else "No",
+                        ]
+                    )
+                if not rows or page * 200 >= total:
+                    break
+                page += 1
+
+    return StreamingResponse(
+        content(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="solicitudes.csv"'},
+    )
 
 
 @router.get("/{solicitud_id}")

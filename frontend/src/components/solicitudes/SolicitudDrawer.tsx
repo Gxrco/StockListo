@@ -1,0 +1,80 @@
+import { useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { Modal, ModalHeader, ModalBody } from "@/components/ui/Modal";
+import { DataTable } from "@/components/ui/DataTable";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { StatusChip } from "@/components/ui/StatusChip";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { api, ApiError } from "@/lib/api";
+import { currency, decimalMul, formatDateTime } from "@/lib/formatters";
+import { VersionTimeline } from "./VersionTimeline";
+import { solicitudEstado, solicitudTipos, type SolicitudDetail } from "./types";
+
+export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
+  id: string;
+  onClose: () => void;
+  supplierName: (id: string) => string;
+  authorName: (id: string) => string;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const query = useQuery({ queryKey: ["solicitud", id], queryFn: () => api.get<{ data: SolicitudDetail }>(`/solicitudes/${id}`) });
+  const detail = query.data?.data;
+  const version = detail?.versiones.find(v => v.numero === (selected ?? detail.versionActual));
+  const knownAuthor = (userId: string) => userId === detail?.solicitanteId
+    ? detail.solicitanteNombre ?? authorName(userId)
+    : userId === detail?.resolutorId ? detail.resolutorNombre ?? authorName(userId) : authorName(userId);
+  return <Modal open onClose={onClose} className="inset-y-0 left-auto right-0 w-full md:max-w-5xl">
+    <ModalHeader>
+      <Dialog.Title className="text-xl font-bold text-gray-800">{detail?.referencia ?? "Detalle de solicitud"}</Dialog.Title>
+      <Dialog.Description className="text-sm text-gray-600">Consulta los datos y las versiones de la solicitud.</Dialog.Description>
+    </ModalHeader>
+    <ModalBody className="min-w-0 space-y-6 [&_th]:text-gray-600 [&_.text-gray-400]:text-gray-600 [&_.text-gray-500]:text-gray-600">
+      {query.isLoading ? <div role="status" aria-label="Cargando solicitud" className="space-y-4"><Skeleton className="h-24" /><Skeleton className="h-48" /></div>
+        : query.error ? <div role="alert" className="text-red-700 space-y-3"><p>{query.error instanceof ApiError ? query.error.problem.detail : "No se pudo cargar la solicitud."}</p><Button variant="outline" onClick={() => void query.refetch()}>Reintentar detalle</Button></div>
+        : detail && <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm">{solicitudTipos[detail.tipo] ?? detail.tipo}</span>
+            <StatusChip {...solicitudEstado(detail.estado)} />
+            {detail.autoaprobada && <StatusChip variant="warning" label="Autoaprobada" />}
+          </div>
+          <dl className="grid min-w-0 grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              ["Solicitante", detail.solicitanteNombre ?? detail.solicitanteId],
+              ["Proveedor", detail.proveedorId ? supplierName(detail.proveedorId) : "—"],
+              ["Factura", detail.numeroFactura ?? "—"],
+              ["Fecha del documento", detail.fechaDocumento ?? "—"],
+              ["Unidades actuales", String(detail.totalUnidades)],
+              ["Costo total actual", detail.totalCosto === null ? "—" : currency(detail.totalCosto)],
+              ["Creada", formatDateTime(detail.createdAt)],
+              ["Actualizada", formatDateTime(detail.updatedAt)],
+              ["Resuelta", detail.fechaResolucion ? formatDateTime(detail.fechaResolucion) : "—"],
+              ["Resolutor", detail.resolutorNombre ?? detail.resolutorId ?? "—"],
+              ["Motivo de resolución", detail.motivoResolucion ?? "—"],
+              ["Destino", detail.destino ?? "—"],
+              ["Observaciones", detail.observaciones ?? "—"],
+            ].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-gray-600">{label}</dt><dd className="whitespace-pre-wrap break-words font-medium text-gray-800">{value}</dd></div>)}
+          </dl>
+          {detail.despachoId && <Link to={`/despachos/${detail.despachoId}`} className="inline-block text-sm underline">Ver nota de despacho</Link>}
+          <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+            <VersionTimeline versiones={detail.versiones} selectedNumero={selected ?? detail.versionActual} onSelect={setSelected} authorName={knownAuthor} />
+            <section aria-label="Líneas de la versión" className="min-w-0 space-y-3">
+              <h2 className="font-semibold text-gray-800">{version ? `Líneas · versión ${version.numero}` : "Líneas"}</h2>
+              <DataTable rows={version?.lineas.slice().sort((a, b) => a.orden - b.orden) ?? []} rowKey={line => line.id}
+                empty={<EmptyState title="Esta versión no tiene líneas" />} columns={[
+                  { id: "producto", header: "Producto / lote", cell: l => <><p>{l.productoNombre ?? l.productoId}</p><p className="text-gray-600">{l.loteNombre ?? l.loteId ?? "Sin lote asignado"}</p></> },
+                  { id: "cantidad", header: "Unidades", cell: l => l.cantidad },
+                  { id: "presentacion", header: "Presentación", cell: l => <>{l.cantidadPresentacion ?? "—"} {l.unidadPresentacion ?? ""}{l.unidadesPorCaja !== null && <p>{l.unidadesPorCaja} u./caja</p>}</> },
+                  { id: "unitario", header: "Costo unitario", cell: l => l.costoUnitario === null ? "—" : currency(l.costoUnitario) },
+                  { id: "costo", header: "Costo total", cell: l => l.costoTotal !== null ? currency(l.costoTotal) : l.costoUnitario !== null ? currency(decimalMul(l.costoUnitario, l.cantidad)) : "—" },
+                  { id: "vencimiento", header: "Vencimiento", cell: l => l.fechaVencimiento ?? "—" },
+                  { id: "motivo", header: "Motivo / descripción", cell: l => <>{l.motivo ?? "—"}<p className="max-w-64 whitespace-pre-wrap break-words">{l.descripcion}</p></> },
+                ]} />
+            </section>
+          </div>
+        </>}
+    </ModalBody>
+  </Modal>;
+}
