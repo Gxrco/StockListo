@@ -1,3 +1,4 @@
+import { AdjustmentForm } from "./AdjustmentForm";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,7 +26,10 @@ const states = {
 } as const;
 
 export function LotPanel({ product, onClose }: { product: { id: string; nombre: string }; onClose: () => void }) {
-  const admin = useAuthStore(s => s.user?.rol) === "ADMIN";
+  const role = useAuthStore(s => s.user?.rol);
+  const admin = role === "ADMIN";
+  const writer = admin || role === "OPERATOR";
+  const [adjusting, setAdjusting] = useState<{ lot: Lot; writeOff: boolean } | null>(null);
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Lot | null>(null);
   const query = useQuery({ queryKey: ["lots", product.id], queryFn: () => api.get<{ data: Lot[] }>(`/products/${product.id}/lots?include=all`) });
@@ -52,8 +56,9 @@ export function LotPanel({ product, onClose }: { product: { id: string; nombre: 
         { id: "cost", header: "Costo unitario", cell: l => currency(l.costoUnitario) },
         { id: "description", header: "Descripción", cell: l => l.descripcion ?? "—" },
         { id: "state", header: "Estado", cell: l => <StatusChip {...states[l.estadoLote]} /> },
-        ...(admin ? [{ id: "edit", header: "Acciones", cell: (l: Lot) => <button onClick={() => setEditing(l)}>Editar lote</button> }] : []),
+        ...(writer ? [{ id: "edit", header: "Acciones", cell: (l: Lot) => <div className="flex flex-wrap gap-3">{admin && <button onClick={() => { setAdjusting(null); setEditing(l); }}>Editar lote</button>}<button onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: false }); }}>Ajustar</button>{l.estadoLote === "VENCIDO" && l.cantidadActual > 0 && <button onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: true }); }}>Dar de baja</button>}</div> }] : []),
       ]} />
+      {writer && adjusting && <AdjustmentForm key={`${adjusting.lot.id}-${adjusting.writeOff}`} lot={adjusting.lot} writeOff={adjusting.writeOff} onClose={() => setAdjusting(null)} />}
       {admin && editing && <form className="mt-6 space-y-4" onSubmit={e => {
         e.preventDefault();
         mutation.mutate({ id: editing.id, data: { fechaVencimiento: editing.fechaVencimiento || null, numeroFactura: editing.numeroFactura || null, descripcion: editing.descripcion || null, activo: editing.activo } });

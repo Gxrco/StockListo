@@ -18,6 +18,7 @@ from app.models.despacho import Despacho
 from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex as Movimiento
 from app.models.producto import Producto
+from app.repositories.alerta_repo import auth_alert_types
 from app.repositories.producto_repo import low_stock_condition
 
 
@@ -260,7 +261,7 @@ class ReportRepository:
         )
         own_requests = (
             AlertaSistema.id_usuario_solicitante == user_id,
-            AlertaSistema.tipo.in_(["INGRESO_PENDIENTE", "DESPACHO_PENDIENTE"]),
+            AlertaSistema.tipo.in_(auth_alert_types),
         )
         counts = await self.session.execute(
             select(AlertaSistema.estado, func.count().label("total"))

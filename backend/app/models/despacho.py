@@ -6,12 +6,19 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Identity, Integer, Numeric, String, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Integer,
+    Numeric,
+    String,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, UUIDMixin
-from app.models.movimiento_kardex import MovimientoKardex
 
 
 class Despacho(UUIDMixin, Base):
@@ -36,6 +43,15 @@ class Despacho(UUIDMixin, Base):
 
 class DespachoLinea(UUIDMixin, Base):
     __tablename__ = "despacho_lineas"
+    __table_args__ = (
+        CheckConstraint(
+            "cantidad_devuelta >= 0 AND cantidad_devuelta <= cantidad",
+            name="ck_despacho_linea_devuelta",
+        ),
+    )
+    cantidad_devuelta: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
     id_despacho: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("despachos.id"), nullable=False, index=True
@@ -46,16 +62,3 @@ class DespachoLinea(UUIDMixin, Base):
     unidad_presentacion: Mapped[str] = mapped_column(String(20), nullable=False)
     cantidad_presentacion: Mapped[int] = mapped_column(Integer, nullable=False)
     costo_unitario: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
-
-
-# This extension belongs to dispatch notes; keep the append-only ledger module intact.
-setattr(  # noqa: B010 — declarative column extension without editing the ledger module
-    MovimientoKardex,
-    "id_despacho",
-    mapped_column(
-        "id_despacho",
-        UUID(as_uuid=True),
-        ForeignKey("despachos.id", name="fk_movimientos_kardex_id_despacho"),
-        nullable=True,
-    ),
-)

@@ -40,6 +40,9 @@ export function stockStatusChip(stock: number, minimo: number) {
 export function tipoMovimientoChip(tipo: string) {
   if (tipo === "INGRESO") return <StatusChip variant="success" label="Ingreso" />;
   if (tipo === "DESPACHO") return <StatusChip variant="dispatch" label="Despacho" />;
+  if (tipo === "AJUSTE") return <StatusChip variant="warning" label="Ajuste" />;
+  if (tipo === "DEVOLUCION") return <StatusChip variant="success" label="Devolución" />;
+  if (tipo === "AJUSTE_PENDIENTE") return <StatusChip variant="pending" label="Ajuste / devolución pendiente" />;
   if (tipo === "DESPACHO_PENDIENTE" || tipo === "INGRESO_PENDIENTE")
     return <StatusChip variant="pending" label="Pendiente" />;
   return <StatusChip variant="neutral" label={tipo} />;

@@ -65,6 +65,14 @@ class DespachoRepository:
             select(Despacho).where(Despacho.id_alerta == uuid.UUID(str(alert_id))).with_for_update()
         )
 
+    async def line_for_update(self, linea_id: uuid.UUID) -> DespachoLinea | None:
+        return await self.session.scalar(
+            select(DespachoLinea)
+            .where(DespachoLinea.id == linea_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     async def get(self, despacho_id: uuid.UUID) -> Despacho | None:
         return await self.session.get(Despacho, despacho_id)
 
@@ -145,6 +153,8 @@ class DespachoRepository:
                     "loteId": str(line.id_lote),
                     "fechaVencimiento": expiry.isoformat() if expiry else None,
                     "cantidad": line.cantidad,
+                    "cantidadDevuelta": line.cantidad_devuelta,
+                    "cantidadRetornable": line.cantidad - line.cantidad_devuelta,
                     "unidadPresentacion": line.unidad_presentacion,
                     "cantidadPresentacion": line.cantidad_presentacion,
                     "costoUnitario": str(line.costo_unitario),

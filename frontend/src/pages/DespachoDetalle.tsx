@@ -1,4 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useAuthStore } from "@/stores/authStore";
+import { toast } from "@/components/ui/Toast";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul } from "@/lib/formatters";
@@ -9,10 +12,13 @@ import { despachoEstados, type DespachoHeader } from "./Despachos";
 
 interface DespachoLinea {
   id: string; productoNombre: string; loteId: string; fechaVencimiento: string | null;
+  cantidadDevuelta: number; cantidadRetornable: number;
   cantidad: number; unidadPresentacion: string; cantidadPresentacion: number; costoUnitario: string;
 }
 export default function DespachoDetalle() {
   const { id } = useParams();
+  const role = useAuthStore(s => s.user?.rol);
+  const writer = role === "ADMIN" || role === "OPERATOR";
   const query = useQuery({ queryKey: ["despachos", id], queryFn: () => api.get<{ data: DespachoHeader & { lineas: DespachoLinea[] } }>(`/despachos/${id}`) });
   if (query.isLoading) return <Skeleton className="h-64" />;
   if (query.error) return <div role="alert"><p>{query.error instanceof ApiError ? query.error.problem.detail : "No se pudo cargar el despacho."}</p><Button onClick={() => void query.refetch()}>Reintentar</Button></div>;
@@ -67,6 +73,7 @@ export default function DespachoDetalle() {
     </div>
     <div className="text-right font-semibold"><p>Total unidades: {note.totalUnidades}</p><p>Costo total: {currency(note.totalCosto)}</p></div>
     </section>
+    {writer && note.estado === "EJECUTADO" && <section aria-label="Devoluciones" className="no-print app-card p-6 space-y-4"><h2 className="font-semibold">Devoluciones</h2>{note.lineas.map(line => <ReturnForm key={line.id} despachoId={note.id} line={line} />)}</section>}
     <footer className="signatures hidden print:grid grid-cols-2 gap-12 pt-16 text-sm">
       {["Entregado por", "Recibido por"].map(label => <div key={label} className="space-y-3">
         <p className="border-t border-black pt-2 font-semibold">{label}</p>
@@ -75,4 +82,31 @@ export default function DespachoDetalle() {
       </div>)}
     </footer>
   </article>;
+}
+
+function ReturnForm({ despachoId, line }: { despachoId: string; line: DespachoLinea }) {
+  const [open, setOpen] = useState(false);
+  const [cantidad, setCantidad] = useState(1);
+  const [motivo, setMotivo] = useState("");
+  const qc = useQueryClient();
+  const remaining = line.cantidadRetornable;
+  const mutation = useMutation({
+    mutationFn: () => api.post<{ data: { requiresAuthorization?: boolean } }>("/devoluciones", { despachoId, lineaId: line.id, cantidad, motivo: motivo || null }),
+    onSuccess: result => {
+      for (const key of ["despachos", "products", "lots", "kardex", "alerts", "reports", "request-detail"]) void qc.invalidateQueries({ queryKey: [key] });
+      toast.success(result.data.requiresAuthorization ? "Solicitud enviada" : "Devolución registrada");
+      setOpen(false); setCantidad(1); setMotivo("");
+    },
+    onError: e => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo registrar la devolución"),
+  });
+  return <div className="border-t pt-3 space-y-2">
+    <p>{line.productoNombre} · Lote {line.loteId.slice(0, 8)} · Devueltas: {line.cantidadDevuelta} · Pendientes de devolución: {remaining}</p>
+    {remaining > 0 && <Button onClick={() => setOpen(!open)} aria-expanded={open}>Registrar devolución</Button>}
+    {open && remaining > 0 && <form className="space-y-3" onSubmit={e => { e.preventDefault(); mutation.mutate(); }}>
+      <label className="block">Cantidad a devolver<input className="block border rounded p-2" type="number" required min={1} max={remaining} step="1" value={cantidad} onChange={e => setCantidad(Number(e.target.value))} /></label>
+      <label className="block">Motivo (opcional)<input className="block border rounded p-2" maxLength={400} value={motivo} onChange={e => setMotivo(e.target.value)} /></label>
+      <Button type="submit" disabled={mutation.isPending}>Confirmar devolución</Button>
+      <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => setOpen(false)}>Cancelar</Button>
+    </form>}
+  </div>;
 }

@@ -7,11 +7,11 @@ import { toast } from "@/components/ui/Toast";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { currency, formatDateTime } from "@/lib/formatters";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 
 type Solicitud = {
   id: string;
-  tipo: "INGRESO_PENDIENTE" | "DESPACHO_PENDIENTE";
+  tipo: "INGRESO_PENDIENTE" | "DESPACHO_PENDIENTE" | "AJUSTE_PENDIENTE";
   estado: "PENDIENTE" | "APROBADA" | "RECHAZADA" | "CANCELADA" | "VENCIDA";
   createdAt: string;
   productoNombre: string | null;
@@ -52,7 +52,7 @@ export default function MisSolicitudes() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-gray-800">Mis solicitudes</h1>
-          <p className="text-xs text-gray-500 mt-1">Consulta el estado de tus ingresos y despachos.</p>
+          <p className="text-xs text-gray-500 mt-1">Consulta el estado de tus ingresos, despachos, ajustes y devoluciones.</p>
         </div>
         <button onClick={() => void query.refetch()} disabled={query.isFetching} className="text-sm text-green-700 disabled:opacity-50">Actualizar</button>
       </div>
@@ -65,7 +65,7 @@ export default function MisSolicitudes() {
       <div className="bg-white rounded-card border border-gray-100 shadow-sm overflow-hidden">
         <DataTable rows={rows} rowKey={r => r.id} loading={query.isPending} error={query.isFetchNextPageError ? null : query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Aún no has enviado solicitudes" />} columns={[
           { id: "fecha", header: "Fecha", cell: r => formatDateTime(r.createdAt) },
-          { id: "operacion", header: "Operación", cell: r => r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
+          { id: "operacion", header: "Operación", cell: r => r.tipo === "AJUSTE_PENDIENTE" ? tipoMovimientoChip(r.tipo) : r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
           { id: "detalle", header: "Productos y detalle", cell: r => <><p>{r.productoNombre ?? "Sin resumen de productos"}</p><p className="text-xs">{r.detalle}</p></> },
           { id: "unidades", header: "Unidades", cell: r => r.totalUnidades ?? "—" },
           { id: "costo", header: "Costo total", cell: r => r.totalCosto !== null ? currency(r.totalCosto) : "—" },

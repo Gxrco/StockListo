@@ -9,7 +9,7 @@ import { toast } from "@/components/ui/Toast";
 
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import * as Dialog from "@radix-ui/react-dialog";
 
@@ -23,6 +23,7 @@ type PreviewLot = { loteId: string; cantidad: number; costoUnitario: string };
 type Detail = {
   lineas: { lineId: string; productoNombre: string; presentacion: string; cantidadPresentacion: number; cantidad: number; costoUnitario: string; totalCosto: string; bajoMinimo: boolean }[];
   solicitante: { nombre: string | null }; createdAt: string; esperaSegundos: number; totalCosto: string;
+  motivo?: string | null; detalle?: string | null;
   previewDisponible: boolean;
   preview: { lines: { lineId: string; productoNombre: string; cambio: boolean; faltante: number; lotesOriginales: PreviewLot[]; lotesActuales: PreviewLot[] }[]; ejecutable: boolean; totalCosto: string } | null;
 };
@@ -31,6 +32,7 @@ function RequestDetail({ id }: { id: string }) {
   const d = query.data?.data;
   return <div className="mt-3 space-y-3">
     {d && <p className="text-xs">Solicitó: {d.solicitante.nombre ?? "—"} · {formatDateTime(d.createdAt)} · Espera: {Math.floor(d.esperaSegundos / 3600)} horas · Total: {currency(d.totalCosto)}</p>}
+    {d?.motivo && <p>Motivo: {d.motivo}{d.detalle ? ` · ${d.detalle}` : ""}</p>}
     <DataTable rows={d?.lineas ?? []} rowKey={r => r.lineId} loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Sin líneas" />} columns={[
       { id: "producto", header: "Producto", cell: r => r.productoNombre },
       { id: "presentacion", header: "Presentación", cell: r => `${r.cantidadPresentacion} ${r.presentacion === "caja" ? (r.cantidadPresentacion === 1 ? "caja" : "cajas") : (r.cantidadPresentacion === 1 ? "unidad" : "unidades")}` },
@@ -51,9 +53,10 @@ const TIPO_OPTIONS = [
   { value: "VENCIMIENTO", label: "Vencimientos" },
   { value: "INGRESO_PENDIENTE", label: "Ingresos" },
   { value: "DESPACHO_PENDIENTE", label: "Despachos" },
+  { value: "AJUSTE_PENDIENTE", label: "Ajustes y devoluciones" },
 ];
 
-const AUTH_TIPOS = new Set(["INGRESO_PENDIENTE", "DESPACHO_PENDIENTE"]);
+const AUTH_TIPOS = new Set(["INGRESO_PENDIENTE", "DESPACHO_PENDIENTE", "AJUSTE_PENDIENTE"]);
 
 function SeverityIcon({ severidad }: { severidad: string }) {
   if (severidad === "CRITICAL") return <AlertTriangle size={15} className="text-red-500 shrink-0 mt-0.5" />;
@@ -62,6 +65,7 @@ function SeverityIcon({ severidad }: { severidad: string }) {
 }
 
 function TipoChip({ tipo }: { tipo: string }) {
+  if (["AJUSTE", "DEVOLUCION", "AJUSTE_PENDIENTE"].includes(tipo)) return tipoMovimientoChip(tipo);
   const styles: Record<string, string> = {
     STOCK_MINIMO: "bg-orange-50 text-orange-700",
     VENCIMIENTO: "bg-red-50 text-red-600",

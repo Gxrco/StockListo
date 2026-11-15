@@ -36,6 +36,11 @@ class MovimientoKardex(UUIDMixin, Base):
     saldo_post_movimiento: Mapped[int] = mapped_column(Integer, nullable=False)
     descripcion: Mapped[str | None] = mapped_column(String(500))
     referencia: Mapped[str | None] = mapped_column(String(120))
+    id_despacho: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("despachos.id", name="fk_movimientos_kardex_id_despacho"),
+        nullable=True,
+    )
     fecha_movimiento: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
