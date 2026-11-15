@@ -1,4 +1,10 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { DataTable } from "@/components/ui/DataTable";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import * as Dialog from "@radix-ui/react-dialog";
+import { toast } from "@/components/ui/Toast";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { currency, formatDateTime } from "@/lib/formatters";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -6,7 +12,7 @@ import { StatusChip } from "@/components/ui/StatusChip";
 type Solicitud = {
   id: string;
   tipo: "INGRESO_PENDIENTE" | "DESPACHO_PENDIENTE";
-  estado: "PENDIENTE" | "APROBADA" | "RECHAZADA";
+  estado: "PENDIENTE" | "APROBADA" | "RECHAZADA" | "CANCELADA" | "VENCIDA";
   createdAt: string;
   productoNombre: string | null;
   detalle: string;
@@ -21,9 +27,18 @@ const estados = {
   PENDIENTE: { variant: "warning", label: "Pendiente" },
   APROBADA: { variant: "success", label: "Aprobada" },
   RECHAZADA: { variant: "critical", label: "Rechazada" },
+  CANCELADA: { variant: "neutral", label: "Cancelada" },
+  VENCIDA: { variant: "neutral", label: "Vencida" },
 } as const;
 
 export default function MisSolicitudes() {
+  const [cancelId, setCancelId] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: (id: string) => api.post(`/alerts/${id}/cancel`),
+    onSuccess: () => { setCancelId(null); void qc.invalidateQueries({ queryKey: ["alerts"] }); toast.success("Solicitud cancelada"); },
+    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo cancelar la solicitud."),
+  });
   const query = useInfiniteQuery({
     queryKey: ["alerts", "mine"],
     initialPageParam: null as string | null,
@@ -48,23 +63,22 @@ export default function MisSolicitudes() {
         </div>
       )}
       <div className="bg-white rounded-card border border-gray-100 shadow-sm overflow-hidden">
-        {query.isPending ? <p role="status" className="p-10 text-center text-sm text-gray-500">Cargando solicitudes...</p>
-          : rows.length === 0 ? !query.isError && <p className="p-10 text-center text-sm text-gray-500">Aún no has enviado solicitudes.</p>
-          : <div className="overflow-x-auto"><table className="w-full text-sm text-left">
-            <thead className="bg-gray-50 text-xs text-gray-500"><tr>
-              {["Fecha", "Operación", "Productos y detalle", "Unidades", "Costo total", "Estado", "Resolución"].map((label) => <th key={label} scope="col" className="px-4 py-3">{label}</th>)}
-            </tr></thead>
-            <tbody className="divide-y divide-gray-100">{rows.map((row) => <tr key={row.id}>
-              <td className="px-4 py-3 whitespace-nowrap">{formatDateTime(row.createdAt)}</td>
-              <td className="px-4 py-3">{row.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho"}</td>
-              <td className="px-4 py-3"><p className="font-medium">{row.productoNombre ?? "Sin resumen de productos"}</p><p className="text-xs text-gray-500 mt-1">{row.detalle}</p></td>
-              <td className="px-4 py-3">{row.totalUnidades ?? "—"}</td>
-              <td className="px-4 py-3 whitespace-nowrap">{row.totalCosto !== null ? currency(row.totalCosto) : "—"}</td>
-              <td className="px-4 py-3"><StatusChip {...estados[row.estado]} /></td>
-              <td className="px-4 py-3"><p>{row.resolutorNombre ?? "—"}</p>{row.fechaResolucion && <p className="text-xs text-gray-500">{formatDateTime(row.fechaResolucion)}</p>}{row.motivoResolucion && <p className="text-xs mt-1">Motivo: {row.motivoResolucion}</p>}</td>
-            </tr>)}</tbody>
-          </table></div>}
+        <DataTable rows={rows} rowKey={r => r.id} loading={query.isPending} error={query.isFetchNextPageError ? null : query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Aún no has enviado solicitudes" />} columns={[
+          { id: "fecha", header: "Fecha", cell: r => formatDateTime(r.createdAt) },
+          { id: "operacion", header: "Operación", cell: r => r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
+          { id: "detalle", header: "Productos y detalle", cell: r => <><p>{r.productoNombre ?? "Sin resumen de productos"}</p><p className="text-xs">{r.detalle}</p></> },
+          { id: "unidades", header: "Unidades", cell: r => r.totalUnidades ?? "—" },
+          { id: "costo", header: "Costo total", cell: r => r.totalCosto !== null ? currency(r.totalCosto) : "—" },
+          { id: "estado", header: "Estado", cell: r => <StatusChip {...estados[r.estado]} /> },
+          { id: "resolucion", header: "Resolución", cell: r => <><p>{r.resolutorNombre ?? "—"}</p>{r.fechaResolucion && <p>{formatDateTime(r.fechaResolucion)}</p>}{r.motivoResolucion && <p>Motivo: {r.motivoResolucion}</p>}</> },
+          { id: "acciones", header: "Acciones", cell: r => r.estado === "PENDIENTE" ? <button onClick={() => setCancelId(r.id)}>Cancelar</button> : "—" },
+        ]} />
       </div>
+      <Modal open={!!cancelId} onClose={() => setCancelId(null)}>
+        <ModalHeader><Dialog.Title>Cancelar solicitud</Dialog.Title><Dialog.Description>Esta solicitud ya no podrá aprobarse.</Dialog.Description></ModalHeader>
+        <ModalBody>¿Deseas cancelar tu solicitud pendiente?</ModalBody>
+        <ModalFooter><button onClick={() => setCancelId(null)}>Volver</button><button disabled={cancel.isPending} onClick={() => cancelId && cancel.mutate(cancelId)}>Confirmar cancelación</button></ModalFooter>
+      </Modal>
       {query.hasNextPage && <button onClick={() => void query.fetchNextPage()} disabled={query.isFetching} className="text-sm text-green-700 disabled:opacity-50">{query.isFetchingNextPage ? "Cargando..." : "Cargar más"}</button>}
     </div>
   );

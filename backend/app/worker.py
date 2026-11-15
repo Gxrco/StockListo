@@ -12,7 +12,12 @@ celery_app = Celery(
     "stocklisto",
     broker=settings.REDIS_URL,
     backend=settings.REDIS_URL,
-    include=["app.tasks.low_stock", "app.tasks.expiring_lots", "app.tasks.cart_audit"],
+    include=[
+        "app.tasks.low_stock",
+        "app.tasks.expiring_lots",
+        "app.tasks.cart_audit",
+        "app.tasks.request_expiry",
+    ],
 )
 
 celery_app.conf.update(
@@ -29,6 +34,10 @@ celery_app.conf.update(
         "evaluate-expiring-lots-daily": {
             "task": "app.tasks.expiring_lots.evaluate_expiring_lots",
             "schedule": crontab(hour=6, minute=0),
+        },
+        "expire-requests-daily": {
+            "task": "app.tasks.request_expiry.expire_requests",
+            "schedule": crontab(hour=6, minute=30),
         },
         "cart-audit-every-minute": {
             "task": "app.tasks.cart_audit.audit_expired_carts",

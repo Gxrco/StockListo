@@ -9,7 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { compareDecimal, currency, formatDateTime } from "@/lib/formatters";
 import { tipoMovimientoChip } from "@/components/ui/StatusChip";
 interface KardexPage {
-    data: { id: string; fecha_movimiento: string; tipo: string; cantidad: number; costo_unitario: string | null; saldo_calculado: number; saldo_post_movimiento: number; descripcion: string | null }[];
+    data: { autorizador_nombre: string | null; id: string; fecha_movimiento: string; tipo: string; cantidad: number; costo_unitario: string | null; saldo_calculado: number; saldo_post_movimiento: number; descripcion: string | null }[];
     meta: { nextCursor: string | null; productoNombre?: string };
 }
 export default function Kardex() {
@@ -95,7 +95,7 @@ export default function Kardex() {
                     {r.costo_unitario != null ? currency(r.costo_unitario) : "—"}
                   </>, compare: (a, b) => compareDecimal(a.costo_unitario ?? "0", b.costo_unitario ?? "0") }, { id: "c4", header: "Saldo", cell: (r) => <>
                     {r.saldo_calculado ?? r.saldo_post_movimiento}
-                  </> }, { id: "c5", header: "Descripción", cell: (r) => <>
+                  </> }, { id: "autorizo", header: "Autorizó", cell: (r) => r.autorizador_nombre ?? "—" }, { id: "c5", header: "Descripción", cell: (r) => <>
                     {r.descripcion ?? "—"}
                   </> }]}/>
         {isFetchNextPageError && <p role="alert" className="p-4 text-sm text-red-600">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar más movimientos."}</p>}
