@@ -153,6 +153,7 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-26 | Dashboards for every role | ✅ merged — `/reports/my-dashboard`; `/` no longer redirects |
 | — | **wave 8 open** — T-25 | |
 | T-25 | | ⬜ not started |
+| T-28 | Adjustments, write-offs, returns | ⬜ wave 9 |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
@@ -1466,6 +1467,7 @@ version-less (v1) payloads still in flight.
 | **6** | T-19, T-21, T-22, T-24, T-27 | wave 5 merged |
 | **7** | T-20, T-23, T-26 | wave 6 merged |
 | **8** | T-25 | wave 7 merged |
+| **9** | T-28 | wave 8 merged |
 
 ### Ownership, waves 6–8
 
@@ -1788,6 +1790,56 @@ recipient, no total, nothing to print. `report_dashboard.despachosMes` counts Ka
 - [ ] Axe (via `@axe-core/playwright` in the scratch harness) reports no serious/critical
       violations on Login, Inventario, Despacho, Alertas
 - [ ] build has no >500 kB chunk warning
+
+---
+
+# Wave 9
+
+## T-28 · Adjustments, write-offs and returns
+
+**Wave** 9 · **Priority** P1 · **Source** `FUTURE.md` § A-6
+
+### Decision recorded with this card
+Corrections on an append-only ledger are **new Kardex rows**, never edits:
+- `AJUSTE` — a signed correction of one lot (physical count, damage, theft, expiry
+  write-off). Mandatory `motivo` from a fixed list (`CONTEO`, `DANO`, `PERDIDA`,
+  `VENCIMIENTO`, `OTRO`) plus free text. The lot stays within `0..cantidad_inicial`.
+  A write-off of an expired lot is an `AJUSTE` with motivo `VENCIMIENTO` taking the lot
+  to 0. Negative adjustments do not change the weighted average cost; positive ones
+  re-enter at the lot's own unit cost.
+- `DEVOLUCION` — units coming back from an executed dispatch note line, into the same lot
+  they left, at that lot's unit cost; at most the line's units minus earlier returns.
+- ADMIN executes directly. Anyone else (OPERATOR) creates an authorization request
+  `AJUSTE_PENDIENTE` (payload `{"version": 2, "tipo": "AJUSTE" | "DEVOLUCION", ...}`)
+  that follows the existing claim/approve/reject/cancel/expire lifecycle — never refused.
+  VIEWER cannot. Approval re-validates against current stock.
+
+### OWNS
+- `backend/app/services/adjustment_service.py` *(new)*, `backend/app/api/v1/routers/ajustes.py` *(new)*, `backend/app/schemas/ajuste.py` *(new)*
+- `backend/app/main.py`, `backend/app/api/v1/routers/alerts.py`, `backend/app/repositories/alerta_repo.py`
+- `backend/app/repositories/lote_repo.py`, `backend/app/repositories/despacho_repo.py`
+- `frontend/src/components/inventory/**`, `frontend/src/pages/DespachoDetalle.tsx`, `frontend/src/pages/Alertas.tsx`, `frontend/src/pages/MisSolicitudes.tsx`, `frontend/src/pages/Kardex.tsx`, `frontend/src/components/ui/StatusChip.tsx`
+- tests: `backend/tests/services/test_adjustments.py`, `backend/tests/api/test_ajustes_api.py`, `frontend/src/components/inventory/*.test.tsx`
+
+### Do
+1. `POST /api/v1/ajustes` `{loteId, cantidad (signed, != 0), motivo, detalle?}` and
+   `POST /api/v1/devoluciones` `{despachoId, lineaId, cantidad > 0, motivo?}` — ADMIN
+   executes (lock the lot then the product, `FOR UPDATE`, append the Kardex row with
+   `referencia` = adjustment id / despacho número, update stock and cost), OPERATOR
+   queues, VIEWER 403. Same problem types as the rest of the API.
+2. `alerts.py`: route `AJUSTE_PENDIENTE` through approve / reject / cancel / detail /
+   expiry exactly like the other request types (`alerta_repo.auth_alert_types`).
+3. UI: the lot panel gets "Ajustar" (signed quantity, motivo, detalle; "Dar de baja"
+   shortcut for expired lots); the dispatch note gets "Registrar devolución" per line
+   (executed notes only); Kardex, Alertas and Mis solicitudes label the new types with
+   chips.
+4. Tests: negative and positive adjustments keep the lot inside its bounds and the cost
+   rule above; a return cannot exceed what left; operator requests queue and approve;
+   concurrent adjustment + dispatch on one lot serialise (`two_sessions`).
+
+### Done when
+- [ ] pytest green; in a browser an ADMIN writes off an expired lot and records a return,
+      and an OPERATOR's adjustment request is approved from Alertas
 
 ---
 
