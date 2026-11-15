@@ -358,7 +358,10 @@ infra/
 | **Producto** | `codigo` único, `stock_actual` y `costo_promedio_ponderado` materializados por los servicios dentro de la UoW. `id_categoria` obligatoria. |
 | **Lote** | Una fila por ingreso. `cantidad_inicial`, `cantidad_actual`, `unidades_por_caja`, `costo_total`, `costo_unitario`, `fecha_vencimiento`, `numero_factura`. `CHECK (0 <= cantidad_actual <= cantidad_inicial)`. |
 | **MovimientoKardex** | Append-only. `tipo` ∈ `INGRESO`, `DESPACHO`, `AJUSTE`, `DEVOLUCION`. `cantidad` con signo, `saldo_post_movimiento`, `id_usuario`, `id_usuario_autoriza`, `referencia`, `id_lote`, `id_despacho`. |
-| **AlertaSistema** | Dos cosas en una tabla: alertas de sistema (`STOCK_MINIMO`, `VENCIMIENTO`, generadas por Celery) y solicitudes de autorización (`INGRESO_PENDIENTE`, `DESPACHO_PENDIENTE`, `AJUSTE_PENDIENTE`, con la operación completa en `payload_json`). Estados de solicitud: `PENDIENTE`, `APROBADA`, `RECHAZADA`, `CANCELADA`, `VENCIDA`; de sistema: `PENDIENTE`, `RESUELTA`. Guarda solicitante, resolutor, fecha y motivo de resolución. |
+| **AlertaSistema** | Alertas de sistema (`STOCK_MINIMO`, `VENCIMIENTO`, generadas por Celery, y `AUTOAPROBACION`) y entradas de autorización (`INGRESO_PENDIENTE`, `DESPACHO_PENDIENTE`, `AJUSTE_PENDIENTE`) enlazadas por `id_solicitud`; su estado y resolución se sincronizan con la solicitud en la misma transacción. Estados de solicitud: `PENDIENTE`, `DEVUELTA`, `APROBADA`, `RECHAZADA`, `CANCELADA`, `VENCIDA`; de sistema: `PENDIENTE`, `RESUELTA`. `payload_json` es legado de solo lectura para la migración `0010`. |
+| **Solicitud** | `solicitudes`: autorización numerada (`SOL-n`), tipo `INGRESO`, `DESPACHO`, `AJUSTE` o `DEVOLUCION`, estado, solicitante, resolutor, fecha y motivo de resolución, cabecera, totales, enlaces al despacho y la alerta, y `version_actual`. `autoaprobada` (`0011`) indica que un ADMIN aprobó su propia solicitud. |
+| **SolicitudVersion** | `solicitud_versiones`: número de versión, usuario y comentario; conserva el historial de correcciones. |
+| **SolicitudLinea** | `solicitud_lineas`: producto, lote, cantidad base con signo, presentación, empaque, costos, vencimiento, motivo y línea de despacho. |
 | **Despacho** | Nota numerada con destino, observaciones, unidades, costo, solicitante y autorizador. Estado `EJECUTADO`, `PENDIENTE` o `RECHAZADO`; enlaza la solicitud y los movimientos. |
 | **DespachoLinea** | Producto, lote, cantidad en unidades, presentación, costo unitario y `cantidad_devuelta` (`0 <= cantidad_devuelta <= cantidad`). |
 | **ConfiguracionSistema** | Fila única (`id = 1`); gobierna alertas y autorizaciones. La política se cachea en Redis y se invalida al guardar configuración. |
@@ -405,6 +408,17 @@ La aprobación ejecuta la nota; rechazo, cancelación o vencimiento la dejan `RE
 Solo ADMIN aprueba o rechaza. La resolución y el movimiento de stock son una sola
 transacción: una solicitud se ejecuta una única vez, incluso con aprobaciones
 simultáneas. Se registra quién autorizó, cuándo y el motivo de resolución.
+La aprobación siempre ejecuta la última versión (`version_actual`). Un ADMIN puede
+aprobar su propia solicitud: siempre queda marcada **«Autoaprobada»** y genera,
+en la misma transacción, una alerta `AUTOAPROBACION` en la aplicación para todos
+los administradores.
+
+El ciclo incluye `PENDIENTE → DEVUELTA → PENDIENTE (nueva versión) → APROBADA/RECHAZADA/CANCELADA/VENCIDA`.
+ADMIN puede **«Devolver para corrección»** (`POST /api/v1/alerts/{id}/return`),
+con comentario obligatorio. Solo el solicitante puede corregir una solicitud
+`DEVUELTA` (`POST /api/v1/solicitudes/{id}/versiones`): crea una nueva versión y
+la devuelve a `PENDIENTE`. Este flujo reemplaza la aprobación parcial y la edición
+por el administrador.
 
 El detalle (`GET /api/v1/alerts/{id}/detail`, ADMIN o solicitante) muestra líneas,
 totales y previsualización. Al aprobar un despacho se revalidan productos y lotes;
@@ -415,6 +429,7 @@ La UI exige **motivo de rechazo** (la API aún lo admite como opcional).
 El solicitante sigue sus operaciones en `/mis-solicitudes` y puede cancelar una
 pendiente (`POST /api/v1/alerts/{id}/cancel` → `CANCELADA`). Las solicitudes de más
 de `REQUEST_EXPIRY_DAYS` (7 por defecto) vencen automáticamente como `VENCIDA`.
+El vencimiento también se aplica a las solicitudes `DEVUELTA`.
 Las resueltas se archivan y dejan de contar como no leídas.
 
 ### Ajustes, bajas y devoluciones — `/ajustes`, `/devoluciones`
@@ -465,6 +480,7 @@ con saldo acumulado correcto entre páginas y columna **«Autorizó»**.
 | `/` Dashboard | ✅ Completo | ✅ Según rol | ✅ Stock y vencimientos |
 | `/inventario`, `/kardex/:productId?` | ✅ | ✅ | ✅ |
 | `/ingreso`, `/despacho`, `/mis-solicitudes`, `/despachos`, `/despachos/:id` | ✅ | ✅ | ❌ |
+| `/solicitudes` Reporte de solicitudes con historial de versiones | ✅ Todas; exportación CSV | ✅ Propias | ❌ |
 | `/alertas`, `/reportes`, `/usuarios`, `/configuracion` | ✅ | ❌ | ❌ |
 
 - **ADMIN** — todo, incluida la aprobación de solicitudes.
@@ -472,7 +488,8 @@ con saldo acumulado correcto entre páginas y columna **«Autorizó»**.
   Autorizaciones; ajustes y devoluciones siempre se encolan. Crea y edita productos
   directamente (`POST /products`, `PATCH /products/{id}`); cambiar `activo` es solo ADMIN.
 - **Umbrales de despacho** — unidades o monto, inclusivos, aplican a **todos los
-  roles**, incluido ADMIN. Actualmente ADMIN puede aprobar su propia solicitud.
+  roles**, incluido ADMIN. ADMIN puede aprobar su propia solicitud; siempre queda
+  marcada «Autoaprobada» y alerta a todos los administradores.
 - **VIEWER** — solo lectura.
 
 `RequireRole` en el frontend lee el store de Zustand persistido: es una guarda de UX,
@@ -493,7 +510,7 @@ proceso de uvicorn. `RATE_LIMIT_ENABLED=false` desactiva la aplicación de lími
 
 Cadena actual: `0001` → `0002` → `0003` (`update_admin_email`) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` →
-`0008_despachos` → `0009_devoluciones`.
+`0008_despachos` → `0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion`.
 
 ⚠️ Revisa a mano cada `alembic revision --autogenerate`: los nombres de índices de
 los modelos y las migraciones difieren, así que puede proponer cambios de índices
@@ -507,21 +524,30 @@ Estado revisado al **2026-11-14**, tras las últimas integraciones:
 
 - **Producto:** ingreso por factura multilínea con creación de productos en línea;
   despacho con reservas por lote, FEFO o selección manual y nota imprimible;
-  autorizaciones con detalle, rechazo motivado, cancelación, vencimiento y
+  autorizaciones con detalle, versiones, devolución para corrección, rechazo motivado,
+  autoaprobación señalada y alertada, cancelación, vencimiento y
   reasignación de lotes; ajustes, bajas y devoluciones; alertas configurables por
   lote, dashboards por rol, exportaciones CSV/XLSX y Kardex paginado con autorizador.
-- **Calidad:** ~244 pruebas pytest contra `stocklisto_test` aislada y ~77 pruebas
+- **Calidad:** ~323 pruebas pytest contra `stocklisto_test` aislada y ~101 pruebas
   vitest. Ruff, mypy y ESLint en verde (ESLint admite hasta 24 warnings).
   Flujos verificados con Playwright y accesibilidad con axe, sin hallazgos graves
   ni críticos. Reservas, configuración y tareas Celery ya funcionan.
-- **CI pendiente:** GitHub Actions sigue deshabilitado a nivel de repositorio.
-  Existe `.github/workflows/ci.yml`, pero no corre; hay que habilitar Actions y
-  proteger `main`. Ejecuta los controles localmente.
-- **Decisiones de producto abiertas:** canal de notificaciones, aprobación parcial,
-  editar una solicitud antes de aprobar, regla de autoaprobación y significado de
-  `alertasIngresoPendiente` / `alertasDespachoPendiente` (sin efecto operativo hoy;
-  no desactivan la creación de solicitudes). El almacenamiento de solicitudes en
-  `payload_json` se conserva deliberadamente.
+- **Solicitudes:** viven en `solicitudes`, `solicitud_versiones` y
+  `solicitud_lineas`; la migración `0010` convirtió todas las solicitudes JSON
+  heredadas sin pérdida de datos.
+- **Decisiones de producto resueltas:** un ADMIN puede aprobar su propia solicitud;
+  siempre se marca «Autoaprobada» y genera una alerta en la aplicación para todos
+  los administradores. «Devolver para corrección», con comentario obligatorio y
+  corrección solo por el solicitante, reemplaza la aprobación parcial y la edición
+  por el administrador. `alertasIngresoPendiente` / `alertasDespachoPendiente`
+  están ocultos hasta que exista correo; serán los interruptores para notificar
+  nuevas solicitudes y no desactivan su creación.
+- **Decisiones de producto abiertas:** notificaciones por correo (el propietario
+  configurará SMTP; `AUTOAPROBACION` y las alertas de solicitudes son los puntos
+  de integración) y CI. GitHub Actions sigue deshabilitado a nivel de repositorio
+  hasta que el software esté en uso. Existe `.github/workflows/ci.yml`, pero no
+  corre; quedan pendientes habilitar Actions y proteger `main`. Ejecuta los
+  controles localmente.
 
 Consulta **`FUTURE.md`** y **`plan.md`** («Not scheduled») para las decisiones
 pendientes; sus descripciones históricas de problemas ya resueltos no son fallos
