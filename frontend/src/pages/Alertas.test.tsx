@@ -10,7 +10,7 @@ import MisSolicitudes from "./MisSolicitudes";
 vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("@/components/ui/Toast", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 const request = { id: "request", tipo: "DESPACHO_PENDIENTE", estado: "PENDIENTE", autoaprobada: false, requiereAccion: true, archivada: false, leida: false, severidad: "INFO", detalle: "Pedido", productoNombre: "Maíz", createdAt: "2026-11-14T00:00:00Z", totalCosto: "2.50", totalUnidades: 2 };
-const detail = { lineas: [{ lineId: "line", productoNombre: "Maíz", cantidad: 2, cantidadPresentacion: 2, presentacion: "unidad", costoUnitario: "1.25", totalCosto: "2.50", bajoMinimo: true }], solicitante: { id: "admin", nombre: "Ana" }, createdAt: request.createdAt, esperaSegundos: 3600, totalCosto: "2.50", previewDisponible: true, preview: { ejecutable: true, totalCosto: "3.00", lines: [{ lineId: "line", productoNombre: "Maíz", cambio: true, faltante: 0, lotesOriginales: [], lotesActuales: [] }] } };
+const detail = { lineas: [{ lineId: "line", productoNombre: "Maíz", cantidad: 2, cantidadPresentacion: 2, presentacion: "unidad", costoUnitario: "1.25", totalCosto: "2.50", bajoMinimo: true }], solicitante: { id: "admin", nombre: "Ana" }, createdAt: request.createdAt, esperaSegundos: 3600, totalCosto: "2.50", previewDisponible: true, preview: { ejecutable: true, totalCosto: "3.00", lines: [{ lineId: "line", productoNombre: "Maíz", cambio: true, faltante: 0, lotesOriginales: [{ loteId: "old-lot-uuid", cantidad: 2, costoUnitario: "1.25", numeroFactura: "FAC-001", fechaVencimiento: "2027-01-13" }], lotesActuales: [{ loteId: "new-lot-uuid", cantidad: 2, costoUnitario: "1.50", fechaIngreso: "2026-11-12T18:00:00Z", fechaVencimiento: null }] }] } };
 function page(mine = false) {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>{mine ? <MisSolicitudes /> : <Alertas />}</QueryClientProvider>);
 }
@@ -41,6 +41,8 @@ it("shows allocation changes before approval and displays problem details", asyn
   fireEvent.click(await screen.findByText("Aprobar"));
   expect(api.post).not.toHaveBeenCalled();
   expect(await screen.findByText(/se reasignarán los lotes/)).toBeInTheDocument();
+  expect(screen.getByText(/Lotes originales: Fact\. FAC-001 · vence 13 ene 2027/)).toBeInTheDocument();
+  expect(screen.getByText(/Lotes actuales: Ingreso 12 nov 2026 · sin vencimiento/)).toBeInTheDocument();
   const confirm = screen.getByText("Confirmar aprobación");
   await waitFor(() => expect(confirm).toBeEnabled());
   fireEvent.click(confirm);

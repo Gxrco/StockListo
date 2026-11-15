@@ -8,7 +8,7 @@ import { toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 vi.mock("@/components/ui/Toast", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() } }));
-const item = { lineId: "line", productoId: "p", productoNombre: "Producto", cantidad: 75, cantidadSolicitada: 3, unit: "caja", expiresAt: 9999999999, lotes: [{ loteId: "lot", cantidad: 75, unidadesPorCaja: 25, cantidadPresentacion: 3, costoUnitario: "0.1000" }] };
+const item = { lineId: "line", productoId: "p", productoNombre: "Producto", cantidad: 75, cantidadSolicitada: 3, unit: "caja", expiresAt: 9999999999, lotes: [{ loteId: "lot", numeroFactura: "FAC-001", fechaVencimiento: "2027-01-13", fechaIngreso: "2026-11-12T18:00:00Z", cantidad: 75, unidadesPorCaja: 25, cantidadPresentacion: 3, costoUnitario: "0.1000" }] };
 const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>;
 beforeEach(() => { vi.resetAllMocks(); useCartStore.getState().clearCart(); vi.mocked(api.get).mockImplementation(async (path) => path.includes("lots?") ? { data: [{ id: "lot", unidadesPorCaja: 25, cantidadActual: 100, fechaVencimiento: null, costoUnitario: "0.1" }] } : { data: { items: [item] } }); });
 it("shows requested boxes separately from resolved units and lot packaging", async () => {
@@ -16,6 +16,7 @@ it("shows requested boxes separately from resolved units and lot packaging", asy
   render(<CartDrawer open onClose={() => {}} />, { wrapper });
   expect(screen.getByText("3 cajas solicitadas · 75 unidades resueltas")).toBeInTheDocument();
   expect(screen.getByText(/75 unidades · 25 uds\/caja · 3 cajas/)).toBeInTheDocument();
+  expect(screen.getByText(/Fact\. FAC-001 · vence 13 ene 2027: 75 unidades/)).toBeInTheDocument();
   expect(screen.queryByText("75 cajas")).not.toBeInTheDocument();
 });
 it("deletes reservations before creating a replacement on Vaciar", async () => {
@@ -47,6 +48,7 @@ it("shows separate conversions for differently packed lots", () => {
   useCartStore.setState({ cartId: "cart", items: [mixed] });
   render(<CartDrawer open onClose={() => {}} />, { wrapper });
   expect(screen.getByText("3 cajas solicitadas · 65 unidades resueltas")).toBeInTheDocument();
+  expect(screen.getByText(/Lote a: 25 unidades/)).toBeInTheDocument();
   expect(screen.getByText(/25 unidades · 25 uds\/caja · 1 cajas/)).toBeInTheDocument();
   expect(screen.getByText(/40 unidades · 20 uds\/caja · 2 cajas/)).toBeInTheDocument();
 });

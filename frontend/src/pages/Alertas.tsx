@@ -7,7 +7,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { api, ApiError } from "@/lib/api";
 import { useAlertStore } from "@/stores/alertStore";
 import { useAuthStore } from "@/stores/authStore";
-import { currency, formatDateTime } from "@/lib/formatters";
+import { currency, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { toast } from "@/components/ui/Toast";
 
 import { DataTable } from "@/components/ui/DataTable";
@@ -25,7 +25,7 @@ type Alert = {
   solicitanteNombre: string | null; detalle: string; createdAt: string; motivoResolucion: string | null;
 };
 type AlertPage = { data: Alert[]; meta: { unreadCount: number; total: number; nextCursor: string | null } };
-type PreviewLot = { loteId: string; cantidad: number; costoUnitario: string };
+type PreviewLot = LotLabelData & { cantidad: number; costoUnitario: string };
 type Detail = {
   lineas: { lineId: string; productoNombre: string; presentacion: string; cantidadPresentacion: number; cantidad: number; costoUnitario: string; totalCosto: string; bajoMinimo: boolean }[];
   solicitante: { id: string; nombre: string | null }; createdAt: string; esperaSegundos: number; totalCosto: string;
@@ -48,7 +48,7 @@ function RequestDetail({ id }: { id: string }) {
       { id: "minimo", header: "Stock", priority: "secondary", cell: r => r.bajoMinimo ? <StatusChip variant="warning" label="Quedará bajo el mínimo" /> : "—" },
     ]} />
     {d?.preview && <p className="text-xs">{d.preview.ejecutable ? "Disponible para ejecutar" : "Stock insuficiente"} · Costo actual: {currency(d.preview.totalCosto)}</p>}
-    {d?.preview?.lines.filter(l => l.cambio || l.faltante).map(l => <div key={l.lineId} className="text-xs text-orange-700"><p>{l.productoNombre}: se reasignarán los lotes. Faltante: {l.faltante}</p><p>Lotes originales: {l.lotesOriginales.map(lot => `${lot.loteId}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p><p>Lotes actuales: {l.lotesActuales.map(lot => `${lot.loteId}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p></div>)}
+    {d?.preview?.lines.filter(l => l.cambio || l.faltante).map(l => <div key={l.lineId} className="text-xs text-orange-700"><p>{l.productoNombre}: se reasignarán los lotes. Faltante: {l.faltante}</p><p>Lotes originales: {l.lotesOriginales.map(lot => `${lotLabel(lot)}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p><p>Lotes actuales: {l.lotesActuales.map(lot => `${lotLabel(lot)}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p></div>)}
     {d && !d.previewDisponible && <p role="alert">La vista previa de lotes aún no está disponible.</p>}
   </div>;
 }

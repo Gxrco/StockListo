@@ -1,6 +1,7 @@
 """Offline lock-order regressions; also runnable with unittest without DB fixtures."""
 
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
@@ -42,6 +43,8 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                 costo_unitario=Decimal("2"),
                 unidades_por_caja=1,
                 fecha_vencimiento=None,
+                numero_factura=None,
+                fecha_ingreso=datetime(2026, 1, 1, tzinfo=UTC),
             )
             for i in (3, 4)
         }

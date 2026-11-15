@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currency, decimalAdd, decimalMul, decimalDiv, compareDecimal, formatDate, formatDateTime } from "./formatters";
+import { currency, decimalAdd, decimalMul, decimalDiv, compareDecimal, formatDate, formatDateTime, lotLabel } from "./formatters";
 
 describe("currency", () => {
   it("formats a numeric string without ever passing through a JS number for the caller", () => {
@@ -69,5 +69,34 @@ describe("decimal helpers", () => {
     expect(compareDecimal("12.5000", "9.0000")).toBe(1);
     expect(compareDecimal("-12.5", "-9")).toBe(-1);
     expect(compareDecimal("9.0", "9.0000")).toBe(0);
+  });
+});
+
+describe("lotLabel", () => {
+  const lot = { loteId: "12345678-1234-5678-9abc-123456789abc" };
+  it("prefers the invoice and formats expiry as a calendar date", () => {
+    const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+    const original = env.TZ;
+    env.TZ = "America/Guatemala";
+    try {
+      expect(lotLabel({ ...lot, numeroFactura: "FAC-001", fechaIngreso: "2026-11-12T18:00:00Z", fechaVencimiento: "2027-01-13" })).toBe("Fact. FAC-001 · vence 13 ene 2027");
+    } finally {
+      if (original === undefined) delete env.TZ;
+      else env.TZ = original;
+    }
+  });
+  it("uses the ingress date when no invoice is present", () => {
+    expect(lotLabel({ ...lot, numeroFactura: null, fechaIngreso: "2026-11-12T18:00:00Z", fechaVencimiento: "2027-01-13" })).toBe("Ingreso 12 nov 2026 · vence 13 ene 2027");
+  });
+  it("labels a known lot without expiry", () => {
+    expect(lotLabel({ ...lot, numeroFactura: "FAC-001", fechaVencimiento: null })).toBe("Fact. FAC-001 · sin vencimiento");
+    expect(lotLabel({ ...lot, numeroFactura: " ", fechaIngreso: "2026-11-12T18:00:00Z" })).toBe("Ingreso 12 nov 2026 · sin vencimiento");
+  });
+  it("keeps expiry when it is the only known metadata", () => {
+    expect(lotLabel({ ...lot, fechaVencimiento: "2027-01-13" })).toBe("Lote 12345678 · vence 13 ene 2027");
+  });
+  it("supports older carts with missing or null metadata", () => {
+    expect(lotLabel(lot)).toBe("Lote 12345678");
+    expect(lotLabel({ ...lot, numeroFactura: null, fechaIngreso: null, fechaVencimiento: null })).toBe("Lote 12345678");
   });
 });
