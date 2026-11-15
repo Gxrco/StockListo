@@ -145,7 +145,7 @@ export default function Inventario() {
             <Plus size={15}/>
             Nuevo producto
           </button>
-          <button onClick={() => setShowIngress(true)} className="flex items-center gap-2 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] text-[hsl(var(--primary))] text-sm font-medium px-4 py-2 rounded-btn transition-colors">
+          <button onClick={() => setShowIngress(true)} className="flex items-center gap-2 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] text-[hsl(var(--accent-foreground))] text-sm font-medium px-4 py-2 rounded-btn transition-colors">
             <ArrowDownToLine size={15}/>
             Ingreso
           </button></>}

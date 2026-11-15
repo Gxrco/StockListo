@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { forwardRef } from "react";
+import { forwardRef, useId } from "react";
 import { cn } from "@/lib/utils";
 interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
     label?: string;
@@ -11,13 +11,14 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
     placeholder?: string;
 }
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(({ label, error, options, placeholder, className, id, ...props }, ref) => {
-    const selectId = id ?? label?.toLowerCase().replace(/\s+/g, "-");
+    const generatedId = useId();
+    const selectId = id ?? generatedId;
     return (<div className="space-y-1">
         {label && (<label htmlFor={selectId} className="block text-xs font-medium text-gray-700">
             {label}
           </label>)}
         <div className="relative">
-        <select ref={ref} id={selectId} className={cn("w-full h-9 pl-3 pr-9 border rounded-btn text-sm bg-white transition-colors appearance-none", "focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))] focus:border-transparent", error ? "border-[hsl(var(--error))]" : "border-[hsl(var(--border))]", className)} {...props}>
+        <select ref={ref} id={selectId} className={cn("w-full h-9 pl-3 pr-9 border rounded-btn text-sm bg-white transition-colors appearance-none", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:border-transparent", error ? "border-[hsl(var(--error))]" : "border-[hsl(var(--border))]", className)} {...props}>
           {placeholder && <option value="">{placeholder}</option>}
           {options.map((opt) => (<option key={opt.value} value={opt.value}>
               {opt.label}

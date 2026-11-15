@@ -1,7 +1,9 @@
+import { useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Package, ArrowDownToLine, ArrowUpFromLine,
-  ClipboardList, BookOpen, Bell, BarChart3, Users, Settings, LogOut, ShieldCheck
+  ClipboardList, BookOpen, Bell, BarChart3, Users, Settings, LogOut, ShieldCheck, Menu, X
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
@@ -44,8 +46,9 @@ export function Sidebar() {
   const { user, logout } = useAuthStore();
   const { unreadCount } = useAlertStore();
 
-  return (
-    <aside className="flex flex-col w-60 min-h-screen bg-[hsl(var(--panel))] border-r border-[hsl(var(--border))] py-5 px-3">
+  const [open, setOpen] = useState(false);
+  const navigation = (
+    <aside className="flex flex-col w-60 min-h-screen shrink-0 bg-[hsl(var(--panel))] border-r border-[hsl(var(--border))] py-5 px-3">
       {/* Logo */}
       <div className="px-3 mb-7 flex items-center gap-2">
         <div className="grid h-8 w-8 place-items-center rounded-[0.65rem] bg-[hsl(var(--primary))] text-white">
@@ -55,7 +58,7 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-6">
+      <nav aria-label="Navegación principal" className="flex-1 space-y-6">
         {NAV_SECTIONS.map((section) => ({ ...section,
           items: section.items.filter((item) => !item.roles || (user && item.roles.includes(user.rol))),
         })).filter((section) => section.items.length > 0).map((section) => (
@@ -71,6 +74,8 @@ export function Sidebar() {
                   <li key={item.href}>
                     <Link
                       to={item.href}
+                      onClick={() => setOpen(false)}
+                      aria-current={active ? "page" : undefined}
                       className={cn(
                         "flex items-center gap-3 px-3 py-2.5 rounded-btn text-sm transition-all relative",
                         active
@@ -112,4 +117,22 @@ export function Sidebar() {
       )}
     </aside>
   );
+  return <>
+    <div className="hidden md:flex">{navigation}</div>
+    <header className="md:hidden flex items-center justify-between border-b bg-[hsl(var(--panel))] p-4">
+      <span className="font-semibold text-[hsl(var(--primary))]">StockListo</span>
+      <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Dialog.Trigger asChild><button aria-label="Abrir menú" className="rounded-btn p-2"><Menu size={22} /></button></Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
+          <Dialog.Content className="fixed inset-y-0 left-0 z-50 max-w-[calc(100%-2rem)] overflow-y-auto bg-[hsl(var(--panel))] data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left duration-200 motion-reduce:animate-none">
+            <Dialog.Title className="sr-only">Menú principal</Dialog.Title>
+            <Dialog.Description className="sr-only">Navega por las secciones de StockListo.</Dialog.Description>
+            <Dialog.Close asChild><button aria-label="Cerrar menú" className="absolute right-2 top-2 rounded-btn p-2 bg-white"><X size={18} /></button></Dialog.Close>
+            {navigation}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </header>
+  </>;
 }

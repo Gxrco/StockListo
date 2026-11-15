@@ -1,28 +1,30 @@
+import { lazy, Suspense } from "react";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAuth } from "@/routes/RequireAuth";
 import { RequireRole } from "@/routes/RequireRole";
 
-import Login from "@/pages/Login";
-import Dashboard from "@/pages/Dashboard";
-import Inventario from "@/pages/Inventario";
-import Ingreso from "@/pages/Ingreso";
-import Despachos from "@/pages/Despachos";
-import DespachoDetalle from "@/pages/DespachoDetalle";
-import Despacho from "@/pages/Despacho";
-import Kardex from "@/pages/Kardex";
-import MisSolicitudes from "@/pages/MisSolicitudes";
-import Alertas from "@/pages/Alertas";
-import Reportes from "@/pages/Reportes";
-import Usuarios from "@/pages/Usuarios";
-import Configuracion from "@/pages/Configuracion";
+const Login = lazy(() => import("@/pages/Login"));
+const Dashboard = lazy(() => import("@/pages/Dashboard"));
+const Inventario = lazy(() => import("@/pages/Inventario"));
+const Ingreso = lazy(() => import("@/pages/Ingreso"));
+const Despachos = lazy(() => import("@/pages/Despachos"));
+const DespachoDetalle = lazy(() => import("@/pages/DespachoDetalle"));
+const Despacho = lazy(() => import("@/pages/Despacho"));
+const Kardex = lazy(() => import("@/pages/Kardex"));
+const MisSolicitudes = lazy(() => import("@/pages/MisSolicitudes"));
+const Alertas = lazy(() => import("@/pages/Alertas"));
+const Reportes = lazy(() => import("@/pages/Reportes"));
+const Usuarios = lazy(() => import("@/pages/Usuarios"));
+const Configuracion = lazy(() => import("@/pages/Configuracion"));
 
 export const router = createBrowserRouter([
-  { path: "/login", element: <Login /> },
+  { path: "/login", element: <Suspense fallback={<Skeleton className="h-96 w-full" />}><Login /></Suspense> },
   {
     element: (
       <RequireAuth>
-        <AppLayout />
+        <Suspense fallback={<div role="status" aria-label="Cargando página" className="p-5"><Skeleton className="h-96 w-full" /></div>}><AppLayout /></Suspense>
       </RequireAuth>
     ),
     children: [

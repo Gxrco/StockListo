@@ -50,9 +50,9 @@ export default function Login() {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Email</label>
+            <label htmlFor="login-email" className="block text-xs font-medium text-gray-700 mb-1">Email</label>
             <input
-              type="email"
+              id="login-email" autoComplete="username" type="email"
               {...register("email")}
               className="w-full h-10 px-3 border border-[hsl(var(--border))] rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
               placeholder="admin@stocklisto.dev"
@@ -61,9 +61,9 @@ export default function Login() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Contraseña</label>
+            <label htmlFor="login-password" className="block text-xs font-medium text-gray-700 mb-1">Contraseña</label>
             <input
-              type="password"
+              id="login-password" autoComplete="current-password" type="password"
               {...register("password")}
               className="w-full h-10 px-3 border border-[hsl(var(--border))] rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
             />
@@ -79,7 +79,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full h-10 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] disabled:opacity-60 text-[hsl(var(--primary))] font-medium text-sm rounded-btn transition-colors"
+            className="w-full h-10 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] disabled:opacity-60 text-[hsl(var(--accent-foreground))] font-medium text-sm rounded-btn transition-colors"
           >
             {loading ? "Iniciando sesión..." : "Iniciar sesión"}
           </button>

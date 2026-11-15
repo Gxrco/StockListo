@@ -17,12 +17,12 @@
     --primary: 187 96% 20%;
     --primary-foreground: 0 0% 100%;
     --accent: 156 100% 42%;
-    --accent-foreground: 0 0% 100%;
+    --accent-foreground: 187 96% 13%;
     --error: 0 84% 60%;
     --warning: 38 92% 50%;
     --info: 217 91% 60%;
     --muted: 210 22% 96%;
-    --muted-foreground: 215 14% 48%;
+    --muted-foreground: 215 14% 40%;
     --border: 210 20% 88%;
     --input: 210 20% 88%;
     --ring: 187 96% 20%;
@@ -142,4 +142,26 @@
   .screen-modal-overlay {
     animation: none;
   }
+}
+
+/* Shared keyboard treatment includes native controls in feature forms. */
+@layer base {
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--primary));
+    outline-offset: 3px;
+  }
+}
+
+/* Informational muted copy remains readable on white and panel surfaces. */
+@layer utilities {
+  .text-gray-400, .text-gray-500 { color: #4b5563; }
+  .text-yellow-700 { color: #854d0e; }
+}
+
+@media (width < 48rem) {
+  .app-card { min-width: 0; max-width: 100%; }
+  [role="tablist"] { display: flex; flex-wrap: wrap; max-width: 100%; }
+  .screen-modal form { min-width: 0; }
+  .screen-modal input, .screen-modal select, .screen-modal textarea { max-width: 100%; }
+  .screen-modal .grid { min-width: 0; }
 }

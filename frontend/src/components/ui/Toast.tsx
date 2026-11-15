@@ -33,7 +33,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full">
+      <div aria-live="polite" aria-relevant="additions text" className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)]">
         {items.map((item) => <Toast key={item.id} item={item} onRemove={remove} />)}
       </div>
     </>
@@ -58,7 +58,6 @@ function Toast({ item, onRemove }: { item: ToastItem; onRemove: (id: number) => 
   return (
     <div
       data-state={phase}
-      role="status"
       className={`flex items-start gap-3 px-4 py-3 rounded-btn shadow-lg text-sm duration-200 fill-mode-both motion-reduce:animate-none ${
         phase === "entering" ? "animate-in fade-in-0 slide-in-from-right-4" :
         phase === "leaving" ? "animate-out fade-out-0 slide-out-to-right-4" : ""

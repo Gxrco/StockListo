@@ -1,13 +1,12 @@
 import { cn } from "@/lib/utils";
 
-type Variant = "success" | "dispatch" | "critical" | "warning" | "info" | "neutral" | "pending";
+type Variant = "success" | "dispatch" | "critical" | "warning" | "neutral" | "pending";
 
 const VARIANTS: Record<Variant, string> = {
   success: "bg-green-100 text-green-700",
   dispatch: "bg-green-800 text-white",
   critical: "bg-red-100 text-red-700",
   warning: "bg-yellow-100 text-yellow-700",
-  info: "bg-blue-100 text-blue-700",
   neutral: "bg-gray-100 text-gray-500",
   pending: "bg-gray-100 text-gray-500",
 };

@@ -315,8 +315,8 @@ function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }
         <Link to="/ingreso">Nuevo ingreso</Link><Link to="/despacho">Nuevo despacho</Link><Link to="/mis-solicitudes">Mis solicitudes</Link>
       </nav>
       {data && !query.error && <>
-        <KpiCard icon={Activity} label="Movimientos de hoy" value={String(data.movimientosHoy ?? 0)} sub="UTC" />
-        <Panel title="Mis solicitudes esta semana (UTC)">
+        <KpiCard icon={Activity} label="Movimientos de hoy" value={String(data.movimientosHoy ?? 0)} sub="" />
+        <Panel title="Mis solicitudes esta semana">
           {Object.keys(data.solicitudesSemana ?? {}).length === 0 ? <EmptyState title="Sin solicitudes esta semana" /> :
             <div className="flex flex-wrap gap-5 p-5">{Object.entries(data.solicitudesSemana ?? {}).map(([estado, count]) => <div key={estado}><StatusChip variant="neutral" label={estado} /><p className="mt-2 text-2xl">{count}</p></div>)}</div>}
         </Panel>
