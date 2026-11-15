@@ -24,6 +24,19 @@ describe("formatDate", () => {
   it("renders a short es-GT date", () => {
     expect(formatDate("2026-03-05T00:00:00Z")).toMatch(/2026/);
   });
+
+  it("keeps a date-only value on its calendar day in any timezone", () => {
+    // Vitest runs on Node; the app's tsconfig has no Node types, so reach `process` untyped.
+    const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } })
+      .process.env;
+    const original = env.TZ;
+    env.TZ = "America/Guatemala"; // UTC-6: a UTC parse would show the 12th
+    try {
+      expect(formatDate("2027-01-13")).toMatch(/^13\b/);
+    } finally {
+      env.TZ = original;
+    }
+  });
 });
 
 describe("formatDateTime", () => {
