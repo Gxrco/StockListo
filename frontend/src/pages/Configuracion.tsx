@@ -83,10 +83,8 @@ function SettingRow({
   label,
   description,
   children,
-  unapplied,
 }: {
   label: string;
-  unapplied?: boolean;
   description?: string;
   children: React.ReactNode;
 }) {
@@ -94,7 +92,7 @@ function SettingRow({
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6 px-5 py-4 border-b border-gray-50 last:border-0">
       <div className="min-w-0">
-        <p id={labelId} className="text-sm font-medium text-gray-800">{label}{unapplied && <span className="ml-2 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">no aplicado todavía</span>}</p>
+        <p id={labelId} className="text-sm font-medium text-gray-800">{label}</p>
         {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
       </div>
       <div className="shrink-0">{isValidElement(children) ? cloneElement(children as React.ReactElement<{ "aria-labelledby"?: string }>, { "aria-labelledby": labelId }) : children}</div>
@@ -151,26 +149,6 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
         <Toggle
           checked={config.alertasVencimientoActivas}
           onChange={(v) => onPatch({ alertasVencimientoActivas: v })}
-        />
-      </SettingRow>
-      <SettingRow
-        label="Solicitudes de ingreso"
-        unapplied
-        description="Controlaría notificaciones de solicitudes de ingreso; esas notificaciones aún no existen."
-      >
-        <Toggle
-          checked={config.alertasIngresoPendiente}
-          onChange={(v) => onPatch({ alertasIngresoPendiente: v })}
-        />
-      </SettingRow>
-      <SettingRow
-        label="Solicitudes de despacho"
-        unapplied
-        description="Controlaría notificaciones de solicitudes de despacho; esas notificaciones aún no existen."
-      >
-        <Toggle
-          checked={config.alertasDespachoPendiente}
-          onChange={(v) => onPatch({ alertasDespachoPendiente: v })}
         />
       </SettingRow>
       <SettingRow
