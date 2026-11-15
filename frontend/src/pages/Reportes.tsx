@@ -158,7 +158,7 @@ export default function Reportes() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <label className="block text-[11px] text-gray-500 mb-1">Categoría</label>
-                <Select value={stockCategory} onChange={(e) => setStockCategory(e.target.value)} placeholder="Todas las categorías" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
+                <Select aria-label="Categoría" value={stockCategory} onChange={(e) => setStockCategory(e.target.value)} placeholder="Todas las categorías" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
               </div>
               {exportButtons("stock")}
             </div>
@@ -172,14 +172,14 @@ export default function Reportes() {
         <Tabs.Content value="movements">
           <div className="space-y-3">
             <div className="flex items-center gap-3 flex-wrap justify-between">
-              <div className="flex items-end gap-3">
+              <div className="flex flex-wrap items-end gap-3">
                 <div>
                   <label className="block text-[11px] text-gray-500 mb-1">Desde</label>
-                  <input type="date" value={movFrom} onChange={(e) => setMovFrom(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none"/>
+                  <input aria-label="Desde" type="date" value={movFrom} onChange={(e) => setMovFrom(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none"/>
                 </div>
                 <div>
                   <label className="block text-[11px] text-gray-500 mb-1">Hasta</label>
-                  <input type="date" value={movTo} onChange={(e) => setMovTo(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none"/>
+                  <input aria-label="Hasta" type="date" value={movTo} onChange={(e) => setMovTo(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none"/>
                 </div>
                 {(movFrom || movTo) && (<button onClick={() => { setMovFrom(""); setMovTo(""); }} className="h-9 px-3 text-xs text-gray-500 border border-gray-200 rounded-btn hover:bg-gray-50">
                     Limpiar

@@ -33,7 +33,7 @@ function RequestDetail({ id }: { id: string }) {
     {d && <p className="text-xs">Solicitó: {d.solicitante.nombre ?? "—"} · {formatDateTime(d.createdAt)} · Espera: {Math.floor(d.esperaSegundos / 3600)} horas · Total: {currency(d.totalCosto)}</p>}
     <DataTable rows={d?.lineas ?? []} rowKey={r => r.lineId} loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Sin líneas" />} columns={[
       { id: "producto", header: "Producto", cell: r => r.productoNombre },
-      { id: "presentacion", header: "Presentación", cell: r => `${r.cantidadPresentacion} ${r.presentacion}` },
+      { id: "presentacion", header: "Presentación", cell: r => `${r.cantidadPresentacion} ${r.presentacion === "caja" ? (r.cantidadPresentacion === 1 ? "caja" : "cajas") : (r.cantidadPresentacion === 1 ? "unidad" : "unidades")}` },
       { id: "unidades", header: "Unidades", cell: r => r.cantidad },
       { id: "costo", header: "Costo unitario", cell: r => currency(r.costoUnitario) },
       { id: "total", header: "Total", cell: r => currency(r.totalCosto) },
@@ -63,7 +63,7 @@ function SeverityIcon({ severidad }: { severidad: string }) {
 
 function TipoChip({ tipo }: { tipo: string }) {
   const styles: Record<string, string> = {
-    STOCK_MINIMO: "bg-orange-50 text-orange-600",
+    STOCK_MINIMO: "bg-orange-50 text-orange-700",
     VENCIMIENTO: "bg-red-50 text-red-600",
     INGRESO_PENDIENTE: "bg-green-50 text-green-700",
     DESPACHO_PENDIENTE: "bg-teal-50 text-teal-700",
@@ -272,7 +272,7 @@ export default function Alertas() {
             {unread > 0 && `${unread} sin leer`}
             {unread > 0 && pendingAuth > 0 && " · "}
             {pendingAuth > 0 && (
-              <span className="text-orange-600 font-medium">{pendingAuth} esperan autorización</span>
+              <span className="text-orange-700 font-medium">{pendingAuth} esperan autorización</span>
             )}
           </p>
         </div>
@@ -318,6 +318,8 @@ export default function Alertas() {
         </label>
         <button
           onClick={() => refetch()}
+          aria-label="Actualizar alertas"
+          title="Actualizar alertas"
           className={`text-gray-400 hover:text-gray-600 transition-colors ${isFetching ? "animate-spin" : ""}`}
         >
           <RefreshCw size={13} />

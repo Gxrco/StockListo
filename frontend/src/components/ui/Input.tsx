@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, useId } from "react";
 import { cn } from "@/lib/utils";
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -9,7 +9,8 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, error, hint, className, id, ...props }, ref) => {
-    const inputId = id ?? label?.toLowerCase().replace(/\s+/g, "-");
+    const generatedId = useId();
+    const inputId = id ?? generatedId;
     return (
       <div className="space-y-1">
         {label && (
@@ -23,9 +24,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           className={cn(
             "w-full h-10 px-3 border rounded-btn text-sm bg-white transition-colors",
             "placeholder:text-gray-400",
-            "focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))] focus:border-transparent",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:border-transparent",
             error
-              ? "border-[hsl(var(--error))] focus:ring-[hsl(var(--error))]"
+              ? "border-[hsl(var(--error))] focus-visible:ring-[hsl(var(--error))]"
               : "border-[hsl(var(--border))]",
             className,
           )}

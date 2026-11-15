@@ -117,7 +117,7 @@ export default function Despacho() {
           <ShoppingCart size={16} />
           Carrito
           {items.length > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center text-[10px] font-bold bg-[hsl(var(--accent))] text-white rounded-full">
+            <span className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center text-[10px] font-bold bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] rounded-full">
               {items.length}
             </span>
           )}
@@ -136,6 +136,7 @@ export default function Despacho() {
           />
         </div>
         <select
+          aria-label="Filtrar por categoría"
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
           className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))] bg-white"

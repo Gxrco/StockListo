@@ -2,7 +2,7 @@ import { forwardRef } from "react";
 import { cn } from "@/lib/utils";
 
 type Variant = "primary" | "accent" | "ghost" | "outline" | "destructive";
-type Size = "sm" | "md" | "lg";
+type Size = "sm" | "md";
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
@@ -15,16 +15,15 @@ const base =
 
 const variants: Record<Variant, string> = {
   primary: "bg-[hsl(var(--primary))] text-white shadow-[0_10px_22px_rgba(2,88,100,0.16)] hover:bg-[hsl(var(--primary)/0.9)] focus-visible:ring-[hsl(var(--primary))]",
-  accent:  "bg-[hsl(var(--accent))] text-[hsl(var(--primary))] hover:bg-[hsl(var(--accent)/0.85)] focus-visible:ring-[hsl(var(--accent))]",
-  ghost:   "text-gray-600 hover:bg-gray-100 focus-visible:ring-gray-400",
-  outline: "border border-[hsl(var(--border))] bg-white text-gray-700 shadow-sm hover:bg-gray-50 focus-visible:ring-gray-400",
-  destructive: "bg-[hsl(var(--error))] text-white hover:bg-[hsl(var(--error)/0.9)] focus-visible:ring-[hsl(var(--error))]",
+  accent:  "bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] hover:bg-[hsl(var(--accent)/0.85)] focus-visible:ring-[hsl(var(--primary))]",
+  ghost:   "text-gray-600 hover:bg-gray-100 focus-visible:ring-[hsl(var(--primary))]",
+  outline: "border border-[hsl(var(--border))] bg-white text-gray-700 shadow-sm hover:bg-gray-50 focus-visible:ring-[hsl(var(--primary))]",
+  destructive: "bg-[hsl(var(--error))] text-white hover:bg-[hsl(var(--error)/0.9)] focus-visible:ring-[hsl(var(--primary))]",
 };
 
 const sizes: Record<Size, string> = {
   sm: "h-8 px-3 text-xs rounded-btn",
   md: "h-10 px-4 text-sm rounded-btn",
-  lg: "h-11 px-5 text-sm rounded-btn",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(

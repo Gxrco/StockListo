@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useId, cloneElement, isValidElement } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { compareDecimal } from "@/lib/formatters";
 import { api, ApiError } from "@/lib/api";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
@@ -17,7 +18,9 @@ function Toggle({
   checked,
   onChange,
   disabled,
+  "aria-labelledby": labelledBy,
 }: {
+  "aria-labelledby"?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
@@ -26,6 +29,7 @@ function Toggle({
     <button
       type="button"
       role="switch"
+      aria-labelledby={labelledBy}
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       disabled={disabled}
@@ -86,13 +90,14 @@ function SettingRow({
   description?: string;
   children: React.ReactNode;
 }) {
+  const labelId = useId();
   return (
-    <div className="flex items-center justify-between gap-6 px-5 py-4 border-b border-gray-50 last:border-0">
+    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6 px-5 py-4 border-b border-gray-50 last:border-0">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-gray-800">{label}{unapplied && <span className="ml-2 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">no aplicado todavía</span>}</p>
+        <p id={labelId} className="text-sm font-medium text-gray-800">{label}{unapplied && <span className="ml-2 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">no aplicado todavía</span>}</p>
         {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="shrink-0">{isValidElement(children) ? cloneElement(children as React.ReactElement<{ "aria-labelledby"?: string }>, { "aria-labelledby": labelId }) : children}</div>
     </div>
   );
 }
@@ -261,7 +266,7 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
             type="number"
             min={0}
             step={100}
-            value={umbralM}
+            aria-label="Umbral de monto para autorización" value={umbralM}
             onChange={(e) => setUmbralM(e.target.value)}
             onBlur={commitUmbralM}
             onKeyDown={(e) => e.key === "Enter" && commitUmbralM()}
@@ -285,6 +290,7 @@ interface Categoria {
 }
 
 function CategoriasSection() {
+  const [confirming, setConfirming] = useState<{ id: string; nombre: string } | null>(null);
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [addNombre, setAddNombre] = useState("");
@@ -327,7 +333,8 @@ function CategoriasSection() {
     mutationFn: (id: string) => api.delete(`/categories/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["categories"] });
-      toast.info("Categoría eliminada");
+      setConfirming(null);
+      toast.info("Categoría desactivada");
     },
     onError: (e: any) => toast.error(e?.problem?.detail ?? "Error al eliminar"),
   });
@@ -362,6 +369,7 @@ function CategoriasSection() {
       title="Categorías"
       description="Organiza tus productos por categorías. Se requiere al menos una al registrar un producto"
     >
+      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar categoría" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
       <div className="px-5 py-3 border-b border-gray-50 flex justify-end">
         <Button
           variant="outline"
@@ -376,7 +384,7 @@ function CategoriasSection() {
       {/* Add form */}
       {addOpen && (
         <div className="px-5 py-4 bg-gray-50/60 border-b border-gray-100">
-          <div className="flex items-end gap-3">
+          <div className="flex flex-wrap items-end gap-3">
             <Input
               label="Nombre"
               value={addNombre}
@@ -417,22 +425,23 @@ function CategoriasSection() {
         <div className="divide-y divide-gray-50">
           {categorias.map((cat) =>
             editId === cat.id ? (
-              <div key={cat.id} className="flex items-end gap-3 px-5 py-3 bg-gray-50/60">
+              <div key={cat.id} className="flex flex-wrap items-end gap-3 px-5 py-3 bg-gray-50/60">
                 <Input
-                  value={editNombre}
+                  label="Nombre" value={editNombre}
                   onChange={(e) => setEditNombre(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && saveEdit()}
                   autoFocus
                   className="w-44"
                 />
                 <Input
-                  value={editDesc}
+                  label="Descripción" value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && saveEdit()}
                   placeholder="Descripción"
                   className="flex-1"
                 />
                 <button
+                  aria-label="Guardar cambios"
                   onClick={saveEdit}
                   disabled={updateMut.isPending}
                   className="grid h-9 w-9 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary))] text-white hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
@@ -440,7 +449,7 @@ function CategoriasSection() {
                   <Check size={14} />
                 </button>
                 <button
-                  onClick={cancelEdit}
+                  aria-label="Cancelar edición" onClick={cancelEdit}
                   className="grid h-9 w-9 shrink-0 place-items-center rounded-btn border border-gray-200 text-gray-500 hover:bg-gray-100"
                 >
                   <X size={14} />
@@ -464,7 +473,7 @@ function CategoriasSection() {
                   </button>
                   <button
                     aria-label={`Desactivar categoría ${cat.nombre}`}
-                    onClick={() => { if (window.confirm(`¿Desactivar la categoría «${cat.nombre}»?`)) deleteMut.mutate(cat.id); }}
+                    onClick={() => setConfirming(cat)}
                     disabled={deleteMut.isPending}
                     className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
                   >
@@ -490,6 +499,7 @@ interface Proveedor {
 }
 
 function ProveedoresSection() {
+  const [confirming, setConfirming] = useState<{ id: string; nombre: string } | null>(null);
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [addForm, setAddForm] = useState({ nombre: "", contacto: "", telefono: "", email: "" });
@@ -528,7 +538,8 @@ function ProveedoresSection() {
     mutationFn: (id: string) => api.delete(`/suppliers/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["suppliers"] });
-      toast.info("Proveedor eliminado");
+      setConfirming(null);
+      toast.info("Proveedor desactivado");
     },
     onError: (e: any) => toast.error(e?.problem?.detail ?? "Error al eliminar"),
   });
@@ -574,6 +585,7 @@ function ProveedoresSection() {
       title="Proveedores"
       description="Registra los proveedores disponibles para asignarlos en el ingreso de lotes"
     >
+      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar proveedor" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
       <div className="px-5 py-3 border-b border-gray-50 flex justify-end">
         <Button
           variant="outline"
@@ -640,26 +652,26 @@ function ProveedoresSection() {
             editId === p.id ? (
               <div key={p.id} className="px-5 py-3 bg-gray-50/60">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <input
+                  <Input label="Nombre"
                     value={editForm.nombre}
                     onChange={(e) => setEditForm((f) => ({ ...f, nombre: e.target.value }))}
                     placeholder="Nombre *"
                     autoFocus
                     className={cn(inputCls, "w-full")}
                   />
-                  <input
+                  <Input label="Contacto"
                     value={editForm.contacto}
                     onChange={(e) => setEditForm((f) => ({ ...f, contacto: e.target.value }))}
                     placeholder="Contacto"
                     className={cn(inputCls, "w-full")}
                   />
-                  <input
+                  <Input label="Telefono"
                     value={editForm.telefono}
                     onChange={(e) => setEditForm((f) => ({ ...f, telefono: e.target.value }))}
                     placeholder="Teléfono"
                     className={cn(inputCls, "w-full")}
                   />
-                  <input
+                  <Input label="Email"
                     value={editForm.email}
                     onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
                     placeholder="Email"
@@ -668,7 +680,8 @@ function ProveedoresSection() {
                 </div>
                 <div className="flex gap-2 mt-3">
                   <button
-                    onClick={saveEdit}
+                    aria-label="Guardar cambios"
+                  onClick={saveEdit}
                     disabled={updateMut.isPending}
                     className="flex items-center gap-1.5 h-8 px-3 rounded-btn bg-[hsl(var(--primary))] text-white text-xs font-medium hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
                   >
@@ -702,7 +715,7 @@ function ProveedoresSection() {
                   </button>
                   <button
                     aria-label={`Desactivar proveedor ${p.nombre}`}
-                    onClick={() => { if (window.confirm(`¿Desactivar el proveedor «${p.nombre}»?`)) deleteMut.mutate(p.id); }}
+                    onClick={() => setConfirming(p)}
                     disabled={deleteMut.isPending}
                     className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
                   >
