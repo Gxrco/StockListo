@@ -228,7 +228,7 @@ contention must lock in the same order.
     single source of truth; the alert's estado and resolution are mirrored from it in the
     same transaction. `id_producto` stays NULL so they escape the daily constraint.
     `payload_json` is legacy and read-only (only migration `0010` reads it).
-  - `estado`: `PENDIENTE | APROBADA | RECHAZADA | CANCELADA | VENCIDA` for requests,
+  - `estado`: `PENDIENTE | DEVUELTA | APROBADA | RECHAZADA | CANCELADA | VENCIDA` for requests,
     `PENDIENTE | RESUELTA` for system alerts; plus `leida`, `severidad`
     (`INFO | WARNING | CRITICAL`), `detalle varchar(500)`.
   - Resolution: `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`
@@ -363,6 +363,21 @@ fails with `validation_error`; a dispatch whose lots or product became inactive 
 Reject accepts an optional body `{"motivo": "…"}` (≤ 500 chars). Alert responses carry
 `resolutorId`, `resolutorNombre`, `fechaResolucion`, `motivoResolucion`.
 
+**Send back for correction.** `POST /alerts/{id}/return` (ADMIN, required `comentario`
+≤ 500) claims `PENDIENTE → DEVUELTA` with the same conditional update (not a resolution:
+no resolver/fecha), stores the event as a **negative-numbered, line-less row** in
+`solicitud_versiones` (author + comment; `version_actual` unchanged) and takes the request
+out of the admin inbox. The requester corrects with `POST /solicitudes/{id}/versiones`
+(only them, only while `DEVUELTA`): ingress `{header, lineas}`, dispatch `{destino,
+observaciones?, lineas: [{productoId, cantidad, unit}]}` (lots re-resolved at approval),
+adjustment `{loteId, cantidad, motivo, detalle?}`, return `{despachoId, lineaId,
+cantidad, motivo?}`, plus optional `comentario` — validated like a new request → version
+N+1, `version_actual = N+1`, back to `PENDIENTE`, inbox alert re-opened. Approval always
+executes `version_actual`. Expiry also closes `DEVUELTA` requests. UI: "Devolver para
+corrección" in Alertas; "Corregir" in Mis solicitudes / Solicitudes opens the matching
+editor prefilled (wizard review step, `DispatchRequestEditor`, adjustment form); the
+drawer timeline shows what changed per version (`diffLineas`).
+
 **Stale lots at approval.** `DispatchService.preview_payload(payload)` re-resolves a
 dispatch request against current stock without writing (`lines[]` with
 `lotesOriginales`, `lotesActuales`, `cambio`, `faltante`; `ejecutable`, `totalCosto`).
@@ -431,12 +446,14 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | `/api/v1/devoluciones` | `POST {despachoId, lineaId, cantidad > 0, motivo?}` | same |
 | `/api/v1/solicitudes` | `GET` (filters `tipo`, `estado`, `solicitante`, `proveedor`, `producto`, `desde`, `hasta`; paginated), `GET /{id}` (header, versions, lines) | ADMIN all, OPERATOR own, VIEWER 403 |
 | | `GET /export?format=csv` (same filters, every row) | ADMIN |
+| | `POST /{id}/versiones` — corrected version of a `DEVUELTA` request | the requester |
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
 | `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`) | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults reproduce the old caps), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
 | | `GET /my-dashboard` — low stock and expiring lots for everyone; today's movements and the caller's request counts and latest five for ADMIN/OPERATOR | any role |
 | `/api/v1/alerts` | `GET /mine` — the caller's own requests, cursor-paginated | any role |
 | | `GET /{id}/detail` | ADMIN or the requester |
+| | `POST /{id}/return {comentario}` (send back for correction) | ADMIN |
 | | `POST /{id}/cancel` | the requester, while pending |
 | | `GET`, `POST /{id}/read`, `/mark-all-read`, `/{id}/approve`, `/{id}/reject`, `/evaluate`, `/run-evaluation` | ADMIN |
 | `/api/v1/config` | `GET`, `PATCH` | ADMIN |
@@ -488,7 +505,8 @@ removed (2026-11-14), so check `package.json` before importing one.
 opens a focus-trapped drawer that closes on navigation; tables scroll inside their card;
 no route scrolls horizontally at 375 px. Interactive elements show a `focus-visible` ring
 in the primary colour, icon-only buttons carry an `aria-label`, toasts sit in an
-`aria-live="polite"` region, and text on the accent green uses `--accent-foreground`.
+`aria-live="polite"` region, text on the accent green uses `--accent-foreground`, and
+`--error` is red-600 (`0 72% 51%`) so white text on it reaches 4.8:1.
 Keep new UI at WCAG AA (axe: no serious/critical findings).
 
 The sidebar badge is `alertStore.unreadCount`, written only while Dashboard or Alertas is
@@ -585,6 +603,9 @@ the guards), an inactive account is logged out.
   CartDrawer, ProductDispatchDialog and Despacho branch on type; most pages duck-type
   `e?.problem?.detail` or show a generic toast, and almost no query renders its error
   state.
+- **Dates**: `formatDate` treats a bare `YYYY-MM-DD` (expiry, document dates) as a calendar
+  date in local time — never `new Date("2027-01-13")`, which is UTC midnight and shows the
+  previous day west of UTC. Timestamps go through `formatDate`/`formatDateTime` as usual.
 - **Money is `Decimal`/`Numeric(14,4)` in Python and a string on the wire.** Do not let a
   cost become a JS `number`. `lib/formatters.ts` provides the tools: `currency(value)`
   formats a decimal string without a float, and `decimalAdd`, `decimalMul`,
@@ -613,6 +634,7 @@ Fixtures in `tests/conftest.py` — read this before writing a test:
 | `client` | `httpx.AsyncClient` over `ASGITransport(app)`; routers' own `AsyncUnitOfWork()` also land on the shared connection |
 | `as_user(usuario)` | sets `app.dependency_overrides[get_current_user]` — no JWT involved |
 | `admin_user`, `operator_user`, `viewer_user` | **one** committed user per role (not factories) |
+| `reset_rate_limits` | **autouse**; resets the in-process limiter counters before and after each test (the limiter stays enforced) |
 | `redis_client` | **autouse**; Redis db 15, flushed before/after; patched into both `app.core.redis` (the shared client) and `dispatch_service._redis` |
 | `two_sessions` | two `AsyncUnitOfWork` factories on **separate connections with real commits**, for concurrency tests; teardown deletes every row inserted via the ORM. Do not modify pre-existing rows inside it |
 
