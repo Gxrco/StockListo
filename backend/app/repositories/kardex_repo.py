@@ -9,6 +9,7 @@ from sqlalchemy import func, literal, select, tuple_
 from sqlalchemy.orm import selectinload
 
 from app.models.movimiento_kardex import MovimientoKardex
+from app.models.usuario import Usuario
 from app.repositories.base_repo import BaseRepository
 
 
@@ -55,9 +56,13 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
             .where(movement.id_producto == producto_id)
             .subquery()
         )
-        stmt = select(ledger).where(
-            ledger.c.fecha_movimiento >= from_dt,
-            ledger.c.fecha_movimiento <= to_dt,
+        stmt = (
+            select(ledger, Usuario.nombre.label("autorizador_nombre"))
+            .outerjoin(Usuario, ledger.c.id_usuario_autoriza == Usuario.id)
+            .where(
+                ledger.c.fecha_movimiento >= from_dt,
+                ledger.c.fecha_movimiento <= to_dt,
+            )
         )
         if isinstance(cursor, tuple):
             stmt = stmt.where(

@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 
-from app.core.problems import conflict, not_found, validation_error
+from app.core.problems import conflict, forbidden, not_found, validation_error
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.alerta_sistema import AlertaSistema
@@ -34,7 +34,7 @@ def _payload_product_name(a: AlertaSistema) -> str | None:
         return None
     if isinstance(payload.get("productoNombre"), str):
         return payload["productoNombre"]
-    items = payload.get("items")
+    items = payload.get("items", payload.get("lineas"))
     if isinstance(items, list):
         names: list[str] = []
         for item in items:
@@ -97,6 +97,26 @@ def _request_totals(a: AlertaSistema) -> dict:
         payload = json.loads(a.payload_json or "{}")
         if not isinstance(payload, dict):
             return {"totalUnidades": None, "totalCosto": None}
+        if payload.get("version") == 2 and payload.get("tipo") == "INGRESO_LOTE":
+            lines = payload["lineas"]
+            return {
+                "totalUnidades": sum(
+                    line["cantidadCajas"] * line["unidadesPorCaja"] for line in lines
+                ),
+                "totalCosto": str(
+                    sum(
+                        (
+                            Decimal(str(line["costoTotal"]))
+                            if line.get("costoTotal") is not None
+                            else Decimal(str(line["costoUnitario"]))
+                            * line["cantidadCajas"]
+                            * line["unidadesPorCaja"]
+                            for line in lines
+                        ),
+                        Decimal(0),
+                    )
+                ),
+            }
         units = payload.get("totalUnidades")
         if units is None and a.tipo == "INGRESO_PENDIENTE":
             units = payload["cantidadCajas"] * payload["unidadesPorCaja"]
@@ -135,6 +155,145 @@ async def list_my_alerts(
             "data": [{**_serialize_alert(a), **_request_totals(a)} for a in page],
             "meta": {"limit": limit, "nextCursor": next_cursor},
         }
+
+
+async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
+    payload = json.loads(alerta.payload_json or "{}")
+    dispatch = alerta.tipo == "DESPACHO_PENDIENTE"
+    raw_lines = payload.get("items", []) if dispatch else payload.get("lineas", [payload])
+    requested_units: dict[str, int] = {}
+    for line in raw_lines:
+        product_id = line["productoId"]
+        units = int(
+            line["cantidad"] if dispatch else line["cantidadCajas"] * line["unidadesPorCaja"]
+        )
+        requested_units[product_id] = requested_units.get(product_id, 0) + units
+    lines = []
+    for index, line in enumerate(raw_lines):
+        product = await uow.productos.find_by_id(uuid.UUID(line["productoId"]))
+        units = int(
+            line["cantidad"] if dispatch else line["cantidadCajas"] * line["unidadesPorCaja"]
+        )
+        lots = line.get("lotes", [])
+        if dispatch:
+            total = sum(
+                (Decimal(str(lot["costoUnitario"])) * int(lot["cantidad"]) for lot in lots),
+                Decimal(0),
+            )
+            unit_cost = total / units if units else Decimal(0)
+        else:
+            total = (
+                Decimal(str(line["costoTotal"]))
+                if line.get("costoTotal") is not None
+                else Decimal(str(line["costoUnitario"])) * units
+            )
+            unit_cost = total / units if units else Decimal(0)
+        lines.append(
+            {
+                "lineId": str(line.get("lineId") or index),
+                "productoId": line["productoId"],
+                "productoNombre": product.nombre
+                if product
+                else line.get("productoNombre", "Producto no disponible"),
+                "presentacion": line.get("unit", "unidad" if dispatch else "caja"),
+                "cantidadPresentacion": line.get(
+                    "cantidadSolicitada", line.get("cantidadCajas", units)
+                ),
+                "unidadesPorCaja": line.get("unidadesPorCaja"),
+                "cantidad": units,
+                "costoUnitario": str(unit_cost),
+                "totalCosto": str(total),
+                "lotes": lots,
+                "bajoMinimo": bool(
+                    dispatch
+                    and product
+                    and product.stock_actual - requested_units[line["productoId"]]
+                    < product.stock_minimo
+                ),
+            }
+        )
+    requester = (
+        await uow.usuarios.find_by_id(alerta.id_usuario_solicitante)
+        if alerta.id_usuario_solicitante
+        else None
+    )
+    preview = None
+    preview_available = True
+    if dispatch:
+        from app.services.dispatch_service import DispatchService
+
+        service = DispatchService(uow)
+        preview_method = getattr(service, "preview_payload", None)
+        if preview_method is None:
+            preview_available = False
+        else:
+            preview = await preview_method(payload)
+    return {
+        "id": str(alerta.id),
+        "tipo": alerta.tipo,
+        "estado": alerta.estado,
+        "lineas": lines,
+        "totalUnidades": sum(line["cantidad"] for line in lines),
+        "totalCosto": str(sum((Decimal(line["totalCosto"]) for line in lines), Decimal(0))),
+        "solicitante": {
+            "id": str(alerta.id_usuario_solicitante) if alerta.id_usuario_solicitante else None,
+            "nombre": requester.nombre if requester else None,
+        },
+        "createdAt": alerta.created_at.isoformat(),
+        "esperaSegundos": max(0, int((datetime.now(UTC) - alerta.created_at).total_seconds())),
+        "header": payload.get(
+            "header",
+            {
+                "numeroFactura": payload.get("numeroFactura"),
+                "proveedorId": payload.get("proveedorId"),
+            },
+        ),
+        "destino": payload.get("destino"),
+        "observaciones": payload.get("observaciones"),
+        "preview": preview,
+        "previewDisponible": preview_available,
+    }
+
+
+@router.get("/{alert_id}/detail")
+async def request_detail(
+    alert_id: uuid.UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> dict:
+    async with AsyncUnitOfWork() as uow:
+        alerta = await uow.alertas.find_by_id(alert_id)
+        if not alerta:
+            raise not_found("Solicitud")
+        if current_user.role != "ADMIN" and str(alerta.id_usuario_solicitante) != current_user.id:
+            raise forbidden("Solo el solicitante o un administrador puede ver esta solicitud.")
+        if alerta.tipo not in uow.alertas.auth_alert_types:
+            raise validation_error("Esta alerta no es una solicitud de autorización.")
+        return {"data": await _request_detail(uow, alerta)}
+
+
+@router.post("/{alert_id}/cancel")
+async def cancel_request(
+    alert_id: uuid.UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> dict:
+    async with AsyncUnitOfWork() as uow:
+        alerta = await uow.alertas.find_by_id(alert_id)
+        if not alerta:
+            raise not_found("Solicitud")
+        if str(alerta.id_usuario_solicitante) != current_user.id:
+            raise forbidden("Solo el solicitante puede cancelar esta solicitud.")
+        if alerta.tipo not in uow.alertas.auth_alert_types:
+            raise validation_error("Esta alerta no es una solicitud de autorización.")
+        if not await uow.alertas.claim_for_resolution(
+            alert_id, "CANCELADA", uuid.UUID(current_user.id), "Cancelada por el solicitante"
+        ):
+            raise conflict("Esta solicitud ya fue procesada.")
+        if alerta.tipo == "DESPACHO_PENDIENTE" and alerta.payload_json:
+            from app.services.dispatch_service import DispatchService
+
+            await DispatchService(uow).reject_from_payload(json.loads(alerta.payload_json))
+        await uow.commit()
+        return {"data": {"alertaId": str(alert_id), "estado": "CANCELADA"}}
 
 
 @router.post("/{alert_id}/read", status_code=204)

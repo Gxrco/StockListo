@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # Stock
     STOCK_LOCK_TTL_SEC: int = 900
+    REQUEST_EXPIRY_DAYS: int = 7
 
     # Bootstrap
     BOOTSTRAP_ADMIN_PASSWORD: str = "Admin1234!"

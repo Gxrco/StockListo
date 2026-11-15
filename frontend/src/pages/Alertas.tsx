@@ -2,10 +2,48 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, CheckCircle, RefreshCw, Check, X } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAlertStore } from "@/stores/alertStore";
-import { formatDateTime } from "@/lib/formatters";
+import { currency, formatDateTime } from "@/lib/formatters";
 import { toast } from "@/components/ui/Toast";
+
+import { DataTable } from "@/components/ui/DataTable";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { StatusChip } from "@/components/ui/StatusChip";
+import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import * as Dialog from "@radix-ui/react-dialog";
+
+type Alert = {
+  id: string; tipo: string; estado: string; severidad: string; archivada: boolean;
+  requiereAccion: boolean; leida: boolean; productoNombre: string | null;
+  solicitanteNombre: string | null; detalle: string; createdAt: string; motivoResolucion: string | null;
+};
+type AlertPage = { data: Alert[]; meta: { unreadCount: number } };
+type PreviewLot = { loteId: string; cantidad: number; costoUnitario: string };
+type Detail = {
+  lineas: { lineId: string; productoNombre: string; presentacion: string; cantidadPresentacion: number; cantidad: number; costoUnitario: string; totalCosto: string; bajoMinimo: boolean }[];
+  solicitante: { nombre: string | null }; createdAt: string; esperaSegundos: number; totalCosto: string;
+  previewDisponible: boolean;
+  preview: { lines: { lineId: string; productoNombre: string; cambio: boolean; faltante: number; lotesOriginales: PreviewLot[]; lotesActuales: PreviewLot[] }[]; ejecutable: boolean; totalCosto: string } | null;
+};
+function RequestDetail({ id }: { id: string }) {
+  const query = useQuery({ queryKey: ["request-detail", id], queryFn: () => api.get<{ data: Detail }>(`/alerts/${id}/detail`) });
+  const d = query.data?.data;
+  return <div className="mt-3 space-y-3">
+    {d && <p className="text-xs">Solicitó: {d.solicitante.nombre ?? "—"} · {formatDateTime(d.createdAt)} · Espera: {Math.floor(d.esperaSegundos / 3600)} horas · Total: {currency(d.totalCosto)}</p>}
+    <DataTable rows={d?.lineas ?? []} rowKey={r => r.lineId} loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Sin líneas" />} columns={[
+      { id: "producto", header: "Producto", cell: r => r.productoNombre },
+      { id: "presentacion", header: "Presentación", cell: r => `${r.cantidadPresentacion} ${r.presentacion}` },
+      { id: "unidades", header: "Unidades", cell: r => r.cantidad },
+      { id: "costo", header: "Costo unitario", cell: r => currency(r.costoUnitario) },
+      { id: "total", header: "Total", cell: r => currency(r.totalCosto) },
+      { id: "minimo", header: "Stock", cell: r => r.bajoMinimo ? <StatusChip variant="warning" label="Quedará bajo el mínimo" /> : "—" },
+    ]} />
+    {d?.preview && <p className="text-xs">{d.preview.ejecutable ? "Disponible para ejecutar" : "Stock insuficiente"} · Costo actual: {currency(d.preview.totalCosto)}</p>}
+    {d?.preview?.lines.filter(l => l.cambio || l.faltante).map(l => <div key={l.lineId} className="text-xs text-orange-700"><p>{l.productoNombre}: se reasignarán los lotes. Faltante: {l.faltante}</p><p>Lotes originales: {l.lotesOriginales.map(lot => `${lot.loteId}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p><p>Lotes actuales: {l.lotesActuales.map(lot => `${lot.loteId}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p></div>)}
+    {d && !d.previewDisponible && <p role="alert">La vista previa de lotes aún no está disponible.</p>}
+  </div>;
+}
 
 const TIPO_OPTIONS = [
   { value: "", label: "Todas" },
@@ -51,10 +89,12 @@ function EstadoChip({ estado }: { estado: string }) {
     RESUELTA: "bg-gray-100 text-gray-500",
   };
   const labels: Record<string, string> = {
-    PENDIENTE: "Leída",
+    PENDIENTE: "Pendiente",
     APROBADA: "Aprobada",
     RECHAZADA: "Rechazada",
     RESUELTA: "Resuelta",
+    CANCELADA: "Cancelada",
+    VENCIDA: "Vencida",
   };
   return (
     <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${styles[estado] ?? "bg-gray-100 text-gray-500"}`}>
@@ -70,12 +110,13 @@ function AlertRow({
   onReject,
   actionPending,
 }: {
-  a: any;
+  a: Alert;
   onMarkRead?: () => void;
   onApprove?: () => void;
   onReject?: () => void;
   actionPending?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const isAuth = AUTH_TIPOS.has(a.tipo);
   const isArchived = Boolean(a.archivada);
   const requiresAction = Boolean(a.requiereAccion);
@@ -95,6 +136,9 @@ function AlertRow({
         </div>
         <p className="text-xs text-gray-500 mt-0.5">{a.detalle}</p>
         <p className="text-[11px] text-gray-400 mt-1">{formatDateTime(a.createdAt)}</p>
+        {isAuth && <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="text-xs underline">{expanded ? "Ocultar detalle" : "Ver detalle"}</button>}
+        {expanded && <RequestDetail id={a.id} />}
+        {a.motivoResolucion && <p className="text-xs">Motivo: {a.motivoResolucion}</p>}
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
@@ -132,6 +176,10 @@ function AlertRow({
 export default function Alertas() {
   const qc = useQueryClient();
   const { setUnreadCount } = useAlertStore();
+  const [rejectId, setRejectId] = useState<string | null>(null);
+  const [approveId, setApproveId] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const approvalPreview = useQuery({ queryKey: ["request-detail", approveId], queryFn: () => api.get<{ data: Detail }>(`/alerts/${approveId}/detail`), enabled: !!approveId });
   const [tipo, setTipo] = useState("");
   const [soloNoLeidas, setSoloNoLeidas] = useState(false);
 
@@ -143,15 +191,15 @@ export default function Alertas() {
     return p.toString();
   };
 
-  const { data: activeData, isLoading: loadingActive, isFetching, refetch } = useQuery({
+  const { data: activeData, isLoading: loadingActive, isFetching, refetch, error: activeError } = useQuery({
     queryKey: ["alerts", "active", tipo, soloNoLeidas],
-    queryFn: () => api.get<any>(`/alerts?${buildParams(false)}`),
+    queryFn: () => api.get<AlertPage>(`/alerts?${buildParams(false)}`),
     refetchInterval: 30_000,
   });
 
-  const { data: archivedData, isLoading: loadingArchived } = useQuery({
+  const { data: archivedData, isLoading: loadingArchived, error: archivedError } = useQuery({
     queryKey: ["alerts", "archived", tipo],
-    queryFn: () => api.get<any>(`/alerts?${buildParams(true)}`),
+    queryFn: () => api.get<AlertPage>(`/alerts?${buildParams(true)}`),
     staleTime: 60_000,
   });
 
@@ -171,18 +219,21 @@ export default function Alertas() {
       qc.invalidateQueries({ queryKey: ["alerts"] });
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
+      setApproveId(null);
       toast.success("Solicitud aprobada y ejecutada");
     },
-    onError: (e: any) => toast.error(e?.problem?.detail ?? "Error al aprobar"),
+    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.problem.detail : "Error al aprobar"),
   });
 
   const rejectMut = useMutation({
-    mutationFn: (id: string) => api.post(`/alerts/${id}/reject`),
+    mutationFn: (id: string) => api.post(`/alerts/${id}/reject`, { motivo: reason.trim() }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["alerts"] });
+      setRejectId(null);
+      setReason("");
       toast.info("Solicitud rechazada");
     },
-    onError: (e: any) => toast.error(e?.problem?.detail ?? "Error al rechazar"),
+    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.problem.detail : "Error al rechazar"),
   });
 
   const runEvaluation = useMutation({
@@ -195,14 +246,24 @@ export default function Alertas() {
       setUnreadCount(activeData.meta.unreadCount);
   }, [activeData, setUnreadCount]);
 
-  const active: any[] = (activeData?.data ?? []).filter((a: any) => !a.archivada);
-  const archived: any[] = (archivedData?.data ?? []).filter((a: any) => a.archivada);
-  const unread = active.filter((a: any) => !a.leida).length;
-  const unreadNonAuth = active.filter((a: any) => !a.leida && !AUTH_TIPOS.has(a.tipo)).length;
-  const pendingAuth = active.filter((a: any) => AUTH_TIPOS.has(a.tipo)).length;
+  const active: Alert[] = (activeData?.data ?? []).filter((a: Alert) => !a.archivada);
+  const archived: Alert[] = (archivedData?.data ?? []).filter((a: Alert) => a.archivada);
+  const unread = active.filter((a: Alert) => !a.leida).length;
+  const unreadNonAuth = active.filter((a: Alert) => !a.leida && !AUTH_TIPOS.has(a.tipo)).length;
+  const pendingAuth = active.filter((a: Alert) => AUTH_TIPOS.has(a.tipo)).length;
 
   return (
     <div className="space-y-4">
+      <Modal open={!!rejectId} onClose={() => setRejectId(null)}>
+        <ModalHeader><Dialog.Title>Rechazar solicitud</Dialog.Title><Dialog.Description>Indica el motivo para el solicitante.</Dialog.Description></ModalHeader>
+        <ModalBody><label htmlFor="reject-reason">Motivo obligatorio</label><textarea id="reject-reason" maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} className="block w-full border p-3" /></ModalBody>
+        <ModalFooter><button onClick={() => setRejectId(null)}>Volver</button><button disabled={!reason.trim() || rejectMut.isPending} onClick={() => rejectId && rejectMut.mutate(rejectId)}>Confirmar rechazo</button></ModalFooter>
+      </Modal>
+      <Modal open={!!approveId} onClose={() => setApproveId(null)}>
+        <ModalHeader><Dialog.Title>Aprobar solicitud</Dialog.Title><Dialog.Description>Revisa los cambios antes de ejecutar la operación. La disponibilidad se valida nuevamente al aprobar.</Dialog.Description></ModalHeader>
+        <ModalBody>{approveId && <RequestDetail id={approveId} />}</ModalBody>
+        <ModalFooter><button onClick={() => setApproveId(null)}>Volver</button><button disabled={approvalPreview.isPending || !!approvalPreview.error || approvalPreview.data?.data.previewDisponible === false || approvalPreview.data?.data.preview?.ejecutable === false || approveMut.isPending} onClick={() => approveId && approveMut.mutate(approveId)}>Confirmar aprobación</button></ModalFooter>
+      </Modal>
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -263,6 +324,7 @@ export default function Alertas() {
         </button>
       </div>
 
+      {(activeError || archivedError) && <p role="alert" className="text-red-700">{(activeError || archivedError) instanceof ApiError ? ((activeError || archivedError) as ApiError).problem.detail : "No se pudieron cargar las alertas."}</p>}
       {/* Tabs */}
       <Tabs.Root defaultValue="active">
         <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
@@ -299,13 +361,13 @@ export default function Alertas() {
                 <CheckCircle size={32} className="text-green-400 mx-auto mb-2" />
                 <p className="text-sm text-gray-400">Sin alertas activas</p>
               </div>
-            ) : active.map((a: any) => (
+            ) : active.map((a: Alert) => (
               <AlertRow
                 key={a.id}
                 a={a}
                 onMarkRead={() => markRead.mutate(a.id)}
-                onApprove={() => approveMut.mutate(a.id)}
-                onReject={() => rejectMut.mutate(a.id)}
+                onApprove={() => setApproveId(a.id)}
+                onReject={() => { setReason(""); setRejectId(a.id); }}
                 actionPending={approveMut.isPending || rejectMut.isPending}
               />
             ))}
@@ -316,7 +378,7 @@ export default function Alertas() {
               <p className="px-5 py-10 text-center text-sm text-gray-400">Cargando...</p>
             ) : archived.length === 0 ? (
               <p className="px-5 py-10 text-center text-sm text-gray-400">Sin alertas archivadas</p>
-            ) : archived.map((a: any) => (
+            ) : archived.map((a: Alert) => (
               <AlertRow key={a.id} a={a} />
             ))}
           </Tabs.Content>

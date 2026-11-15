@@ -134,7 +134,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         )
 
     async def claim_for_resolution(
-        self, alert_id: uuid.UUID, estado: str, resolver_id: uuid.UUID, motivo: str | None
+        self, alert_id: uuid.UUID, estado: str, resolver_id: uuid.UUID | None, motivo: str | None
     ) -> bool:
         result = await self.session.execute(
             update(AlertaSistema)
@@ -149,6 +149,18 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             .returning(AlertaSistema.id)
         )
         return result.scalar_one_or_none() is not None
+
+    async def list_expired_requests(self, before: datetime) -> list[AlertaSistema]:
+        result = await self.session.execute(
+            select(AlertaSistema)
+            .where(
+                self._is_auth_type(),
+                AlertaSistema.estado == "PENDIENTE",
+                AlertaSistema.created_at < before,
+            )
+            .order_by(AlertaSistema.id)
+        )
+        return list(result.scalars().all())
 
     async def set_estado(self, alerta_id: uuid.UUID, estado: str) -> None:
         await self.session.execute(
