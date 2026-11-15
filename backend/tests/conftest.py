@@ -27,7 +27,7 @@ import pytest_asyncio
 import redis.asyncio as aioredis
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Table, event, inspect, select, text
+from sqlalchemy import Table, event, inspect, select, text, update
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -47,6 +47,7 @@ from app.core.config import settings
 from app.core.security import CurrentUser, get_current_user, hash_password
 from app.db.uow import AsyncUnitOfWork
 from app.main import app
+from app.models.alerta_sistema import AlertaSistema
 from app.models.base import Base
 from app.models.usuario import Usuario
 
@@ -291,6 +292,14 @@ async def _two_sessions(
         async with engine.begin() as connection:
             await connection.execute(text("SET LOCAL lock_timeout = '5s'"))
             await connection.execute(text("SET LOCAL statement_timeout = '15s'"))
+
+            request_ids = created.get("solicitudes", set())
+            if request_ids:
+                await connection.execute(
+                    update(AlertaSistema)
+                    .where(AlertaSistema.id_solicitud.in_(request_ids))
+                    .values(id_solicitud=None)
+                )
 
             async def delete_with_children(table: Table, ids: set) -> None:
                 for child in Base.metadata.tables.values():

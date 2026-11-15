@@ -25,7 +25,9 @@ from app.core.problems import (
 from app.core.redis import get_redis
 from app.db.uow import AsyncUnitOfWork
 from app.models.despacho import Despacho, DespachoLinea
+from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex
+from app.models.producto import Producto
 
 # Compatibility target for the existing autouse fixture; clients come from core.redis.
 _redis: aioredis.Redis | None = None
@@ -295,6 +297,8 @@ class DispatchService:
         )
 
         policy = await load_policy(self.uow)
+        # Take every stock lock before either request lines or dispatch lines add FKs.
+        locked_lotes, touched_products = await self._lock_stock(items)
         if needs_authorization(usuario_role, "DESPACHO", total_unidades, total_costo, policy):
             usuario = await self.uow.usuarios.find_by_id(usuario_id)
             if not usuario or not usuario.activo:
@@ -324,7 +328,7 @@ class DispatchService:
                 detalle=(
                     f"Despacho pendiente: {total_unidades} uds. ({productos_lista}) — solicitado por {nombre_op}"
                 )[:500],
-                payload_json=json.dumps(payload),
+                payload=payload,
                 id_usuario_solicitante=usuario_id,
                 id_producto=uuid.UUID(first_product_id) if first_product_id else None,
             )
@@ -341,7 +345,7 @@ class DispatchService:
                 items,
             )
             payload.update(despachoId=str(despacho.id), alertaId=str(alerta.id))
-            alerta.payload_json = json.dumps(payload)
+            await self.uow.solicitudes.link_dispatch(alerta.id, despacho.id)
             await self.uow.commit()
             # Release Redis locks — stock stays untouched until approved
             await self.delete_cart(cart_id)
@@ -374,15 +378,36 @@ class DispatchService:
             cart_id=cart_id,
             total_unidades=total_unidades,
             total_costo=total_costo,
+            locked_lotes=locked_lotes,
+            touched_products=touched_products,
         )
         await self.uow.commit()
         await self.delete_cart(cart_id)
         return result
 
+    async def _lock_stock(
+        self, items: list[dict]
+    ) -> tuple[dict[str, Lote], dict[uuid.UUID, Producto]]:
+        locked_lotes = {}
+        for lot_id in sorted({entry["loteId"] for item in items for entry in item["lotes"]}):
+            lote = await self.uow.lotes.get_for_update(uuid.UUID(lot_id))
+            if not lote:
+                raise not_found("Lote")
+            locked_lotes[lot_id] = lote
+        product_ids = {uuid.UUID(item["productoId"]) for item in items}
+        product_ids.update(lote.id_producto for lote in locked_lotes.values())
+        touched_products = {}
+        for product_id in sorted(product_ids):
+            product = await self.uow.productos.get_for_update(product_id)
+            if not product:
+                raise not_found("Producto")
+            touched_products[product_id] = product
+        return locked_lotes, touched_products
+
     async def _resolve_payload(
         self, payload: dict, *, lock: bool = False
-    ) -> tuple[list[dict], dict]:
-        """Resolve in base units; SQL locks precede product locks on execution."""
+    ) -> tuple[list[dict], dict, dict[str, Lote], dict[uuid.UUID, Producto]]:
+        """Resolve in base units; lot locks precede product locks on execution."""
         candidates = {}
         for product_id in sorted({item["productoId"] for item in payload["items"]}):
             candidates[product_id] = await self.uow.lotes.list_active_for_product(
@@ -481,7 +506,8 @@ class DispatchService:
                 {
                     "lineId": item.get("lineId"),
                     "productoId": item["productoId"],
-                    "productoNombre": item["productoNombre"],
+                    "productoNombre": item.get("productoNombre")
+                    or (product.nombre if product else "Producto no disponible"),
                     "cantidad": needed,
                     "lotesOriginales": original,
                     "lotesActuales": actual,
@@ -489,15 +515,20 @@ class DispatchService:
                     "faltante": short,
                 }
             )
-        return resolved, {
-            "lines": lines,
-            "ejecutable": all(line["faltante"] == 0 for line in lines),
-            "totalCosto": str(total),
-        }
+        return (
+            resolved,
+            {
+                "lines": lines,
+                "ejecutable": all(line["faltante"] == 0 for line in lines),
+                "totalCosto": str(total),
+            },
+            rows,
+            {product.id: product for product in products.values() if product is not None},
+        )
 
     async def preview_payload(self, payload: dict) -> dict:
         """Re-resolve a pending dispatch without writing or reserving stock."""
-        _, preview = await self._resolve_payload(payload)
+        _, preview, _, _ = await self._resolve_payload(payload)
         return preview
 
     async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
@@ -505,7 +536,10 @@ class DispatchService:
         despacho = await self.uow.despachos.for_payload(payload)
         if despacho is not None and despacho.estado != "PENDIENTE":
             raise conflict("Este despacho ya fue procesado.")
-        items, preview = await self._resolve_payload(payload, lock=True)
+        # Includes all original and replacement lots, before replacing dispatch lines.
+        items, preview, locked_lotes, touched_products = await self._resolve_payload(
+            payload, lock=True
+        )
         if not preview["ejecutable"]:
             shortages: dict[str, int] = {}
             for line in preview["lines"]:
@@ -533,6 +567,8 @@ class DispatchService:
                 ),
                 [],
             )
+        if payload.get("alertaId"):
+            await self.uow.solicitudes.link_dispatch(uuid.UUID(payload["alertaId"]), despacho.id)
         await self.uow.session.execute(
             delete(DespachoLinea).where(DespachoLinea.id_despacho == despacho.id)
         )
@@ -547,6 +583,8 @@ class DispatchService:
             cart_id=cart_id,
             total_unidades=total_unidades,
             total_costo=total_costo,
+            locked_lotes=locked_lotes,
+            touched_products=touched_products,
         )
 
     async def reject_from_payload(self, payload: dict) -> None:
@@ -568,6 +606,8 @@ class DispatchService:
         cart_id: str,
         total_unidades: int,
         total_costo: Decimal,
+        locked_lotes: dict[str, Lote],
+        touched_products: dict[uuid.UUID, Producto],
     ) -> dict:
         if approver_id is not None:
             approver = await self.uow.usuarios.find_by_id(approver_id)
@@ -586,23 +626,13 @@ class DispatchService:
             movimiento_usuario_id = approver_id
 
         movimientos_ids: list[str] = []
-        touched_products = {}
-        locked_lotes = {}
-        lot_ids = sorted({entry["loteId"] for item in items for entry in item["lotes"]})
-        for lot_id in lot_ids:
-            lote = await self.uow.lotes.get_for_update(uuid.UUID(lot_id))
-            if not lote:
-                raise not_found("Lote")
+        for lot_id in sorted({entry["loteId"] for item in items for entry in item["lotes"]}):
+            lote = locked_lotes[lot_id]
             if not lote.activo:
                 raise validation_error("El lote ya no está activo.")
-            locked_lotes[lot_id] = lote
-        for producto_id in sorted({lote.id_producto for lote in locked_lotes.values()}):
-            producto = await self.uow.productos.get_for_update(producto_id)
-            if not producto:
-                raise not_found("Producto")
+        for producto in touched_products.values():
             if not producto.activo:
                 raise validation_error("El producto ya no está activo.")
-            touched_products[producto_id] = producto
         for item in items:
             for lot_entry in item["lotes"]:
                 lote = locked_lotes[lot_entry["loteId"]]

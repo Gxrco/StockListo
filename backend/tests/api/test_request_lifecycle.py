@@ -1,6 +1,5 @@
 """Authorization detail, author cancellation and daily expiry contracts."""
 
-import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -12,6 +11,7 @@ import pytest_asyncio
 from app.core.config import settings
 from app.models.categoria import Categoria
 from app.models.despacho import Despacho
+from app.models.lote import Lote
 from app.models.producto import Producto
 from app.services.dispatch_service import DispatchService
 from app.tasks.request_expiry import run_request_expiry
@@ -53,6 +53,15 @@ async def make_request(uow, user, product, version=1, dispatch=False):
             "lineas": [line, line],
         }
     if dispatch:
+        lot = await uow.lotes.add(
+            Lote(
+                id_producto=product.id,
+                cantidad_inicial=12,
+                cantidad_actual=12,
+                costo_total=Decimal("15"),
+                costo_unitario=Decimal("1.25"),
+            )
+        )
         payload = {
             "version": 2,
             "usuarioId": str(user.id),
@@ -65,9 +74,7 @@ async def make_request(uow, user, product, version=1, dispatch=False):
                     "productoNombre": product.nombre,
                     "cantidad": 6,
                     "unit": "unidad",
-                    "lotes": [
-                        {"loteId": str(uuid.uuid4()), "cantidad": 6, "costoUnitario": "1.25"}
-                    ],
+                    "lotes": [{"loteId": str(lot.id), "cantidad": 6, "costoUnitario": "1.25"}],
                 }
             ],
         }
@@ -75,7 +82,7 @@ async def make_request(uow, user, product, version=1, dispatch=False):
         tipo="DESPACHO_PENDIENTE" if dispatch else "INGRESO_PENDIENTE",
         severidad="INFO",
         detalle="Solicitud de prueba",
-        payload_json=json.dumps(payload),
+        payload=payload,
         id_usuario_solicitante=user.id,
     )
     note = None
@@ -92,7 +99,7 @@ async def make_request(uow, user, product, version=1, dispatch=False):
             [],
         )
         payload["despachoId"] = str(note.id)
-        request.payload_json = json.dumps(payload)
+        await uow.solicitudes.link_dispatch(request.id, note.id)
     await uow.commit()
     return request, note
 
@@ -127,7 +134,7 @@ async def test_dispatch_detail_calls_shared_preview(
     assert response.status_code == 200
     assert response.json()["data"]["preview"] == preview
     assert response.json()["data"]["lineas"][0]["bajoMinimo"] is True
-    method.assert_awaited_once_with(json.loads(request.payload_json))
+    method.assert_awaited_once_with(await uow.solicitudes.payload_for_alert(request.id))
 
 
 @pytest.mark.parametrize("dispatch", [False, True])
@@ -142,6 +149,9 @@ async def test_cancel_author_pending_only_and_archived(
     assert (await client.post(f"/api/v1/alerts/{request.id}/cancel")).status_code == 409
     await uow.session.refresh(request)
     assert request.estado == "CANCELADA" and request.leida
+    canonical = await uow.solicitudes.for_alert(request.id)
+    assert canonical.estado == request.estado
+    assert canonical.fecha_resolucion == request.fecha_resolucion
     if note:
         await uow.session.refresh(note)
         assert note.estado == "RECHAZADO"
@@ -160,8 +170,10 @@ async def test_expiry_async_body_closes_old_pending_only(uow, operator_user, req
     fresh, _ = await make_request(uow, operator_user, request_product)
     resolved, _ = await make_request(uow, operator_user, request_product)
     old.created_at = datetime.now(UTC) - timedelta(days=settings.REQUEST_EXPIRY_DAYS + 1)
+    (await uow.solicitudes.for_alert(old.id)).created_at = old.created_at
     resolved.created_at = old.created_at
     resolved.estado = "APROBADA"
+    (await uow.solicitudes.for_alert(resolved.id)).estado = "APROBADA"
     await uow.commit()
     await run_request_expiry()
     for row in (old, fresh, resolved, note):
@@ -170,6 +182,9 @@ async def test_expiry_async_body_closes_old_pending_only(uow, operator_user, req
     assert old.id_usuario_resolutor is None
     assert old.motivo_resolucion == "Vencida automáticamente"
     assert old.fecha_resolucion is not None
+    canonical = await uow.solicitudes.for_alert(old.id)
+    assert canonical.estado == old.estado and canonical.fecha_resolucion == old.fecha_resolucion
+    assert canonical.id_usuario_resolutor is None
     assert note.estado == "RECHAZADO"
     assert fresh.estado == "PENDIENTE"
     assert resolved.estado == "APROBADA"
@@ -184,6 +199,7 @@ async def test_author_cannot_cancel_resolved_request(
 ):
     request, _ = await make_request(uow, operator_user, request_product)
     request.estado = state
+    (await uow.solicitudes.for_alert(request.id)).estado = state
     await uow.commit()
     as_user(operator_user)
     assert (await client.post(f"/api/v1/alerts/{request.id}/cancel")).status_code == 409

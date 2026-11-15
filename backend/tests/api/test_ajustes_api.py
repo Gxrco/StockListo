@@ -110,6 +110,8 @@ async def test_nonexecution_lifecycle(
     if action == "expire":
         alert = await uow.alertas.find_by_id(uuid.UUID(alert_id))
         alert.created_at = datetime.now(UTC) - timedelta(days=30)
+        # Expiry reads the request row (single source of truth), not the inbox alert.
+        (await uow.solicitudes.for_alert(alert.id)).created_at = alert.created_at
         await uow.commit()
         await run_request_expiry()
         expected = "VENCIDA"

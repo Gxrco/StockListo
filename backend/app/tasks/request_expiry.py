@@ -1,6 +1,5 @@
 """Close stale authorization requests in the same transaction as their dispatch note."""
 
-import json
 from datetime import UTC, datetime, timedelta
 
 from app.core.config import settings
@@ -22,6 +21,8 @@ async def run_request_expiry() -> None:
                 request.id, "VENCIDA", None, "Vencida automáticamente"
             ):
                 continue
-            if request.tipo == "DESPACHO_PENDIENTE" and request.payload_json:
-                await DispatchService(uow).reject_from_payload(json.loads(request.payload_json))
+            if request.tipo == "DESPACHO_PENDIENTE":
+                await DispatchService(uow).reject_from_payload(
+                    await uow.solicitudes.payload_for_alert(request.id)
+                )
         await uow.commit()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from decimal import Decimal
 
@@ -151,6 +150,6 @@ async def test_operator_ingress_creates_pending_alert_and_leaves_stock_untouched
     assert alerta.estado == "PENDIENTE"
     assert alerta.id_producto is None  # auth alerts escape the daily unique constraint
 
-    payload = json.loads(alerta.payload_json or "{}")
+    payload = await uow.solicitudes.payload_for_alert(alerta.id)
     assert payload["productoId"] == str(producto.id)
     assert payload["cantidadCajas"] == 5

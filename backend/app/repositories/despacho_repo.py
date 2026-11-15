@@ -5,14 +5,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime, time
 
-from sqlalchemy import cast, func, select
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.alerta_sistema import AlertaSistema
 from app.models.despacho import Despacho, DespachoLinea
 from app.models.lote import Lote
 from app.models.producto import Producto
+from app.models.solicitud import Solicitud
 from app.models.usuario import Usuario
 
 
@@ -44,32 +43,42 @@ class DespachoRepository:
         return despacho
 
     async def for_payload(self, payload: dict) -> Despacho | None:
-        # Resolve the alert first: its id is the durable association, even if a
-        # v2 payload's despachoId is absent. Exact JSON also locates v1 requests.
+        # Every migrated request has a durable association, including version-less
+        # snapshots. Never identify requests by comparing serialized operation data.
         alert_id = payload.get("alertaId")
-        if not alert_id and payload.get("despachoId"):
-            alert_id = await self.session.scalar(
-                select(Despacho.id_alerta).where(Despacho.id == uuid.UUID(payload["despachoId"]))
+        despacho_id = payload.get("despachoId")
+        if alert_id:
+            despacho_id = (
+                await self.session.scalar(
+                    select(Solicitud.id_despacho).where(
+                        Solicitud.id_alerta == uuid.UUID(str(alert_id))
+                    )
+                )
+                or despacho_id
             )
-        if not alert_id:
+        elif despacho_id:
             alert_id = await self.session.scalar(
-                select(AlertaSistema.id).where(
-                    AlertaSistema.tipo == "DESPACHO_PENDIENTE",
-                    cast(AlertaSistema.payload_json, JSONB) == payload,
+                select(Solicitud.id_alerta).where(
+                    Solicitud.id_despacho == uuid.UUID(str(despacho_id)),
+                    Solicitud.tipo == "DESPACHO",
                 )
             )
-        if not alert_id:
+        if alert_id:
+            payload["alertaId"] = str(alert_id)
+        if despacho_id:
+            condition = Despacho.id == uuid.UUID(str(despacho_id))
+        elif alert_id:
+            condition = Despacho.id_alerta == uuid.UUID(str(alert_id))
+        else:
             return None
-        payload["alertaId"] = str(alert_id)
-        return await self.session.scalar(
-            select(Despacho).where(Despacho.id_alerta == uuid.UUID(str(alert_id))).with_for_update()
-        )
+        return await self.session.scalar(select(Despacho).where(condition).with_for_update())
 
     async def line_for_update(self, linea_id: uuid.UUID) -> DespachoLinea | None:
+        # FOR NO KEY UPDATE protects return counts without blocking FK key-share locks.
         return await self.session.scalar(
             select(DespachoLinea)
             .where(DespachoLinea.id == linea_id)
-            .with_for_update()
+            .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
 

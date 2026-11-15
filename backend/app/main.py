@@ -95,6 +95,7 @@ def create_app() -> FastAPI:
         kardex,
         products,
         reports,
+        solicitudes,
         stock_ingress,
         suppliers,
         users,
@@ -115,6 +116,7 @@ def create_app() -> FastAPI:
     app.include_router(kardex.router, prefix="/api/v1/kardex", tags=["kardex"])
     app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
     app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["alerts"])
+    app.include_router(solicitudes.router, prefix="/api/v1/solicitudes", tags=["solicitudes"])
     app.include_router(config.router, prefix="/api/v1/config", tags=["config"])
 
     # ── OpenTelemetry (optional) ──────────────────────────────────────────────

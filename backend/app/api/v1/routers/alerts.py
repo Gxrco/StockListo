@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -14,6 +13,7 @@ from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.alerta_sistema import AlertaSistema
 from app.repositories.alerta_repo import auth_alert_types
+from app.repositories.solicitud_repo import dinero, replay
 from app.schemas.common import CamelModel
 
 router = APIRouter()
@@ -24,15 +24,9 @@ class RejectBody(CamelModel):
     motivo: str | None = Field(default=None, max_length=500)
 
 
-def _payload_product_name(a: AlertaSistema) -> str | None:
+def _payload_product_name(a: AlertaSistema, payload: dict) -> str | None:
     if a.producto:
         return a.producto.nombre
-    if not a.payload_json:
-        return None
-    try:
-        payload = json.loads(a.payload_json)
-    except json.JSONDecodeError:
-        return None
     if isinstance(payload.get("productoNombre"), str):
         return payload["productoNombre"]
     items = payload.get("items", payload.get("lineas"))
@@ -49,24 +43,41 @@ def _payload_product_name(a: AlertaSistema) -> str | None:
     return None
 
 
-def _serialize_alert(a: AlertaSistema) -> dict:
+async def _serialize_alert(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
     is_auth = a.tipo in auth_alert_types
-    is_archived = a.estado != "PENDIENTE" if is_auth else a.leida or a.estado != "PENDIENTE"
+    request = a.solicitud if is_auth else None
+    if is_auth and request is None:
+        raise not_found("Solicitud")
+    source = request if request else a
+    payload = replay(request) if request else {}
+    requester = (
+        await uow.usuarios.find_by_id(request.id_usuario_solicitante)
+        if request
+        else a.usuario_solicitante
+    )
+    resolver = a.usuario_resolutor
+    if request:
+        resolver = (
+            await uow.usuarios.find_by_id(request.id_usuario_resolutor)
+            if request.id_usuario_resolutor
+            else None
+        )
+    is_archived = source.estado != "PENDIENTE" if is_auth else a.leida or a.estado != "PENDIENTE"
     return {
         "id": str(a.id),
         "tipo": a.tipo,
         "severidad": a.severidad,
-        "estado": a.estado,
+        "estado": source.estado,
         "detalle": a.detalle,
         "leida": a.leida,
         "productoId": str(a.id_producto) if a.id_producto else None,
-        "productoNombre": _payload_product_name(a),
-        "solicitanteNombre": a.usuario_solicitante.nombre if a.usuario_solicitante else None,
-        "resolutorId": str(a.id_usuario_resolutor) if a.id_usuario_resolutor else None,
-        "resolutorNombre": a.usuario_resolutor.nombre if a.usuario_resolutor else None,
-        "fechaResolucion": a.fecha_resolucion.isoformat() if a.fecha_resolucion else None,
-        "motivoResolucion": a.motivo_resolucion,
-        "requiereAccion": is_auth and a.estado == "PENDIENTE",
+        "productoNombre": _payload_product_name(a, payload),
+        "solicitanteNombre": requester.nombre if requester else None,
+        "resolutorId": str(source.id_usuario_resolutor) if source.id_usuario_resolutor else None,
+        "resolutorNombre": resolver.nombre if resolver else None,
+        "fechaResolucion": source.fecha_resolucion.isoformat() if source.fecha_resolucion else None,
+        "motivoResolucion": source.motivo_resolucion,
+        "requiereAccion": is_auth and source.estado == "PENDIENTE",
         "archivada": is_archived,
         "fechaEvaluacion": a.fecha_evaluacion_dia.isoformat(),
         "createdAt": a.created_at.isoformat(),
@@ -88,45 +99,19 @@ async def list_alerts(
         )
         unread = await uow.alertas.count_unread()
         return {
-            "data": [_serialize_alert(a) for a in alerts],
+            "data": [await _serialize_alert(uow, a) for a in alerts],
             "meta": {"unreadCount": unread},
         }
 
 
-def _request_totals(a: AlertaSistema) -> dict:
-    try:
-        payload = json.loads(a.payload_json or "{}")
-        if not isinstance(payload, dict):
-            return {"totalUnidades": None, "totalCosto": None}
-        if payload.get("version") == 2 and payload.get("tipo") == "INGRESO_LOTE":
-            lines = payload["lineas"]
-            return {
-                "totalUnidades": sum(
-                    line["cantidadCajas"] * line["unidadesPorCaja"] for line in lines
-                ),
-                "totalCosto": str(
-                    sum(
-                        (
-                            Decimal(str(line["costoTotal"]))
-                            if line.get("costoTotal") is not None
-                            else Decimal(str(line["costoUnitario"]))
-                            * line["cantidadCajas"]
-                            * line["unidadesPorCaja"]
-                            for line in lines
-                        ),
-                        Decimal(0),
-                    )
-                ),
-            }
-        units = payload.get("totalUnidades")
-        if units is None and a.tipo == "INGRESO_PENDIENTE":
-            units = payload["cantidadCajas"] * payload["unidadesPorCaja"]
-        cost = payload.get("totalCosto", payload.get("costoTotal"))
-        if cost is None and payload.get("costoUnitario") is not None and units is not None:
-            cost = Decimal(str(payload["costoUnitario"])) * Decimal(str(units))
-        return {"totalUnidades": units, "totalCosto": str(cost) if cost is not None else None}
-    except (ValueError, TypeError, KeyError, InvalidOperation):
-        return {"totalUnidades": None, "totalCosto": None}
+async def _request_totals(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
+    request = a.solicitud
+    if request is None:
+        raise not_found("Solicitud")
+    return {
+        "totalUnidades": request.total_unidades,
+        "totalCosto": dinero(request.total_costo, request.total_costo_original),
+    }
 
 
 @router.get("/mine")
@@ -153,13 +138,16 @@ async def list_my_alerts(
             last = page[-1]
             next_cursor = f"{last.created_at.isoformat()}|{last.id}"
         return {
-            "data": [{**_serialize_alert(a), **_request_totals(a)} for a in page],
+            "data": [
+                {**await _serialize_alert(uow, a), **await _request_totals(uow, a)} for a in page
+            ],
             "meta": {"limit": limit, "nextCursor": next_cursor},
         }
 
 
 async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
-    payload = json.loads(alerta.payload_json or "{}")
+    request = await uow.solicitudes.for_alert(alerta.id)
+    payload = replay(request)
     dispatch = alerta.tipo == "DESPACHO_PENDIENTE"
     raw_lines = payload.get("items", []) if dispatch else payload.get("lineas", [payload])
     adjustment = alerta.tipo == "AJUSTE_PENDIENTE"
@@ -237,8 +225,8 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
             }
         )
     requester = (
-        await uow.usuarios.find_by_id(alerta.id_usuario_solicitante)
-        if alerta.id_usuario_solicitante
+        await uow.usuarios.find_by_id(request.id_usuario_solicitante)
+        if request.id_usuario_solicitante
         else None
     )
     preview = None
@@ -255,12 +243,12 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
     return {
         "id": str(alerta.id),
         "tipo": alerta.tipo,
-        "estado": alerta.estado,
+        "estado": request.estado,
         "lineas": lines,
         "totalUnidades": sum(line["cantidad"] for line in lines),
         "totalCosto": str(sum((Decimal(line["totalCosto"]) for line in lines), Decimal(0))),
         "solicitante": {
-            "id": str(alerta.id_usuario_solicitante) if alerta.id_usuario_solicitante else None,
+            "id": str(request.id_usuario_solicitante),
             "nombre": requester.nombre if requester else None,
         },
         "createdAt": alerta.created_at.isoformat(),
@@ -290,10 +278,16 @@ async def request_detail(
         alerta = await uow.alertas.find_by_id(alert_id)
         if not alerta:
             raise not_found("Solicitud")
-        if current_user.role != "ADMIN" and str(alerta.id_usuario_solicitante) != current_user.id:
-            raise forbidden("Solo el solicitante o un administrador puede ver esta solicitud.")
         if alerta.tipo not in uow.alertas.auth_alert_types:
+            if (
+                current_user.role != "ADMIN"
+                and str(alerta.id_usuario_solicitante) != current_user.id
+            ):
+                raise forbidden("Solo el solicitante o un administrador puede ver esta solicitud.")
             raise validation_error("Esta alerta no es una solicitud de autorización.")
+        request = await uow.solicitudes.for_alert(alerta.id)
+        if current_user.role != "ADMIN" and str(request.id_usuario_solicitante) != current_user.id:
+            raise forbidden("Solo el solicitante o un administrador puede ver esta solicitud.")
         return {"data": await _request_detail(uow, alerta)}
 
 
@@ -306,18 +300,23 @@ async def cancel_request(
         alerta = await uow.alertas.find_by_id(alert_id)
         if not alerta:
             raise not_found("Solicitud")
-        if str(alerta.id_usuario_solicitante) != current_user.id:
-            raise forbidden("Solo el solicitante puede cancelar esta solicitud.")
         if alerta.tipo not in uow.alertas.auth_alert_types:
+            if str(alerta.id_usuario_solicitante) != current_user.id:
+                raise forbidden("Solo el solicitante puede cancelar esta solicitud.")
             raise validation_error("Esta alerta no es una solicitud de autorización.")
+        request = await uow.solicitudes.for_alert(alerta.id)
+        if str(request.id_usuario_solicitante) != current_user.id:
+            raise forbidden("Solo el solicitante puede cancelar esta solicitud.")
         if not await uow.alertas.claim_for_resolution(
             alert_id, "CANCELADA", uuid.UUID(current_user.id), "Cancelada por el solicitante"
         ):
             raise conflict("Esta solicitud ya fue procesada.")
-        if alerta.tipo == "DESPACHO_PENDIENTE" and alerta.payload_json:
+        if alerta.tipo == "DESPACHO_PENDIENTE":
             from app.services.dispatch_service import DispatchService
 
-            await DispatchService(uow).reject_from_payload(json.loads(alerta.payload_json))
+            await DispatchService(uow).reject_from_payload(
+                await uow.solicitudes.payload_for_alert(alerta.id)
+            )
         await uow.commit()
         return {"data": {"alertaId": str(alert_id), "estado": "CANCELADA"}}
 
@@ -349,15 +348,12 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
             raise not_found("Alerta")
         if alerta.tipo not in auth_alert_types:
             raise validation_error("Solo se pueden aprobar solicitudes de autorización.")
-        if not alerta.payload_json:
-            raise validation_error("Esta alerta no tiene payload ejecutable.")
-
-        payload = json.loads(alerta.payload_json)
         approver_id = _uuid.UUID(current_user.id)
 
         if not await uow.alertas.claim_for_resolution(alert_id, "APROBADA", approver_id, None):
             raise conflict("Esta alerta ya fue procesada.")
 
+        payload = await uow.solicitudes.payload_for_alert(alerta.id)
         if alerta.tipo == "INGRESO_PENDIENTE":
             from app.services.ingress_service import IngressService
 
@@ -389,10 +385,12 @@ async def reject_alert(
             alert_id, "RECHAZADA", uuid.UUID(current_user.id), body.motivo if body else None
         ):
             raise conflict("Esta alerta ya fue procesada.")
-        if alerta.tipo == "DESPACHO_PENDIENTE" and alerta.payload_json:
+        if alerta.tipo == "DESPACHO_PENDIENTE":
             from app.services.dispatch_service import DispatchService
 
-            await DispatchService(uow).reject_from_payload(json.loads(alerta.payload_json))
+            await DispatchService(uow).reject_from_payload(
+                await uow.solicitudes.payload_for_alert(alerta.id)
+            )
         await uow.commit()
         return {"data": {"alertaId": str(alert_id), "estado": "RECHAZADA"}}
 

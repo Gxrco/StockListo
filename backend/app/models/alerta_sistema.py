@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,7 +12,11 @@ from app.models.base import Base, UUIDMixin
 
 class AlertaSistema(UUIDMixin, Base):
     __tablename__ = "alertas_sistema"
+    # Keep the legacy column in schema metadata, but exclude it from the ORM so
+    # neither SELECT nor INSERT/UPDATE can read or write historical snapshots.
+    __mapper_args__ = {"exclude_properties": ["payload_json"]}
     __table_args__ = (
+        Column("payload_json", Text, nullable=True),
         # Ordinary NULL uniqueness preserves the authorization escape hatch.
         Index(
             "uq_alerta_dia",
@@ -54,7 +58,10 @@ class AlertaSistema(UUIDMixin, Base):
     leida: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # PENDIENTE | APROBADA | RECHAZADA | RESUELTA
     estado: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDIENTE", index=True)
-    payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    id_solicitud: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("solicitudes.id", name="fk_alertas_solicitud", use_alter=True), index=True
+    )
+    solicitud: Mapped[Solicitud | None] = relationship(foreign_keys=[id_solicitud], lazy="raise")
     fecha_evaluacion_dia: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -69,4 +76,5 @@ class AlertaSistema(UUIDMixin, Base):
 
 
 from app.models.producto import Producto  # noqa: E402
+from app.models.solicitud import Solicitud  # noqa: E402
 from app.models.usuario import Usuario  # noqa: E402

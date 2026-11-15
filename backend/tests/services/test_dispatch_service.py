@@ -295,7 +295,7 @@ async def test_operator_detail_fits_and_payload_keeps_full_list(uow, operator_us
     result = await service.checkout(cart_id, operator_user.id, "OPERATOR")
     alerta = await uow.alertas.find_by_id(uuid.UUID(result["alertaId"]))
     assert len(alerta.detalle) == 500
-    payload = json.loads(alerta.payload_json)
+    payload = await uow.solicitudes.payload_for_alert(alerta.id)
     assert len(payload["items"]) == 4
     assert len(payload["productoNombre"]) > 500
 

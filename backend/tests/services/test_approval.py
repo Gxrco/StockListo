@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -137,6 +136,10 @@ async def test_concurrent_approvals_execute_once(two_sessions, monkeypatch):
     assert [(p.type, p.status) for p in problems] == [("conflict", 409)]
     async with first() as uow:
         await assert_stock(uow, producto_id, 10, 1)
+        request = await uow.solicitudes.for_alert(alerta_id)
+        alert = await uow.alertas.find_by_id(alerta_id)
+        assert request.estado == alert.estado == "APROBADA"
+        assert request.fecha_resolucion == alert.fecha_resolucion
 
 
 @pytest.mark.parametrize("failure", ["claim", "commit"])
@@ -176,6 +179,8 @@ async def test_failed_resolution_rolls_back_durably(two_sessions, monkeypatch, f
         assert alerta.id_usuario_resolutor is None
         assert alerta.fecha_resolucion is None
         assert alerta.motivo_resolucion is None
+        request = await uow.solicitudes.for_alert(alerta_id)
+        assert request.estado == "PENDIENTE" and request.fecha_resolucion is None
 
     # A fresh approval succeeds: no operation escaped the failed transaction.
     monkeypatch.setattr(alerts_router, "AsyncUnitOfWork", first)
@@ -189,9 +194,12 @@ async def test_expired_ingress_is_revalidated(client, uow, as_user):
     as_user(await uow.usuarios.find_by_id(usuario_id))
     alerta_id = await pending(uow, producto_id, usuario_id)
     alerta = await uow.alertas.find_by_id(alerta_id)
-    payload = json.loads(alerta.payload_json)
+    payload = await uow.solicitudes.payload_for_alert(alerta.id)
     payload["fechaVencimiento"] = (date.today() - timedelta(days=1)).isoformat()
-    alerta.payload_json = json.dumps(payload)
+    solicitud = await uow.solicitudes.for_alert(alerta.id)
+    solicitud.versiones[0].lineas[0].fecha_vencimiento = date.fromisoformat(
+        payload["fechaVencimiento"]
+    )
     await uow.commit()
     response = await client.post(f"/api/v1/alerts/{alerta_id}/approve")
     assert response.status_code == 422

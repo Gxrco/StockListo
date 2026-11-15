@@ -17,10 +17,12 @@ from app.repositories.lote_repo import LoteRepository
 from app.repositories.producto_repo import ProductoRepository
 from app.repositories.proveedor_repo import ProveedorRepository
 from app.repositories.refresh_token_repo import RefreshTokenRepository
+from app.repositories.solicitud_repo import SolicitudRepository
 from app.repositories.usuario_repo import UsuarioRepository
 
 
 class AsyncUnitOfWork:
+    solicitudes: SolicitudRepository
     despachos: DespachoRepository
     session: AsyncSession
 
@@ -43,6 +45,7 @@ class AsyncUnitOfWork:
         self.despachos = DespachoRepository(self.session)
         self.kardex = KardexRepository(self.session)
         self.alertas = AlertaRepository(self.session)
+        self.solicitudes = SolicitudRepository(self.session)
         self.categorias = CategoriaRepository(self.session)
         self.proveedores = ProveedorRepository(self.session)
         self.refresh_tokens = RefreshTokenRepository(self.session)
