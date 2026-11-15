@@ -54,7 +54,7 @@ same cart adding the same product twice, which fails with "reservado por otro us
 Replace with a per-lot reserved-quantity hash; the exact schema is fixed in `plan.md`
 § "Shared contracts". Release on remove, delete, checkout and expiry.
 
-### A-2 · Let the user choose the lot — ⬜ P1 · not scheduled
+### A-2 · Let the user choose the lot — ✅ done 2026-11-14 (T-20)
 
 Allocation is fully automatic in `DispatchService.add_item`. The dialog *displays* the
 first four lots (`ProductDispatchDialog.tsx:152`) but they are not selectable. The
@@ -293,7 +293,7 @@ while rows are in flight.
 - The alert becomes a pointer to the request, not its storage.
 - Migrate in-flight `payload_json` rows in the same migration.
 
-### D-2 · Request lifecycle — ⬜ P1 · not scheduled
+### D-2 · Request lifecycle — ✅ done 2026-11-14 (T-23; edit-before-approval still open)
 
 Missing: edit before approval, cancel by the author, auto-expiry of stale requests
 (`cart_audit` is a natural home), and a rejection reason (T-07 adds the reason field and
@@ -306,7 +306,7 @@ storage; the UI to enter it is not scheduled).
 only then `set_estado` + commit (`:127-128`). If the second commit fails, the operation is
 applied and the request stays `PENDIENTE` — approve again and the stock moves twice.
 
-### D-4 · Rescue dispatch approvals against stale lots — 🟡 P1 · not scheduled
+### D-4 · Rescue dispatch approvals against stale lots — ✅ done 2026-11-14 (T-20, T-23)
 
 `execute_from_payload` replays the exact `loteId`s snapshotted when the cart was built.
 Reservations were released at request time, so those lots may be gone; approval then
@@ -345,7 +345,7 @@ under-reports; **it does not**: `meta.unreadCount` already counts every unread
 `PENDIENTE` alert of any type, authorization requests included. The dead query only ever
 adds 0. Delete it — repointing it at pending alerts would double-count.
 
-### E-3 · A dashboard for non-admins — ⬜ P1 · not scheduled
+### E-3 · A dashboard for non-admins — ✅ done 2026-11-14 (T-26)
 
 `Home` sends anyone not ADMIN to `/inventario`. Give OPERATOR a scoped landing page: their
 pending requests (T-11 provides the data), today's activity, low-stock products.
@@ -397,14 +397,14 @@ the frontend depends on).
 
 ## F. Authorization detail
 
-### F-1 · Lot-level detail before approving — 🟡 P1 · not scheduled
+### F-1 · Lot-level detail before approving — ✅ done 2026-11-14 (T-23)
 
 An `AlertRow` shows one sentence plus requester (`Alertas.tsx:92-94`) and request time
 (`:97`). Missing: which lots, expiry per lot, unit costs, line and request totals, how
 long it has been waiting, lines whose lots changed since the request (D-4) and lines that
 would push a product under its minimum. All the data is in `payload_json`.
 
-### F-2 · Reason and audit trail — 🟡 P1 · storage ✅ (T-07), UI not scheduled
+### F-2 · Reason and audit trail — ✅ done 2026-11-14 (T-07, T-23)
 
 `reject` takes no body; neither approve nor reject records who resolved it or when. T-07
 adds `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`. Still unscheduled:

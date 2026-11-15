@@ -220,7 +220,8 @@ serialise instead of losing updates.
     operation snapshot in `payload_json`, replayed on approval. The repository forces
     `id_producto = NULL` for these so they escape the daily constraint. The requester is a
     real column, `id_usuario_solicitante` (FK, unindexed).
-  - `estado`: `PENDIENTE | APROBADA | RECHAZADA | RESUELTA`; plus `leida`, `severidad`
+  - `estado`: `PENDIENTE | APROBADA | RECHAZADA | CANCELADA | VENCIDA` for requests,
+    `PENDIENTE | RESUELTA` for system alerts; plus `leida`, `severidad`
     (`INFO | WARNING | CRITICAL`), `detalle varchar(500)`.
   - Resolution: `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`
     (migration `0006`), written atomically when a request is approved or rejected.
@@ -274,7 +275,11 @@ create a missing product inline via `POST /products`.
    own `unidades_por_caja`. The line records `cantidad` (total units),
    `cantidadSolicitada` + `unit` (what was asked for), and per lot `cantidad`,
    `unidadesPorCaja`, `cantidadPresentacion`, `costoUnitario`. Exceeding availability
-   → `out_of_stock` (409). The user cannot pick a lot.
+   → `out_of_stock` (409). The user may instead pick lots: optional
+   `lotes: [{loteId, cantidad}]` (base units, summing to `cantidad`, no repeats, same
+   product, active, not expired unless `permitirVencido` — ADMIN only), reserved through
+   the same atomic script after other carts' reservations. The dialog defaults to
+   "FEFO automático" and warns when a manual pick skips an earlier-expiring lot.
 3. Checkout decides with `needs_authorization(role, "DESPACHO", total_units,
    total_amount, policy)`: it queues when a non-ADMIN hits `requerirAuthDespacho`, **or**
    — for every role, ADMIN included — the cart reaches `despachoAuthUmbralUnidades` or
@@ -318,9 +323,24 @@ fails with `validation_error`; a dispatch whose lots or product became inactive 
 Reject accepts an optional body `{"motivo": "…"}` (≤ 500 chars). Alert responses carry
 `resolutorId`, `resolutorNombre`, `fechaResolucion`, `motivoResolucion`.
 
-Still open: a dispatch approval replays the lot ids snapshotted at request time; if they
-were consumed meanwhile it fails with `out_of_stock` and the request stays `PENDIENTE`
-(`FUTURE.md` § D-4). If the requester was deactivated meanwhile, the Kardex row is
+**Stale lots at approval.** `DispatchService.preview_payload(payload)` re-resolves a
+dispatch request against current stock without writing (`lines[]` with
+`lotesOriginales`, `lotesActuales`, `cambio`, `faltante`; `ejecutable`, `totalCosto`).
+`execute_from_payload` validates the linked note's state and the products first
+(`conflict` / `validation_error`), then keeps covered snapshots and re-runs FEFO for
+lines whose lots were consumed or deactivated (ignoring the request's own cart
+reservations); a real shortage raises `out_of_stock` with the per-product shortfall. The
+note's lines record the lots actually used.
+
+**Lifecycle.** `GET /alerts/{id}/detail` (ADMIN or the requester): normalized lines,
+totals, requester, waiting time, lines that would go under minimum, and the preview.
+`POST /alerts/{id}/cancel` — the requester, while `PENDIENTE` → `CANCELADA`.
+The daily `request_expiry` task closes requests older than `REQUEST_EXPIRY_DAYS`
+(default 7) as `VENCIDA` (resolver NULL, motivo "Vencida automáticamente"). Cancel and
+expiry use the same conditional claim and turn a linked `PENDIENTE` dispatch note
+`RECHAZADO`. Resolved requests are archived and not counted as unread. The Alertas page
+expands each request to its detail, requires a reason to reject, and shows the preview's
+changes before approving. If the requester was deactivated meanwhile, the Kardex row is
 attributed to the approver.
 
 ### Alerts — Celery Beat (`app/worker.py`)
@@ -330,6 +350,7 @@ attributed to the approver.
 | `low_stock.evaluate_low_stock` | every 300s | Skipped when `alertasStockActivas` is off. Upserts `STOCK_MINIMO` for `stock_actual <= stock_minimo`; `CRITICAL` at ≤50% of minimum; resolves alerts for products no longer low. |
 | `expiring_lots.evaluate_expiring_lots` | daily 06:00 UTC | Skipped when `alertasVencimientoActivas` is off. Upserts one `VENCIMIENTO` per lot expiring within `diasAnticipacionVencimiento` days; `CRITICAL` at ≤ `max(1, window // 4)` days, and for lots already expired. |
 | `cart_audit.audit_expired_carts` | every 60s | Garbage-collects `reserva:lote:*` fields whose cart meta key has expired (atomic Lua check-and-delete). |
+| `request_expiry` | daily 06:30 UTC | Closes `PENDIENTE` requests older than `REQUEST_EXPIRY_DAYS` as `VENCIDA`. |
 
 Each task wrapper runs its coroutine with `asyncio.run()` and disposes the engine pool
 and Redis connections in `finally` (`app.worker.run_task`), so no pooled connection
@@ -369,7 +390,10 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
 | `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`) | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults reproduce the old caps), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
+| | `GET /my-dashboard` — low stock and expiring lots for everyone; today's movements and the caller's request counts and latest five for ADMIN/OPERATOR | any role |
 | `/api/v1/alerts` | `GET /mine` — the caller's own requests, cursor-paginated | any role |
+| | `GET /{id}/detail` | ADMIN or the requester |
+| | `POST /{id}/cancel` | the requester, while pending |
 | | `GET`, `POST /{id}/read`, `/mark-all-read`, `/{id}/approve`, `/{id}/reject`, `/evaluate`, `/run-evaluation` | ADMIN |
 | `/api/v1/config` | `GET`, `PATCH` | ADMIN |
 
@@ -405,8 +429,8 @@ frontend/src/
 (`{id, header, cell(row), compare?}`), skeleton loading, an error state with retry that is
 visibly different from the empty state, decimal-aware sorting (`compareDecimal`), an
 optional text filter, and client or server pagination. Inventario, Ingreso, Kardex and
-Reportes, Dashboard, Usuarios and Despachos use it; MisSolicitudes still hand-rolls its
-table. Reportes downloads its exports from the backend; Kardex pages with "Cargar más"
+Reportes, Dashboard, Usuarios, Despachos and MisSolicitudes use it. Kardex shows who
+authorized each movement. Reportes downloads its exports from the backend; Kardex pages with "Cargar más"
 over `meta.nextCursor`. Use
 `<DataTable>`, `<EmptyState>`, `<Skeleton>` and `<Select>` for anything new. Only
 `react-dialog` and `react-tabs` of the installed Radix packages are imported.
@@ -448,7 +472,7 @@ container installs `node_modules` at image build time.
 
 | Route | ADMIN | OPERATOR | VIEWER |
 |---|---|---|---|
-| `/` Dashboard | ✅ | redirected to `/inventario` | redirected |
+| `/` Dashboard | ✅ admin dashboard | ✅ scoped (stock, expiry, today's movements, own requests, quick actions) | ✅ stock and expiry only |
 | `/inventario`, `/kardex` | ✅ | ✅ | ✅ |
 | `/ingreso`, `/despacho`, `/mis-solicitudes`, `/despachos`, `/despachos/:id` | ✅ | ✅ | ❌ |
 | `/alertas`, `/reportes`, `/usuarios`, `/configuracion` | ✅ | ❌ | ❌ |
@@ -559,8 +583,8 @@ Consequences:
 `vitest.config.ts` (jsdom, `@` alias, setup file `src/test/setup.ts`), `eslint.config.js`
 (flat config: `@eslint/js` + `typescript-eslint` recommended + `react-hooks/rules-of-hooks`
 and `exhaustive-deps` only). Tests live next to the code as `*.test.ts(x)`. `npm test` is
-`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 40`** —
-the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 40 warnings";
+`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 24`** —
+the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 24 warnings";
 lower the ceiling when you remove `any`s. `vite.config.ts` is infra-owned; vitest config
 stays in its own file.
 

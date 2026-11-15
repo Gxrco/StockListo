@@ -148,8 +148,11 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-24 | User integrity + live role | ✅ merged — `/auth/me` poll every 5 min |
 | T-27 | Report/Kardex frontend | ✅ merged — server exports, Kardex "Cargar más" |
 | — | test harness | ✅ merged — isolated `stocklisto_test` database, fail-fast `two_sessions` (PR #22) |
-| — | **wave 7 open** — T-20, T-23, T-26 | |
-| T-20, T-23, T-26, T-25 | | ⬜ not started |
+| T-20 | Choose lots; rescue stale approvals | ✅ merged — manual `lotes` on add-item; `preview_payload`; FEFO re-allocation at approval |
+| T-23 | Authorization detail + lifecycle | ✅ merged — `/alerts/{id}/detail`, `/cancel`, daily `request_expiry`, required reject reason, Kardex "Autorizó" |
+| T-26 | Dashboards for every role | ✅ merged — `/reports/my-dashboard`; `/` no longer redirects |
+| — | **wave 8 open** — T-25 | |
+| T-25 | | ⬜ not started |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
