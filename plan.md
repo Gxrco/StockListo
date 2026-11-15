@@ -157,7 +157,9 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-30 | Self-approval, always flagged | ✅ merged — migration `0011_autoaprobacion`, `AUTOAPROBACION` alert, amber chips |
 | T-31 | Hide notification switches | ✅ merged |
 | T-33 | Requests report page | ✅ merged — `/solicitudes` page, drawer with `VersionTimeline`, CSV export; operators keep Mis solicitudes too |
-| — | **wave 12 next** — T-32 send back for correction (also: keep "SOL-n" on one line in the report table) | |
+| T-32 | Send back for correction | ✅ merged — `DEVUELTA`, `/alerts/{id}/return`, `/solicitudes/{id}/versiones`, prefilled editors, timeline diff |
+| — | fixes found while verifying wave 12 | ✅ merged — rate-limit counters reset per test; date-only values no longer shown a day early west of UTC; `--error` contrast |
+| — | **owner decisions all implemented**; email notifications wait for SMTP (hook: `AUTOAPROBACION` and request alerts) | |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
