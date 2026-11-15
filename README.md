@@ -509,6 +509,22 @@ solo stock y vencimientos. Los reportes de ADMIN exportan todas las filas en
 **CSV o XLSX** desde el backend. El Kardex es paginado («Cargar más», cursor),
 con saldo acumulado correcto entre páginas y columna **«Autorizó»**.
 
+Ninguna lista se corta en silencio: reportes, historial de ingresos, alertas,
+catálogo de despacho y usuarios continúan con «Cargar más» o páginas y muestran el
+total real («50 de 735»). «Valor total inventario» suma **todo** el inventario, no
+solo la página visible. Los selectores de producto y usuario buscan en el servidor.
+
+### En el celular
+
+En pantallas pequeñas cada tabla se muestra como tarjetas con lo esencial a la vista
+(por ejemplo, stock, estado y acciones en Inventario) y el resto bajo «Ver detalles».
+Los botones táctiles miden al menos 44 px, los campos usan 16 px (iOS no hace zoom) y
+los botones principales —confirmar ingreso, «Confirmar despacho», registrar ajuste—
+quedan fijos abajo aunque el teclado esté abierto. En tabletas la barra lateral pasa a
+un menú. La app se puede **instalar** desde el navegador («Agregar a pantalla de
+inicio»); no funciona sin conexión, a propósito: no se guardan datos autenticados en el
+dispositivo.
+
 ---
 
 ## Roles y permisos
@@ -558,16 +574,19 @@ ajenos a la modificación que intentas hacer.
 
 ## Estado del proyecto
 
-Estado revisado al **2026-11-14**, tras las últimas integraciones:
+Estado revisado al **2026-11-15**, tras las últimas integraciones:
 
 - **Producto:** ingreso por factura multilínea con creación de productos en línea;
   despacho con reservas por lote, FEFO o selección manual y nota imprimible;
   autorizaciones con detalle, versiones, devolución para corrección, rechazo motivado,
   autoaprobación señalada y alertada, cancelación, vencimiento y
   reasignación de lotes; ajustes, bajas y devoluciones; alertas configurables por
-  lote, dashboards por rol, exportaciones CSV/XLSX y Kardex paginado con autorizador.
-- **Calidad:** ~323 pruebas pytest contra `stocklisto_test` aislada y ~101 pruebas
-  vitest. Ruff, mypy y ESLint en verde (ESLint admite hasta 24 warnings).
+  lote, dashboards por rol, exportaciones CSV/XLSX y Kardex paginado con autorizador;
+  listas completas a cualquier volumen y uso cómodo en celular e instalable.
+- **Calidad:** 401 pruebas pytest contra `stocklisto_test` aislada y 156 pruebas
+  vitest. Ruff, mypy y ESLint en verde (ESLint admite hasta 22 warnings). Verificado
+  también con datos de volumen (5.000 productos, 50.000 movimientos, 2.000 solicitudes;
+  `python -m app.devtools.seed_scale`, solo sobre una base `*_scale`).
   Flujos verificados con Playwright y accesibilidad con axe, sin hallazgos graves
   ni críticos. Reservas, configuración y tareas Celery ya funcionan.
 - **Solicitudes:** viven en `solicitudes`, `solicitud_versiones` y
