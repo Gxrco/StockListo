@@ -59,7 +59,7 @@ async def create_product(body: ProductoCreate, _: AdminOrOp) -> dict:
 @router.get("/{product_id}")
 async def get_product(product_id: uuid.UUID, _: AnyAuth) -> dict:
     async with AsyncUnitOfWork() as uow:
-        p = await uow.productos.find_by_id(product_id)
+        p = await uow.productos.find_with_categoria(product_id)
         if not p:
             raise not_found("Producto")
         return {"data": ProductoRead.model_validate(p).model_dump(by_alias=True)}
