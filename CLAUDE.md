@@ -123,7 +123,7 @@ dcl exec api alembic downgrade -1
 
 Chain: `0001` → `0002` → `0003` (update_admin_email) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` → `0008_despachos` →
-`0009_devoluciones` → `0010_solicitudes`. Filenames and revision ids agree. Next free number is `0011`. `alembic/env.py` honours
+`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion`. Filenames and revision ids agree. Next free number is `0012`. `alembic/env.py` honours
 an override URL (`ALEMBIC_DATABASE_URL` / a programmatically set `sqlalchemy.url`) so the
 test harness can migrate the test database; the `migrate` service and CLI still use
 `settings.DATABASE_URL`.
@@ -190,8 +190,8 @@ None currently open at the architecture level — see `FUTURE.md` for feature ga
 `needs_authorization(role, operation, units, amount, policy)`. The Celery tasks honour
 the alert toggles and window; ingress and dispatch use `needs_authorization` — see
 Business flows. `alertasIngresoPendiente` / `alertasDespachoPendiente` are deliberately
-unwired: the alert row is the request's storage, so they can only ever mean "notify" —
-and there is no notification channel yet.
+unwired and **hidden from the UI** until email notifications exist; then they become "notify
+on new request". The API fields and columns are kept.
 
 Concurrency: every stock write locks all its rows **before inserting anything** that
 references them — lots in id order, then products in id order, then dispatch lines (for
@@ -249,7 +249,8 @@ contention must lock in the same order.
   line and lot: producto, lote, signed base `cantidad`, presentation, packaging, costs,
   expiry, motivo, dispatch line). Migration `0010` converted every legacy JSON request
   losslessly (verified on real data: 37/37 with states, requesters and unit totals
-  reconciled). Downgrading `0010` drops requests created after it.
+  reconciled). Downgrading `0010` drops requests created after it. `autoaprobada`
+  (migration `0011`) is set when an ADMIN approves their own request.
 - **ConfiguracionSistema** — singleton, integer PK `id = 1` seeded by `0005`.
   `despacho_auth_umbral_monto` is `Numeric(14,2)`.
 - **RefreshToken** — FK column is `usuario_id` (not `id_usuario`), `ON DELETE CASCADE`.
@@ -339,7 +340,13 @@ Corrections are new Kardex rows, never edits (`services/adjustment_service.py`):
 
 ### Authorization — `POST /api/v1/alerts/{id}/approve|reject`
 
-ADMIN-only, and **one transaction**:
+ADMIN-only, and **one transaction**. An ADMIN may approve a request they filed
+themselves (e.g. one that crossed a threshold): the claim sets `solicitudes.autoaprobada`
+and, in the same transaction, raises an unread `AUTOAPROBACION` system alert (WARNING,
+"SOL-n autoaprobada por …") so every admin sees it. `autoaprobada` is exposed on alerts,
+requests, dispatch notes and Kardex rows (a row is self-approved when `id_usuario ==
+id_usuario_autoriza`) and shown as an amber chip. This alert is the hook for email
+notifications when they are added.
 
 1. `alerta_repo.claim_for_resolution` → a conditional `UPDATE solicitudes … WHERE estado = 'PENDIENTE'` (mirrored onto the alert) setting
    the new estado plus `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`.
@@ -423,6 +430,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | `/api/v1/ajustes` | `POST {loteId, cantidad (signed ≠ 0), motivo, detalle?}` | ADMIN executes, OPERATOR queues `AJUSTE_PENDIENTE`, VIEWER 403 |
 | `/api/v1/devoluciones` | `POST {despachoId, lineaId, cantidad > 0, motivo?}` | same |
 | `/api/v1/solicitudes` | `GET` (filters `tipo`, `estado`, `solicitante`, `proveedor`, `producto`, `desde`, `hasta`; paginated), `GET /{id}` (header, versions, lines) | ADMIN all, OPERATOR own, VIEWER 403 |
+| | `GET /export?format=csv` (same filters, every row) | ADMIN |
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
 | `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`) | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults reproduce the old caps), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
@@ -446,10 +454,11 @@ frontend/src/
 ├── routes/         RequireAuth, RequireRole
 ├── pages/          Login, Dashboard, Inventario, Ingreso, Despacho, Kardex,
 │                   Alertas, Reportes, Usuarios, Configuracion, MisSolicitudes,
-│                   Despachos, DespachoDetalle (printable)
+│                   Despachos, DespachoDetalle (printable), Solicitudes (report + drawer)
 ├── components/
 │   ├── ingress/    IngressWizardDialog (lines: producto → lote → costos, then a review
 │   │               step for the whole invoice; inline product creation)
+│   ├── solicitudes/ SolicitudDrawer, VersionTimeline, diffLineas (line diff between versions)
 │   ├── inventory/  LotPanel (per-product lots; ADMIN edits metadata / (de)activates)
 │   ├── dispatch/   ProductDispatchDialog, CartDrawer
 │   ├── layout/     AppLayout (desktop sidebar ≥ md; top bar + nav drawer < md),
@@ -521,7 +530,7 @@ container installs `node_modules` at image build time.
 |---|---|---|---|
 | `/` Dashboard | ✅ admin dashboard | ✅ scoped (stock, expiry, today's movements, own requests, quick actions) | ✅ stock and expiry only |
 | `/inventario`, `/kardex` | ✅ | ✅ | ✅ |
-| `/ingreso`, `/despacho`, `/mis-solicitudes`, `/despachos`, `/despachos/:id` | ✅ | ✅ | ❌ |
+| `/ingreso`, `/despacho`, `/mis-solicitudes`, `/solicitudes`, `/despachos`, `/despachos/:id` | ✅ | ✅ | ❌ |
 | `/alertas`, `/reportes`, `/usuarios`, `/configuracion` | ✅ | ❌ | ❌ |
 
 Inside open pages, controls follow the backend guards: Inventario hides create, edit and
