@@ -13,6 +13,7 @@ from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.alerta_sistema import AlertaSistema
 from app.repositories.alerta_repo import auth_alert_types
+from app.repositories.report_repo import decode_cursor, encode_cursor
 from app.repositories.solicitud_repo import dinero, replay
 from app.schemas.common import CamelModel
 
@@ -91,6 +92,24 @@ async def _serialize_alert(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
     }
 
 
+def _alert_position(cursor: str | None) -> tuple[datetime, uuid.UUID] | None:
+    if cursor is None:
+        return None
+    try:
+        # Accept previously issued /mine tokens while emitting base64 from now on.
+        if "|" in cursor:
+            timestamp, row_id = cursor.rsplit("|", 1)
+            alert_id = uuid.UUID(row_id)
+        else:
+            timestamp, alert_id = decode_cursor(cursor)
+        created_at = datetime.fromisoformat(timestamp)
+        if created_at.tzinfo is None:
+            raise ValueError
+        return created_at, alert_id
+    except ValueError:
+        raise validation_error("Cursor de solicitudes inválido.") from None
+
+
 @router.get("")
 async def list_alerts(
     _: AdminOnly,
@@ -98,16 +117,31 @@ async def list_alerts(
     type_: str | None = Query(default=None, alias="type"),
     tipo: str | None = None,
     archived: bool = False,
-    limit: int = Query(default=50, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
+    cursor: str | None = None,
+    severidad: str | None = None,
 ) -> dict:
+    position = _alert_position(cursor)
     async with AsyncUnitOfWork() as uow:
         alerts = await uow.alertas.list_paginated(
-            status=status, tipo=tipo or type_, archived=archived, limit=limit
+            status=status,
+            tipo=tipo or type_,
+            archived=archived,
+            limit=limit + 1,
+            cursor=position,
+            severidad=severidad,
         )
+        page = alerts[:limit]
+        next_cursor = (
+            encode_cursor(page[-1].created_at.isoformat(), str(page[-1].id))
+            if len(alerts) > limit
+            else None
+        )
+        total = await uow.alertas.count_filtered(status, tipo or type_, archived, severidad)
         unread = await uow.alertas.count_unread()
         return {
-            "data": [await _serialize_alert(uow, a) for a in alerts],
-            "meta": {"unreadCount": unread},
+            "data": [await _serialize_alert(uow, a) for a in page],
+            "meta": {"unreadCount": unread, "nextCursor": next_cursor, "total": total},
         }
 
 
@@ -127,23 +161,14 @@ async def list_my_alerts(
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = None,
 ) -> dict:
-    position = None
-    if cursor:
-        try:
-            timestamp, alert_id = cursor.rsplit("|", 1)
-            created_at = datetime.fromisoformat(timestamp)
-            if created_at.tzinfo is None:
-                raise ValueError
-            position = (created_at, uuid.UUID(alert_id))
-        except ValueError:
-            raise validation_error("Cursor de solicitudes inválido.") from None
+    position = _alert_position(cursor)
     async with AsyncUnitOfWork() as uow:
         rows = await uow.alertas.list_for_requester(uuid.UUID(current_user.id), limit + 1, position)
         page = rows[:limit]
         next_cursor = None
         if len(rows) > limit:
             last = page[-1]
-            next_cursor = f"{last.created_at.isoformat()}|{last.id}"
+            next_cursor = encode_cursor(last.created_at.isoformat(), str(last.id))
         return {
             "data": [
                 {**await _serialize_alert(uow, a), **await _request_totals(uow, a)} for a in page

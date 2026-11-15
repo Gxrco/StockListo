@@ -539,6 +539,7 @@ class SolicitudRepository:
         rows = (
             await self.session.scalars(
                 select(Solicitud)
+                .options(selectinload(Solicitud.versiones.and_(SolicitudVersion.numero < 0)))
                 .where(*filters)
                 .order_by(Solicitud.created_at.desc(), Solicitud.id.desc())
                 .offset((page - 1) * limit)

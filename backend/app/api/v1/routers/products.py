@@ -24,6 +24,7 @@ AdminOrOp = Annotated[CurrentUser, Depends(require_role("ADMIN", "OPERATOR"))]
 async def list_products(
     _: AnyAuth,
     q: str | None = None,
+    search: str | None = None,
     category: uuid.UUID | None = None,
     status: str | None = None,
     page: int = Query(default=1, ge=1),
@@ -32,7 +33,11 @@ async def list_products(
     async with AsyncUnitOfWork() as uow:
         skip = (page - 1) * per_page
         products, total = await uow.productos.list_paginated(
-            q=q, categoria_id=category, status=status, skip=skip, limit=per_page
+            q=search if search is not None else q,
+            categoria_id=category,
+            status=status,
+            skip=skip,
+            limit=per_page,
         )
         pages = (total + per_page - 1) // per_page
         return {

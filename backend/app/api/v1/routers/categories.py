@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 
@@ -29,9 +29,13 @@ class CategoriaUpdate(BaseModel):
 
 
 @router.get("")
-async def list_categories(_: AnyAuth) -> dict:
+async def list_categories(
+    _: AnyAuth,
+    search: str | None = None,
+    limit: int | None = Query(default=None, ge=1, le=10000),
+) -> dict:
     async with AsyncUnitOfWork() as uow:
-        cats = await uow.categorias.list_active()
+        cats = await uow.categorias.list_active(search=search, limit=limit)
         return {
             "data": [
                 {"id": str(c.id), "nombre": c.nombre, "descripcion": c.descripcion} for c in cats

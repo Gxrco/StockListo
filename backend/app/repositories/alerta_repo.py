@@ -3,17 +3,35 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import Select, and_, case, func, or_, select, update
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.alerta_sistema import AlertaSistema
-from app.models.producto import Producto
-from app.models.solicitud import Solicitud
+from app.models.solicitud import Solicitud, SolicitudVersion
 from app.repositories.base_repo import BaseRepository
 from app.repositories.solicitud_repo import SolicitudRepository
 
 auth_alert_types = ("INGRESO_PENDIENTE", "DESPACHO_PENDIENTE", "AJUSTE_PENDIENTE")
+
+
+def request_list_load() -> LoaderOption:
+    # Replay needs the current snapshot; old snapshots belong only in detail views.
+    current_versions = (
+        select(SolicitudVersion.id)
+        .join(Solicitud, Solicitud.id == SolicitudVersion.id_solicitud)
+        .where(SolicitudVersion.numero == Solicitud.version_actual)
+    )
+    return (
+        selectinload(AlertaSistema.solicitud)
+        .selectinload(
+            Solicitud.versiones.and_(
+                or_(SolicitudVersion.numero < 0, SolicitudVersion.id.in_(current_versions))
+            )
+        )
+        .selectinload(SolicitudVersion.lineas)
+    )
 
 
 class AlertaRepository(BaseRepository[AlertaSistema]):
@@ -26,25 +44,14 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
     def _is_non_auth_type(self) -> ColumnElement[bool]:
         return AlertaSistema.tipo.notin_(self.auth_alert_types)
 
-    async def list_paginated(
+    def _list_query(
         self,
         status: str | None = None,
         tipo: str | None = None,
         archived: bool = False,
-        cursor_id: uuid.UUID | None = None,
-        limit: int = 50,
-    ) -> list[AlertaSistema]:
-        stmt = (
-            select(AlertaSistema)
-            .outerjoin(Producto, AlertaSistema.id_producto == Producto.id)
-            .outerjoin(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
-            .options(
-                selectinload(AlertaSistema.solicitud),
-                selectinload(AlertaSistema.producto),
-                selectinload(AlertaSistema.usuario_solicitante),
-                selectinload(AlertaSistema.usuario_resolutor),
-            )
-        )
+        severidad: str | None = None,
+    ) -> Select[AlertaSistema]:
+        stmt = select(AlertaSistema).outerjoin(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
         if archived:
             stmt = stmt.where(
                 or_(
@@ -74,9 +81,47 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             stmt = stmt.where(AlertaSistema.leida.is_(False))
         if tipo:
             stmt = stmt.where(AlertaSistema.tipo == tipo)
-        stmt = stmt.order_by(AlertaSistema.created_at.desc()).limit(limit)
-        result = await self.session.execute(stmt)
-        return list(result.scalars().all())
+        if severidad:
+            stmt = stmt.where(AlertaSistema.severidad == severidad)
+        return stmt
+
+    async def list_paginated(
+        self,
+        status: str | None = None,
+        tipo: str | None = None,
+        archived: bool = False,
+        cursor_id: uuid.UUID | None = None,
+        limit: int = 50,
+        cursor: tuple[datetime, uuid.UUID] | None = None,
+        severidad: str | None = None,
+    ) -> list[AlertaSistema]:
+        stmt = self._list_query(status, tipo, archived, severidad).options(
+            request_list_load(),
+            selectinload(AlertaSistema.producto),
+            selectinload(AlertaSistema.usuario_solicitante),
+            selectinload(AlertaSistema.usuario_resolutor),
+        )
+        if cursor:
+            stmt = stmt.where(
+                or_(
+                    AlertaSistema.created_at < cursor[0],
+                    and_(AlertaSistema.created_at == cursor[0], AlertaSistema.id < cursor[1]),
+                )
+            )
+        result = await self.session.scalars(
+            stmt.order_by(AlertaSistema.created_at.desc(), AlertaSistema.id.desc()).limit(limit)
+        )
+        return list(result)
+
+    async def count_filtered(
+        self,
+        status: str | None = None,
+        tipo: str | None = None,
+        archived: bool = False,
+        severidad: str | None = None,
+    ) -> int:
+        matching = self._list_query(status, tipo, archived, severidad).subquery()
+        return int(await self.session.scalar(select(func.count()).select_from(matching)) or 0)
 
     async def list_for_requester(
         self,
@@ -89,7 +134,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             .join(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
             .where(Solicitud.id_usuario_solicitante == usuario_id)
             .options(
-                selectinload(AlertaSistema.solicitud),
+                request_list_load(),
                 selectinload(AlertaSistema.producto),
                 selectinload(AlertaSistema.usuario_solicitante),
                 selectinload(AlertaSistema.usuario_resolutor),
