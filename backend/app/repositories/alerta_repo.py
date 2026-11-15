@@ -171,7 +171,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         result = await self.session.execute(
             select(AlertaSistema)
             .join(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
-            .where(Solicitud.estado == "PENDIENTE", Solicitud.created_at < before)
+            .where(Solicitud.estado.in_(("PENDIENTE", "DEVUELTA")), Solicitud.created_at < before)
             .order_by(AlertaSistema.id)
         )
         return list(result.scalars().all())

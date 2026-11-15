@@ -13,10 +13,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import * as Dialog from "@radix-ui/react-dialog";
+import { ReturnDialog } from "@/components/solicitudes/ReturnDialog";
 
 type Alert = {
   id: string; tipo: string; estado: string; severidad: string; archivada: boolean;
   autoaprobada: boolean;
+  comentarioDevolucion?: string | null;
   requiereAccion: boolean; leida: boolean; productoNombre: string | null;
   solicitanteNombre: string | null; detalle: string; createdAt: string; motivoResolucion: string | null;
 };
@@ -94,12 +96,14 @@ function EstadoChip({ estado }: { estado: string }) {
     PENDIENTE: "bg-gray-100 text-gray-500",
     APROBADA: "bg-green-100 text-green-700",
     RECHAZADA: "bg-red-100 text-red-700",
+    DEVUELTA: "bg-amber-100 text-amber-900",
     RESUELTA: "bg-gray-100 text-gray-500",
   };
   const labels: Record<string, string> = {
     PENDIENTE: "Pendiente",
     APROBADA: "Aprobada",
     RECHAZADA: "Rechazada",
+    DEVUELTA: "Devuelta para corrección",
     RESUELTA: "Resuelta",
     CANCELADA: "Cancelada",
     VENCIDA: "Vencida",
@@ -116,12 +120,14 @@ function AlertRow({
   onMarkRead,
   onApprove,
   onReject,
+  onReturn,
   actionPending,
 }: {
   a: Alert;
   onMarkRead?: () => void;
   onApprove?: () => void;
   onReject?: () => void;
+  onReturn?: () => void;
   actionPending?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -130,7 +136,7 @@ function AlertRow({
   const requiresAction = Boolean(a.requiereAccion);
 
   return (
-    <div className={`flex items-start gap-3 px-5 py-4 transition-colors ${isArchived ? "bg-gray-50" : "hover:bg-gray-50"}`}>
+    <div className={`flex flex-wrap items-start gap-3 px-3 sm:px-5 py-4 transition-colors ${isArchived ? "bg-gray-50" : "hover:bg-gray-50"}`}>
       <SeverityIcon severidad={a.severidad} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
@@ -143,14 +149,14 @@ function AlertRow({
             <span className="text-[10px] text-gray-400">por {a.solicitanteNombre}</span>
           )}
         </div>
-        <p className="text-xs text-gray-500 mt-0.5">{a.detalle}</p>
+        <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap break-words">{a.detalle}</p>
         <p className="text-[11px] text-gray-400 mt-1">{formatDateTime(a.createdAt)}</p>
         {isAuth && <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="text-xs underline">{expanded ? "Ocultar detalle" : "Ver detalle"}</button>}
         {expanded && <RequestDetail id={a.id} />}
         {a.motivoResolucion && <p className="text-xs">Motivo: {a.motivoResolucion}</p>}
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:max-w-full">
         {isArchived ? (
           <EstadoChip estado={a.estado} />
         ) : isAuth && requiresAction ? (
@@ -171,6 +177,7 @@ function AlertRow({
               <X size={11} />
               Rechazar
             </button>
+            <button onClick={onReturn} disabled={actionPending} className="text-[11px] font-medium border border-amber-300 text-amber-900 bg-amber-50 px-2.5 py-1 rounded-btn disabled:opacity-50">Devolver para corrección</button>
           </>
         ) : !a.leida && onMarkRead ? (
           <button onClick={onMarkRead} className="text-[11px] text-[hsl(var(--primary))] hover:underline">
@@ -187,6 +194,7 @@ export default function Alertas() {
   const userId = useAuthStore(s => s.user?.id);
   const { setUnreadCount } = useAlertStore();
   const [rejectId, setRejectId] = useState<string | null>(null);
+  const [returnId, setReturnId] = useState<string | null>(null);
   const [approveId, setApproveId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const approvalPreview = useQuery({ queryKey: ["request-detail", approveId], queryFn: () => api.get<{ data: Detail }>(`/alerts/${approveId}/detail`), enabled: !!approveId });
@@ -264,6 +272,7 @@ export default function Alertas() {
 
   return (
     <div className="space-y-4">
+      {returnId && <ReturnDialog alertId={returnId} onClose={() => setReturnId(null)} />}
       <Modal open={!!rejectId} onClose={() => setRejectId(null)}>
         <ModalHeader><Dialog.Title>Rechazar solicitud</Dialog.Title><Dialog.Description>Indica el motivo para el solicitante.</Dialog.Description></ModalHeader>
         <ModalBody><label htmlFor="reject-reason">Motivo obligatorio</label><textarea id="reject-reason" maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} className="block w-full border p-3" /></ModalBody>
@@ -380,6 +389,7 @@ export default function Alertas() {
                 onMarkRead={() => markRead.mutate(a.id)}
                 onApprove={() => setApproveId(a.id)}
                 onReject={() => { setReason(""); setRejectId(a.id); }}
+                onReturn={() => setReturnId(a.id)}
                 actionPending={approveMut.isPending || rejectMut.isPending}
               />
             ))}

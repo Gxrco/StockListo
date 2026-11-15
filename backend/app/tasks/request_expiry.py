@@ -1,4 +1,4 @@
-"""Close stale authorization requests in the same transaction as their dispatch note."""
+"""Expire stale PENDIENTE and DEVUELTA requests together with their dispatch note."""
 
 from datetime import UTC, datetime, timedelta
 

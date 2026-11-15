@@ -24,6 +24,10 @@ class RejectBody(CamelModel):
     motivo: str | None = Field(default=None, max_length=500)
 
 
+class ReturnBody(CamelModel):
+    comentario: str = Field(min_length=1, max_length=500)
+
+
 def _payload_product_name(a: AlertaSistema, payload: dict) -> str | None:
     if a.producto:
         return a.producto.nombre
@@ -68,6 +72,8 @@ async def _serialize_alert(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
         "tipo": a.tipo,
         "severidad": a.severidad,
         "estado": source.estado,
+        "solicitudId": str(request.id) if request else None,
+        "comentarioDevolucion": uow.solicitudes.return_comment(request) if request else None,
         "autoaprobada": bool(a.solicitud and a.solicitud.autoaprobada),
         "detalle": a.detalle,
         "leida": a.leida,
@@ -184,9 +190,13 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
         )
         lots = line.get("lotes", [])
         if dispatch:
-            total = sum(
-                (Decimal(str(lot["costoUnitario"])) * int(lot["cantidad"]) for lot in lots),
-                Decimal(0),
+            total = (
+                Decimal(line["totalCosto"])
+                if not lots and line.get("totalCosto") is not None
+                else sum(
+                    (Decimal(str(lot["costoUnitario"])) * int(lot["cantidad"]) for lot in lots),
+                    Decimal(0),
+                )
             )
             unit_cost = total / units if units else Decimal(0)
         else:
@@ -245,6 +255,7 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
         "id": str(alerta.id),
         "tipo": alerta.tipo,
         "estado": request.estado,
+        "comentarioDevolucion": uow.solicitudes.return_comment(request),
         "autoaprobada": request.autoaprobada,
         "lineas": lines,
         "totalUnidades": sum(line["cantidad"] for line in lines),
@@ -384,6 +395,25 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
                 "autoaprobada": request.autoaprobada,
             }
         }
+
+
+@router.post("/{alert_id}/return")
+async def return_alert(alert_id: uuid.UUID, current_user: AdminOnly, body: ReturnBody) -> dict:
+    comentario = body.comentario.strip()
+    if not comentario:
+        raise validation_error("Indica el comentario para corregir la solicitud.")
+    async with AsyncUnitOfWork() as uow:
+        alerta = await uow.alertas.find_by_id(alert_id)
+        if not alerta:
+            raise not_found("Alerta")
+        if alerta.tipo not in auth_alert_types:
+            raise validation_error("Solo se pueden devolver solicitudes de autorización.")
+        if not await uow.solicitudes.return_for_correction(
+            alert_id, uuid.UUID(current_user.id), comentario
+        ):
+            raise conflict("Esta solicitud ya fue procesada.")
+        await uow.commit()
+        return {"data": {"alertaId": str(alert_id), "estado": "DEVUELTA"}}
 
 
 @router.post("/{alert_id}/reject", status_code=200)

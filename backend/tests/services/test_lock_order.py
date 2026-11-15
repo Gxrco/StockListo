@@ -45,7 +45,9 @@ class LockOrderTests(IsolatedAsyncioTestCase):
             )
             for i in (3, 4)
         }
-        note = SimpleNamespace(id=uuid.UUID(int=5), numero=1, estado="PENDIENTE")
+        note = SimpleNamespace(
+            id=uuid.UUID(int=5), numero=1, estado="PENDIENTE", destino="Prueba", observaciones=None
+        )
         line = SimpleNamespace(
             id=uuid.UUID(int=6),
             id_despacho=note.id,

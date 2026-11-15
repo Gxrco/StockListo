@@ -8,11 +8,14 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { api, ApiError } from "@/lib/api";
 import { currency, formatDateTime } from "@/lib/formatters";
 import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
+import { CorrectionDialog } from "@/components/solicitudes/CorrectionDialog";
 
 type Solicitud = {
   id: string;
   tipo: "INGRESO_PENDIENTE" | "DESPACHO_PENDIENTE" | "AJUSTE_PENDIENTE";
-  estado: "PENDIENTE" | "APROBADA" | "RECHAZADA" | "CANCELADA" | "VENCIDA";
+  estado: "PENDIENTE" | "DEVUELTA" | "APROBADA" | "RECHAZADA" | "CANCELADA" | "VENCIDA";
+  solicitudId?: string;
+  comentarioDevolucion?: string | null;
   autoaprobada: boolean;
   createdAt: string;
   productoNombre: string | null;
@@ -26,6 +29,7 @@ type Solicitud = {
 type Page = { data: Solicitud[]; meta: { limit: number; nextCursor: string | null } };
 const estados = {
   PENDIENTE: { variant: "warning", label: "Pendiente" },
+  DEVUELTA: { variant: "selfApproval", label: "Devuelta para corrección" },
   APROBADA: { variant: "success", label: "Aprobada" },
   RECHAZADA: { variant: "critical", label: "Rechazada" },
   CANCELADA: { variant: "neutral", label: "Cancelada" },
@@ -34,6 +38,7 @@ const estados = {
 
 export default function MisSolicitudes() {
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [correctionId, setCorrectionId] = useState<string | null>(null);
   const qc = useQueryClient();
   const cancel = useMutation({
     mutationFn: (id: string) => api.post(`/alerts/${id}/cancel`),
@@ -71,10 +76,11 @@ export default function MisSolicitudes() {
           { id: "unidades", header: "Unidades", cell: r => r.totalUnidades ?? "—" },
           { id: "costo", header: "Costo total", cell: r => r.totalCosto !== null ? currency(r.totalCosto) : "—" },
           { id: "estado", header: "Estado", cell: r => <div className="flex flex-wrap gap-2"><StatusChip {...estados[r.estado]} />{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> },
-          { id: "resolucion", header: "Resolución", cell: r => <><p>{r.resolutorNombre ?? "—"}</p>{r.fechaResolucion && <p>{formatDateTime(r.fechaResolucion)}</p>}{r.motivoResolucion && <p>Motivo: {r.motivoResolucion}</p>}</> },
-          { id: "acciones", header: "Acciones", cell: r => r.estado === "PENDIENTE" ? <button onClick={() => setCancelId(r.id)}>Cancelar</button> : "—" },
+          { id: "resolucion", header: "Resolución / corrección", cell: r => <><p>{r.resolutorNombre ?? "—"}</p>{r.fechaResolucion && <p>{formatDateTime(r.fechaResolucion)}</p>}{r.motivoResolucion && <p>Motivo: {r.motivoResolucion}</p>}{r.estado === "DEVUELTA" && <p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">Comentario del administrador: {r.comentarioDevolucion}</p>}</> },
+          { id: "acciones", header: "Acciones", cell: r => r.estado === "DEVUELTA" && r.solicitudId ? <button onClick={() => setCorrectionId(r.solicitudId!)}>Corregir</button> : r.estado === "PENDIENTE" ? <button onClick={() => setCancelId(r.id)}>Cancelar</button> : "—" },
         ]} />
       </div>
+      {correctionId && <CorrectionDialog key={correctionId} id={correctionId} onClose={() => setCorrectionId(null)} />}
       <Modal open={!!cancelId} onClose={() => setCancelId(null)}>
         <ModalHeader><Dialog.Title>Cancelar solicitud</Dialog.Title><Dialog.Description>Esta solicitud ya no podrá aprobarse.</Dialog.Description></ModalHeader>
         <ModalBody>¿Deseas cancelar tu solicitud pendiente?</ModalBody>

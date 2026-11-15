@@ -11,20 +11,89 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
+from pydantic import ConfigDict, Field, ValidationError
 
-from app.core.problems import forbidden, not_found, validation_error
+from app.core.problems import conflict, forbidden, not_found, validation_error
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
+from app.schemas.ajuste import AjusteCreate, DevolucionCreate
+from app.schemas.common import CamelModel
+from app.schemas.ingress import StockIngressBatchCreate
+from app.services.adjustment_service import AdjustmentService
+from app.services.dispatch_service import DispatchService
+from app.services.ingress_service import IngressService
 
 router = APIRouter()
 RequestUser = Annotated[CurrentUser, Depends(require_role("ADMIN", "OPERATOR"))]
+
+
+class VersionBody(CamelModel):
+    model_config = ConfigDict(extra="allow")
+    comentario: str | None = Field(default=None, max_length=500)
+
+
+class DispatchLine(CamelModel):
+    producto_id: uuid.UUID
+    cantidad: int = Field(gt=0, strict=True)
+    unit: Literal["unidad", "caja"] = "unidad"
+
+
+class DispatchCorrection(CamelModel):
+    destino: str = Field(default="", max_length=160)
+    observaciones: str | None = Field(default=None, max_length=500)
+    lineas: list[DispatchLine] = Field(min_length=1, max_length=100)
+
+
+@router.post("/{solicitud_id}/versiones")
+async def correct_request(
+    solicitud_id: uuid.UUID, current_user: RequestUser, body: VersionBody
+) -> dict:
+    async with AsyncUnitOfWork() as uow:
+        request = await uow.solicitudes.get(solicitud_id)
+        if not request:
+            raise not_found("Solicitud")
+        if str(request.id_usuario_solicitante) != current_user.id:
+            raise forbidden("Solo el solicitante puede corregir esta solicitud.")
+        if not await uow.solicitudes.claim_correction(request):
+            raise conflict("Solo se puede corregir una solicitud devuelta.")
+        raw = body.model_dump(by_alias=True, exclude={"comentario"})
+        try:
+            if request.tipo == "INGRESO":
+                payload = await IngressService(uow).correction_payload(
+                    StockIngressBatchCreate.model_validate(raw), request.id_usuario_solicitante
+                )
+            elif request.tipo == "DESPACHO":
+                dispatch_body = DispatchCorrection.model_validate(raw)
+                payload = await DispatchService(uow).correction_payload(
+                    dispatch_body.model_dump(mode="json", by_alias=True),
+                    request.id_usuario_solicitante,
+                )
+            else:
+                adjustment_body = (
+                    AjusteCreate if request.tipo == "AJUSTE" else DevolucionCreate
+                ).model_validate(raw)
+                payload, _ = await AdjustmentService(uow).correction_payload(
+                    adjustment_body, request.id_usuario_solicitante
+                )
+        except ValidationError as exc:
+            raise validation_error(
+                "Revisa los datos de la corrección.",
+                [
+                    {"field": ".".join(map(str, error["loc"])), "message": error["msg"]}
+                    for error in exc.errors()
+                ],
+            ) from exc
+        version = await uow.solicitudes.add_correction(request, payload, body.comentario)
+        await uow.commit()
+        return {"data": {"solicitudId": str(request.id), "version": version, "estado": "PENDIENTE"}}
 
 
 @router.get("")
 async def list_requests(
     current_user: RequestUser,
     tipo: Literal["INGRESO", "DESPACHO", "AJUSTE", "DEVOLUCION"] | None = None,
-    estado: Literal["PENDIENTE", "APROBADA", "RECHAZADA", "CANCELADA", "VENCIDA"] | None = None,
+    estado: Literal["PENDIENTE", "DEVUELTA", "APROBADA", "RECHAZADA", "CANCELADA", "VENCIDA"]
+    | None = None,
     solicitante: uuid.UUID | None = None,
     proveedor: uuid.UUID | None = None,
     producto: uuid.UUID | None = None,
@@ -59,7 +128,8 @@ async def export_requests(
     _: Annotated[CurrentUser, Depends(require_role("ADMIN"))],
     format: Literal["csv"] = "csv",
     tipo: Literal["INGRESO", "DESPACHO", "AJUSTE", "DEVOLUCION"] | None = None,
-    estado: Literal["PENDIENTE", "APROBADA", "RECHAZADA", "CANCELADA", "VENCIDA"] | None = None,
+    estado: Literal["PENDIENTE", "DEVUELTA", "APROBADA", "RECHAZADA", "CANCELADA", "VENCIDA"]
+    | None = None,
     solicitante: uuid.UUID | None = None,
     proveedor: uuid.UUID | None = None,
     producto: uuid.UUID | None = None,
@@ -97,7 +167,7 @@ async def export_requests(
                 "Creada",
                 "Resuelta",
                 "Resolutor",
-                "Motivo de resolución",
+                "Motivo de resolución / comentario de devolución",
                 "Versión",
                 "Autoaprobada",
             ]
@@ -137,7 +207,11 @@ async def export_requests(
                             header["createdAt"],
                             header["fechaResolucion"],
                             safe_text(header["resolutorNombre"]),
-                            safe_text(header["motivoResolucion"]),
+                            safe_text(
+                                header.get("comentarioDevolucion")
+                                if header["estado"] == "DEVUELTA"
+                                else header["motivoResolucion"]
+                            ),
                             header["versionActual"],
                             "Sí" if header.get("autoaprobada") else "No",
                         ]

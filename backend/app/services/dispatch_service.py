@@ -161,11 +161,7 @@ class DispatchService:
         permitir_vencido: bool = False,
     ) -> dict:
         await self.get_cart(cart_id, usuario_id, usuario_role)
-        if cantidad < 1 or unit not in {"unidad", "caja"}:
-            raise validation_error("Cantidad o presentación inválida.")
-        producto = await self.uow.productos.find_by_id(producto_id)
-        if not producto or not producto.activo:
-            raise not_found("Producto")
+        producto = await self._validate_request_item(producto_id, cantidad, unit)
         if permitir_vencido and usuario_role != "ADMIN":
             raise forbidden("Solo ADMIN puede permitir lotes vencidos.")
         picks = lotes
@@ -385,6 +381,59 @@ class DispatchService:
         await self.delete_cart(cart_id)
         return result
 
+    async def _validate_request_item(
+        self, producto_id: uuid.UUID, cantidad: int, unit: str
+    ) -> Producto:
+        if type(cantidad) is not int or cantidad < 1 or unit not in {"unidad", "caja"}:
+            raise validation_error("Cantidad o presentación inválida.")
+        product = await self.uow.productos.find_by_id(producto_id)
+        if not product or not product.activo:
+            raise not_found("Producto")
+        return product
+
+    async def correction_payload(self, body: dict, usuario_id: uuid.UUID) -> dict:
+        items = []
+        for line in body["lineas"]:
+            product = await self._validate_request_item(
+                uuid.UUID(line["productoId"]), line["cantidad"], line["unit"]
+            )
+            items.append(
+                {
+                    "productoId": str(product.id),
+                    "productoNombre": product.nombre,
+                    "lineId": str(uuid.uuid4()),
+                    "cantidad": line["cantidad"],
+                    "cantidadSolicitada": line["cantidad"],
+                    "unit": line["unit"],
+                    "manual": False,
+                    "lotes": [],
+                }
+            )
+        payload = {
+            "version": 2,
+            "tipo": "DESPACHO",
+            "usuarioId": str(usuario_id),
+            "destino": body["destino"],
+            "observaciones": body.get("observaciones"),
+            "items": items,
+        }
+        resolved, preview, _, _ = await self._resolve_payload(payload, lock=True)
+        if not preview["ejecutable"]:
+            raise out_of_stock("No hay stock disponible para la presentación solicitada.")
+        # Persist intent, not allocations: approval resolves current FEFO again.
+        for item, actual in zip(items, resolved, strict=True):
+            item["cantidad"] = actual["cantidad"]
+            cost = sum(
+                (Decimal(lot["costoUnitario"]) * lot["cantidad"] for lot in actual["lotes"]),
+                Decimal(0),
+            )
+            item["totalCosto"] = str(cost)
+            item["costoUnitario"] = str(cost / item["cantidad"])
+        payload.update(
+            totalUnidades=sum(i["cantidad"] for i in items), totalCosto=preview["totalCosto"]
+        )
+        return payload
+
     async def _lock_stock(
         self, items: list[dict]
     ) -> tuple[dict[str, Lote], dict[uuid.UUID, Producto]]:
@@ -449,6 +498,7 @@ class DispatchService:
             product = products[item["productoId"]]
             original = item["lotes"]
             needed = item["cantidad"]
+            boxes = not original and item.get("unit") == "caja"
 
             eligible_ids = {
                 lot_id
@@ -467,15 +517,22 @@ class DispatchService:
                 [(entry["loteId"], entry["cantidad"]) for entry in original] if covered else []
             )
             if not covered:
-                remaining = needed
+                remaining = item["cantidadSolicitada"] if boxes else needed
                 for candidate in candidates[item["productoId"]]:
                     lot_id = str(candidate.id)
-                    count = min(remaining, available[lot_id]) if lot_id in eligible_ids else 0
+                    pack = rows[lot_id].unidades_por_caja if boxes else 1
+                    count = (
+                        min(remaining, available[lot_id] // pack) * pack
+                        if lot_id in eligible_ids
+                        else 0
+                    )
                     if count:
                         allocations.append((lot_id, count))
-                        remaining -= count
+                        remaining -= count // pack
                     if remaining == 0:
                         break
+                if boxes:
+                    needed = sum(count for _, count in allocations)
             actual = []
             for lot_id, count in allocations:
                 row = rows[lot_id]
@@ -487,18 +544,19 @@ class DispatchService:
                         "cantidad": count,
                         "costoUnitario": str(row.costo_unitario),
                         "unidadesPorCaja": row.unidades_por_caja,
-                        "cantidadPresentacion": old.get("cantidadPresentacion", count)
-                        if covered
-                        else count,
+                        "cantidadPresentacion": count // row.unidades_por_caja
+                        if boxes
+                        else (old.get("cantidadPresentacion", count) if covered else count),
                     }
                 )
                 total += row.costo_unitario * count
-            short = needed - sum(entry["cantidad"] for entry in actual)
+            short = remaining if boxes else needed - sum(entry["cantidad"] for entry in actual)
             changed = [(e["loteId"], e["cantidad"]) for e in original] != allocations
             resolved.append(
                 {
                     **item,
-                    "unit": item.get("unit", "unidad") if covered else "unidad",
+                    "cantidad": needed,
+                    "unit": item.get("unit", "unidad") if covered or boxes else "unidad",
                     "lotes": actual,
                 }
             )
@@ -574,6 +632,8 @@ class DispatchService:
         )
         despacho.total_unidades = total_unidades
         despacho.total_costo = total_costo
+        despacho.destino = payload.get("destino", despacho.destino)
+        despacho.observaciones = payload.get("observaciones", despacho.observaciones)
         await self.uow.despachos.add(despacho, items)
         return await self._execute_dispatch(
             despacho=despacho,
