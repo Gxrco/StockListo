@@ -160,6 +160,12 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-32 | Send back for correction | ✅ merged — `DEVUELTA`, `/alerts/{id}/return`, `/solicitudes/{id}/versiones`, prefilled editors, timeline diff |
 | — | fixes found while verifying wave 12 | ✅ merged — rate-limit counters reset per test; date-only values no longer shown a day early west of UTC; `--error` contrast |
 | — | **owner decisions all implemented**; email notifications wait for SMTP (hook: `AUTOAPROBACION` and request alerts) | |
+| — | public-hosting hardening (PR #50) | ✅ merged — ADMIN password reset, `API_DOCS_ENABLED`, proxy headers |
+| T-34 | Complete and bounded backend lists | ⏳ wave 13 |
+| T-35 | Shared responsive UI and shell | ⏳ wave 13 |
+| T-36 | Installable on a phone | ⏳ wave 13 |
+| T-37 | Pages: complete navigation, phone layouts | ⏳ wave 14 (after 13) |
+| T-38 | Phone transaction flows and detail views | ⏳ wave 14 (after 13) |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
@@ -2043,23 +2049,183 @@ absent and that PATCH payloads no longer include them.
 
 ---
 
-## Not scheduled
+# Waves 13–14 — Usability: complete lists and phones (2026-11-15)
 
-Real work, deliberately unscheduled: each needs a schema or product decision the board
-should not make on its own. Full detail in `FUTURE.md`.
+Source: a code audit (Codex) plus Playwright measurements on `main` @ `949d328`
+(iPhone 13 and 768 px tablet, every route). What was measured:
+
+- No route scrolls horizontally, but **every table is 600–950 px wide** on a 390 px phone
+  and hides stock and actions behind an in-card scroll. At 768 px the sidebar is visible
+  and leaves ~488 px for content, so tablets get the same problem.
+- Touch targets: row actions 16 px tall, dispatch-note links 27×14, checkboxes 13×13,
+  pagination buttons 26 px. Almost every input is 14 px, so iOS zooms on focus.
+- No manifest, `theme-color` or `apple-touch-icon`: the app cannot be installed.
+- Lists silently truncate: Reportes (500 rows; **Valorización sums only the first 1,000
+  products and labels it "Valor total inventario"**), Ingreso history (500), Alertas
+  (100 per tab, no continuation), Usuarios (50), Kardex product selector (first 200),
+  Despacho picker (first 50, no "more"), Dashboard "critical stock" (filters 5 rows
+  locally, can show "Sin alertas críticas" wrongly). Solicitudes' product filter
+  downloads the whole catalogue.
+
+Wire contract rule for both waves: keep envelopes, field names and decimal strings;
+add only optional query params and additive `meta` fields.
+
+| Wave | Cards | Parallel |
+|---|---|---|
+| **13** | T-34, T-35, T-36 | ✅ disjoint files |
+| **14** | T-37, T-38 | ✅ disjoint files; both consume T-34's params and T-35's components |
+
+## T-34 · Complete and bounded backend lists
+
+**Wave** 13 · **Priority** P0 (the valuation total is wrong today)
+
+### OWNS
+- `backend/app/api/v1/routers/{alerts,users,reports,categories,suppliers,products}.py` — list endpoints only
+- `backend/app/repositories/{alerta_repo,usuario_repo,report_repo,categoria_repo,proveedor_repo,producto_repo,solicitud_repo}.py` — list queries only
+- `backend/app/models/solicitud.py` — loading strategy only
+- `backend/app/devtools/seed_scale.py` *(new)*, `backend/app/devtools/__init__.py` *(new)*
+- tests: `backend/tests/api/test_list_paging.py` *(new)*
+
+### Do
+1. **Alerts:** `GET /alerts` takes `cursor` (keyset on the existing order, same encoding
+   style as `/alerts/mine`) and returns `meta.nextCursor` and `meta.total` (count of the
+   filtered set) next to the existing `meta.unreadCount`. Add `severidad` filter (applied
+   before `limit`).
+2. **Users:** `GET /users` takes `page`, `limit` (default 50, max 200), `search` (nombre or
+   email, case-insensitive), `rol`, `activo`; returns `meta {total, page, limit}`. No
+   hidden 50-row cap without meta.
+3. **Reports** (`stock`, `movements`, `expiry`, `valuation`): `meta.nextCursor` (null when
+   complete) is **always** present, with or without paging params. Valuation's
+   `totalValuacion` (and any count) is computed over the **entire matching set** by its
+   own aggregate query, not summed from the page. Add `meta.total` where a count is
+   cheap.
+4. **Catalogues:** `/categories`, `/suppliers` accept optional `search` and `limit`
+   (default: unchanged behaviour, all active rows). `/products` `search` matches `codigo`
+   or `nombre` (check it does both).
+5. **Requests list performance:** `/solicitudes` and `/alerts/mine` list queries must not
+   load every version's lines. Make the relationships load explicitly where needed
+   (detail endpoints) instead of `lazy="selectin"` everywhere; detail responses unchanged.
+6. **Scale seed:** `python -m app.devtools.seed_scale --database-url ...` creates 5,000
+   products (20 categories, 10 suppliers), ~1 lot each, 50,000 Kardex rows (≥ 10,000 on
+   one product), 2,000 requests in mixed estados (with versions and lines, through the
+   repositories or valid SQL), and enough alerts to exceed 300. It **refuses** to run
+   unless the database name ends in `_scale`. Idempotent or explicitly `--reset`.
+7. Tests: boundaries (limit max, empty page), full traversal by cursor visits every row
+   exactly once including equal timestamps, valuation total equals the full sum with
+   more rows than one page, `severidad` filter before limit, users search/paging.
+
+## T-35 · Shared responsive UI and shell
+
+**Wave** 13 · **Priority** P0
+
+### OWNS
+- `frontend/src/components/ui/**` (DataTable, Button, Input, Select, Modal, Toast, ConfirmDialog, new `SearchSelect.tsx`) and their tests
+- `frontend/src/components/layout/**`, `frontend/src/styles/globals.css`
+
+### Do
+1. **DataTable phone cards.** Additive props: per column `priority?: "primary" |
+   "secondary" | "detail"` and/or a `mobileCard?: (row) => ReactNode`. Below `md` render
+   one card per row (primary fields prominent, secondary small, detail behind an
+   accessible expand), keep sorting/filter/pagination; at `md`+ render the table as
+   today. Pagination supports both page controls and a `hasMore/onLoadMore` "Cargar más"
+   mode with an optional total ("50 de 1.234").
+2. **Tablet room.** The persistent sidebar starts at `lg` (1024) instead of `md`; below it
+   the existing top bar + focus-trapped drawer is used. No route scrolls horizontally at
+   375, 768 or 1024.
+3. **Touch targets.** On coarse pointers (`pointer-coarse:` variant, so desktop density
+   stays) buttons, icon buttons, pagination, modal close, checkboxes/switch hit areas are
+   ≥ 44×44. Form controls use 16 px text below `md` (no iOS zoom), 14 px from `md`.
+4. **Modal + forms.** A way to make the whole modal a `<form>` (e.g. `Modal` prop `as`
+   / `onSubmit`, or `ModalForm`) that keeps `ModalBody` scrolling and `ModalFooter`
+   pinned; footers respect `env(safe-area-inset-bottom)`.
+5. **Toast:** stack capped (3), offset above safe area, close button ≥ 44 on touch, never
+   covers a pinned modal footer.
+6. **SearchSelect** (new): accessible combobox (ARIA 1.2 pattern) with debounced remote
+   search, `fetchPage(search, page) → {items, total}`, "Cargar más" inside the list, "N
+   de M" hint, clearable, works with keyboard and touch. Used by T-37/T-38 for product,
+   user, supplier and category pickers.
+7. Tests for each prop/behaviour; axe clean on a page using cards.
+
+## T-36 · Installable on a phone
+
+**Wave** 13 · **Priority** P1
+
+### OWNS
+- `frontend/index.html`, `frontend/public/**` *(new files)*, `frontend/nginx.conf`
+
+### Do
+1. `public/manifest.webmanifest`: name "StockListo", short_name, `start_url: "/"`,
+   `scope: "/"`, `display: "standalone"`, theme/background colours from the brand
+   (primary `#025864`), icons 192/512 and a maskable 512.
+2. Icons: an SVG source (`public/icons/icon.svg`, brand mark on primary) — the
+   orchestrator renders the PNGs (`icon-192.png`, `icon-512.png`,
+   `icon-maskable-512.png`, `apple-touch-icon.png` 180) from it; reference those paths.
+   Replace the `/vite.svg` favicon with the SVG.
+3. `index.html`: manifest link, `theme-color`, `apple-touch-icon`,
+   `apple-mobile-web-app-capable` / status-bar style, `viewport-fit=cover` added to the
+   existing viewport meta, `lang="es"`.
+4. **No service worker** (no offline caching of authenticated data); installation works
+   from the manifest alone. Record that decision here.
+5. `nginx.conf`: `application/manifest+json` for `.webmanifest`; `index.html` and the
+   manifest `no-cache`; hashed assets stay `immutable`.
+
+## T-37 · Pages: complete navigation and phone layouts
+
+**Wave** 14 · **Priority** P0 · after T-34, T-35, T-36 merge
+
+### OWNS
+- every `frontend/src/pages/*.tsx` **except** `DespachoDetalle.tsx` and `Login.tsx`, and their tests
+- `frontend/src/lib/**` — new hooks only (e.g. product/user search fetchers)
+
+### Do
+1. Every DataTable gets phone-card priorities (what matters on a phone: Inventario →
+   product+code, stock/state, actions; Kardex/Ingreso → date, tipo, signed cantidad,
+   saldo; Solicitudes/MisSolicitudes/Despachos → reference, date, tipo/estado,
+   summary, quantity, action; Reportes per tab; Usuarios → name, rol/estado, actions).
+2. No silent truncation: Ingreso history and Reportes page from the server
+   (`meta.nextCursor`) with "Cargar más" and honest counts; Valorización shows the
+   server total; Alertas tabs page with `meta.nextCursor` and real counts; Usuarios gets
+   search + pagination; Despacho product grid shows "N de M" and "Cargar más".
+3. Remote pickers (T-35 `SearchSelect`): Kardex product selector, Solicitudes product
+   and solicitante filters (no more downloading the whole catalogue).
+4. Dashboard: critical stock uses `severidad=CRITICAL`; the recent-transactions search
+   states it covers the latest rows only (or searches the server).
+5. Phone density: filter rows wrap (Inventario search+status, Alertas filter group),
+   page-level forms collapse to one column below `sm`, `inputMode` on numeric fields
+   (`numeric` for integers, `decimal` for money), modal forms use T-35's form modal.
+6. Tests per page for paging/continuation; Playwright (orchestrator) at 375/768 with
+   the scale seed.
+
+## T-38 · Phone transaction flows and detail views
+
+**Wave** 14 · **Priority** P0 · after T-34, T-35, T-36 merge
+
+### OWNS
+- `frontend/src/components/{ingress,dispatch,inventory,solicitudes}/**` and their tests
+- `frontend/src/pages/DespachoDetalle.tsx`
+
+### Do
+1. Primary actions always reachable: IngressWizardDialog and DispatchRequestEditor put
+   submit/confirm in `ModalFooter` (pinned) — works with 100 lines and the keyboard open;
+   CartDrawer scrolls destino/observaciones with the lines and keeps the totals +
+   "Confirmar despacho" pinned; LotPanel edit/adjust forms open where the user is
+   (inline under the row or a nested dialog), not after all lots.
+2. Product pickers in the wizard and the dispatch editor use `SearchSelect` with
+   continuation (no more first-10/first-20).
+3. Phone layouts: wizard quantity/date rows, dispatch summary, adjustment form collapse to
+   one column below `sm`; invoice review, request lines, lot list, cart lines and the
+   dispatch note's lines render as cards on phones (units, presentation, totals,
+   warnings kept). DespachoDetalle keeps its print table and repeated print headers.
+4. Touch and keyboard: steppers and row actions ≥ 44 on touch, `inputMode` numeric /
+   decimal on quantity and cost fields, date fields full width on phones.
+5. Tests for pinned actions, card rendering and print markup.
+
+---
+
+## Not scheduled
 
 | Item | Why it is parked |
 |---|---|
-| **A-4** `despachos` header table | Schema change. Blocks A-2, F-1, E-4's `despachosMes`. Its own wave once the P0s are in. |
-| **D-1** `solicitudes_pendientes` table | Same. Replaces `payload_json` as request storage. |
-| **A-2** user-selected lots | Depends on A-4 to record the choice. |
-| **B-1** multi-line ingress per invoice | Depends on D-1 so one invoice is one request. |
-| **F-1** authorization detail | Depends on D-1. The data is in `payload_json` today. |
-| **D-2** request lifecycle (cancel, edit, expiry) | Depends on D-1. |
-| **D-4** re-allocate stale lots at approval | Depends on T-04's reservation model settling. |
-| **A-6** `AJUSTE` / `DEVOLUCION` movements | Product decision on what a correction means on an append-only ledger. |
-| **B-2** lot management UI · **B-3** inline product creation | Straightforward, lower value than the P0s. |
-| **E-3** operator dashboard | Partly covered by T-11; revisit after it lands. |
-| **G-3** rest of the component library · **G-4** responsive and a11y | Follow-on from T-10. `Usuarios.tsx` table migration goes here. |
-| **X-9** user-management integrity (role enum, duplicate email 500s, last-admin lockout) | Small backend card; schedule after wave 2. |
-| Frontend follow-ups from T-14 | Repoint exports, Kardex paging — cut after T-14 reports. |
+| Email notifications | Owner sets up SMTP first. Hooks: `AUTOAPROBACION` and request alerts; then the hidden `alertas*Pendiente` switches become "notify on new request". |
+| CI | Owner re-enables GitHub Actions once the software is in use. |
+| Offline / service worker | Decided in T-36: no offline caching of authenticated data. |
