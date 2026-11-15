@@ -433,7 +433,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 |---|---|---|
 | — | `GET /health`, `GET /api/v1/health` | public |
 | `/api/v1/auth` | `POST /login`, `/refresh`, `/logout`; `GET /me` | public; `/me` any role |
-| `/api/v1/users` | CRUD (delete is soft); `rol` validated, duplicate email `conflict`, no self-demotion/deactivation, last active ADMIN protected | ADMIN |
+| `/api/v1/users` | CRUD (delete is soft); `rol` validated, duplicate email `conflict`, no self-demotion/deactivation, last active ADMIN protected; `PATCH` takes an optional `password` (≥ 10, not blank) that resets it and revokes all that user's refresh tokens | ADMIN |
 | `/api/v1/categories`, `/suppliers` | `GET` | any role |
 | | `POST`, `PATCH /{id}`, `DELETE /{id}` | ADMIN |
 | `/api/v1/products` | `GET`, `GET /{id}`, `/{id}/stock`, `/{id}/lots` (`include=all` adds inactive/empty/expired lots with `estadoLote`) | any role |
@@ -581,9 +581,15 @@ the guards), an inactive account is logged out.
   used); `POST /auth/login` is additionally limited to 10/minute via the slowapi
   decorator. 429s are a `rate_limited` problem. Counters are in-process (per uvicorn
   worker). `RATE_LIMIT_ENABLED=false` disables enforcement. Locally every browser request
-  arrives from the Vite container's IP, so all local users share one bucket; in prod,
-  uvicorn needs `--forwarded-allow-ips` to see real client IPs behind nginx.
-- Swagger / ReDoc are exposed in production under `/api/docs`.
+  arrives from the Vite container's IP, so all local users share one bucket. Prod uvicorn
+  runs `--proxy-headers --forwarded-allow-ips '*'` (the api is internal-only), so the key
+  is the client IP nginx forwards — leftmost `X-Forwarded-For`, which a client can forge.
+- `API_DOCS_ENABLED` (default true) gates `/api/docs`, `/api/redoc`, `/api/openapi.json`;
+  the prod compose sets it false, so they 404 there.
+- **Public demo tunnel** (README "Exponerlo a internet con un túnel"): compose project
+  `stocklisto-public`, `infra/.env.public` (port 8088) and a Cloudflare quick tunnel.
+  Its account passwords live in `infra/.env.public-credentials` — both are covered by the
+  `.env.*` ignore rule; never print or commit them.
 
 # Conventions
 
