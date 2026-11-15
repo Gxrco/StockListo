@@ -282,7 +282,7 @@ The queue-and-replay mechanism works sequentially: operator submits → `*_PENDI
 with a JSON snapshot → admin approves → `execute_from_payload` replays it with
 `id_usuario_autoriza` recorded. Keep it; the gaps are around it.
 
-### D-1 · Promote pending operations to a real table — ⏸ deliberately not built (decision 2026-11-14: payload_json is atomic, attributed and versioned; see plan.md waves 6–8)
+### D-1 · Promote pending operations to a real table — ✅ done 2026-11-14 (T-29)
 
 A pending ingress is `json.dumps(...)` inside `alertas_sistema.payload_json`: no schema, no
 FK integrity, no queryability, no versioning, silent breakage if the payload shape changes

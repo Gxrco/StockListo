@@ -123,7 +123,7 @@ dcl exec api alembic downgrade -1
 
 Chain: `0001` → `0002` → `0003` (update_admin_email) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` → `0008_despachos` →
-`0009_devoluciones`. Filenames and revision ids agree. Next free number is `0010`. `alembic/env.py` honours
+`0009_devoluciones` → `0010_solicitudes`. Filenames and revision ids agree. Next free number is `0011`. `alembic/env.py` honours
 an override URL (`ALEMBIC_DATABASE_URL` / a programmatically set `sqlalchemy.url`) so the
 test harness can migrate the test database; the `migrate` service and CLI still use
 `settings.DATABASE_URL`.
@@ -193,9 +193,14 @@ Business flows. `alertasIngresoPendiente` / `alertasDespachoPendiente` are delib
 unwired: the alert row is the request's storage, so they can only ever mean "notify" —
 and there is no notification channel yet.
 
-Concurrency: every stock write locks its rows first — dispatch locks lots then products,
-ingress locks the product (`with_for_update()`, id order) — so concurrent operations
-serialise instead of losing updates.
+Concurrency: every stock write locks all its rows **before inserting anything** that
+references them — lots in id order, then products in id order, then dispatch lines (for
+returns) — using `FOR NO KEY UPDATE` (`with_for_update(key_share=True)` in the repos'
+locking getters). That mode still serialises concurrent stock writers but does not
+conflict with the `FOR KEY SHARE` locks foreign-key checks take when rows referencing a
+lot or product are inserted (`despacho_lineas`, `movimientos_kardex`, `solicitud_lineas`)
+— plain `FOR UPDATE` deadlocked against them. Tests that pre-lock rows to simulate
+contention must lock in the same order.
 
 ## Data model
 
@@ -219,9 +224,10 @@ serialise instead of losing updates.
     `uq_alerta_dia` unique constraint on `(id_producto, tipo, fecha_evaluacion_dia)`.
   - *Authorization requests* (`INGRESO_PENDIENTE`, `DESPACHO_PENDIENTE`,
     `AJUSTE_PENDIENTE` — one shared tuple, `alerta_repo` `auth_alert_types`) — the full
-    operation snapshot in `payload_json`, replayed on approval. The repository forces
-    `id_producto = NULL` for these so they escape the daily constraint. The requester is a
-    real column, `id_usuario_solicitante` (FK, unindexed).
+    inbox entry only: `id_solicitud` points at the request, whose rows (below) are the
+    single source of truth; the alert's estado and resolution are mirrored from it in the
+    same transaction. `id_producto` stays NULL so they escape the daily constraint.
+    `payload_json` is legacy and read-only (only migration `0010` reads it).
   - `estado`: `PENDIENTE | APROBADA | RECHAZADA | CANCELADA | VENCIDA` for requests,
     `PENDIENTE | RESUELTA` for system alerts; plus `leida`, `severidad`
     (`INFO | WARNING | CRITICAL`), `detalle varchar(500)`.
@@ -235,6 +241,15 @@ serialise instead of losing updates.
   (units), `unidad_presentacion`, `cantidad_presentacion`, `costo_unitario`,
   `cantidad_devuelta` (migration `0009`, `0 ≤ devuelta ≤ cantidad`).
   `movimientos_kardex.id_despacho` links each `DESPACHO` row to its note.
+- **Solicitud** (migration `0010`) — every authorization request, as rows:
+  `solicitudes` (`numero` identity → "SOL-n", `tipo` `INGRESO | DESPACHO | AJUSTE |
+  DEVOLUCION`, `estado`, requester, resolver + fecha + motivo, proveedor / factura /
+  fecha_documento, links to `despachos` and to its inbox alert, `version_actual`,
+  totals), `solicitud_versiones` (number, user, comment) and `solicitud_lineas` (per
+  line and lot: producto, lote, signed base `cantidad`, presentation, packaging, costs,
+  expiry, motivo, dispatch line). Migration `0010` converted every legacy JSON request
+  losslessly (verified on real data: 37/37 with states, requesters and unit totals
+  reconciled). Downgrading `0010` drops requests created after it.
 - **ConfiguracionSistema** — singleton, integer PK `id = 1` seeded by `0005`.
   `despacho_auth_umbral_monto` is `Numeric(14,2)`.
 - **RefreshToken** — FK column is `usuario_id` (not `id_usuario`), `ON DELETE CASCADE`.
@@ -256,7 +271,7 @@ queues an ingress. `usuario_role` is a required argument.
 - **Executes** → creates a `Lote`, appends an `INGRESO` Kardex row, recomputes the
   weighted average cost, bumps `stock_actual` (product row locked).
 - **Queues** → no stock change. Creates an `INGRESO_PENDIENTE` alert whose
-  `payload_json` is the full request. Response is
+  rows hold the full request (see Solicitud). Response is
   `{"requiresAuthorization": true, "alertaId": ...}`.
 
 **Batch (per invoice)** — `POST /api/v1/stock-ingress/batch` takes
@@ -292,10 +307,10 @@ create a missing product inline via `POST /products`.
      them, appends one `DESPACHO` Kardex row per lot (negative `cantidad`), upserts
      `STOCK_MINIMO` alerts for touched products, releases the reservations.
    - **Queues** → creates a `DESPACHO_PENDIENTE` alert holding the cart snapshot
-     (`detalle` truncated to fit 500 chars; the full list stays in `payload_json`) and
+     (`detalle` truncated to fit 500 chars; the full request is in the solicitud rows) and
      deletes the cart. Stock is untouched until approval.
 
-Old-shape cart lines in in-flight `payload_json` (without the new fields) still replay.
+Legacy requests converted from JSON keep nullable presentation fields and still replay.
 
 **Dispatch note.** Checkout takes `{destino, observaciones?}` (the drawer requires
 destino) and always produces a `Despacho`: `EJECUTADO` with its lines and linked Kardex
@@ -326,11 +341,11 @@ Corrections are new Kardex rows, never edits (`services/adjustment_service.py`):
 
 ADMIN-only, and **one transaction**:
 
-1. `alerta_repo.claim_for_resolution` — `UPDATE … WHERE estado = 'PENDIENTE'` setting
+1. `alerta_repo.claim_for_resolution` → a conditional `UPDATE solicitudes … WHERE estado = 'PENDIENTE'` (mirrored onto the alert) setting
    the new estado plus `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`.
    If no row changed, the request was already resolved → `conflict` (409). This is what
    makes concurrent approvals execute exactly once.
-2. Approve replays `payload_json` through `IngressService.execute_from_payload` /
+2. Approve replays the request's latest version (rows) through `IngressService.execute_from_payload` /
    `DispatchService.execute_from_payload` (the approver lands in
    `id_usuario_autoriza`). The `_execute_*` methods never commit; the direct paths
    (`register`, `checkout`) commit for themselves.
@@ -407,6 +422,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | `/api/v1/despachos` | `GET` (filters estado, desde, hasta; paginated), `GET /{id}` (lines carry `cantidadDevuelta`, `cantidadRetornable`) | ADMIN all, OPERATOR own |
 | `/api/v1/ajustes` | `POST {loteId, cantidad (signed ≠ 0), motivo, detalle?}` | ADMIN executes, OPERATOR queues `AJUSTE_PENDIENTE`, VIEWER 403 |
 | `/api/v1/devoluciones` | `POST {despachoId, lineaId, cantidad > 0, motivo?}` | same |
+| `/api/v1/solicitudes` | `GET` (filters `tipo`, `estado`, `solicitante`, `proveedor`, `producto`, `desde`, `hasta`; paginated), `GET /{id}` (header, versions, lines) | ADMIN all, OPERATOR own, VIEWER 403 |
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
 | `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`) | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults reproduce the old caps), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
