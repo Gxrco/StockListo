@@ -19,7 +19,7 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
   {
     label: "GENERAL",
     items: [
-      { href: "/", icon: LayoutDashboard, label: "Dashboard", roles: ["ADMIN"] },
+      { href: "/", icon: LayoutDashboard, label: "Dashboard" },
       { href: "/inventario", icon: Package, label: "Inventario" },
       { href: "/ingreso", icon: ArrowDownToLine, label: "Ingreso", roles: ["ADMIN", "OPERATOR"] },
       { href: "/despacho", icon: ArrowUpFromLine, label: "Despacho", roles: ["ADMIN", "OPERATOR"] },

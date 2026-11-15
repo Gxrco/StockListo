@@ -1,3 +1,7 @@
+import { Link } from "react-router-dom";
+import { useAuthStore } from "@/stores/authStore";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -6,7 +10,7 @@ import {
 } from "recharts";
 import { Activity, Bell, Package, TrendingUp, Truck } from "lucide-react";
 import { TopHeroCard } from "@/components/layout/TopHeroCard";
-import { tipoMovimientoChip } from "@/components/ui/StatusChip";
+import { StatusChip, stockStatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { api } from "@/lib/api";
 import { currency, formatDateTime } from "@/lib/formatters";
@@ -92,10 +96,10 @@ function Panel({
   );
 }
 
-export default function Dashboard() {
+function AdminDashboard() {
   const setUnreadCount = useAlertStore((s) => s.setUnreadCount);
 
-  const { data: dashData, isLoading } = useQuery({
+  const { data: dashData, isLoading, error: dashboardError, refetch: refetchDashboard } = useQuery({
     queryKey: ["reports", "dashboard"],
     queryFn: () => api.get<{ data: DashboardData }>("/reports/dashboard"),
     refetchInterval: 30_000,
@@ -107,7 +111,7 @@ export default function Dashboard() {
     refetchInterval: 30_000,
   });
 
-  const { data: alertsData } = useQuery({
+  const { data: alertsData, isLoading: alertsLoading, error: alertsError, refetch: refetchAlerts } = useQuery({
     queryKey: ["alerts", "critical"],
     queryFn: () => api.get<{ data: Array<{ id: string; severidad: string; productoNombre: string | null; detalle: string }>; meta: { unreadCount: number } }>(
       "/alerts?tipo=STOCK_MINIMO&status=unread&limit=5",
@@ -138,6 +142,8 @@ export default function Dashboard() {
         ] : []}
       />
 
+      {dashboardError && <QueryError retry={() => { void refetchDashboard(); }} />}
+      {isLoading && <Skeleton className="h-28" />}
       {/* KPI cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
@@ -176,7 +182,7 @@ export default function Dashboard() {
 
         >
           <div className="p-5">
-          {chartData.length === 0 ? (
+          {isLoading ? <Skeleton className="h-48" /> : dashboardError ? <QueryError retry={() => { void refetchDashboard(); }} /> : chartData.every(row => row.ingresos === 0 && row.despachos === 0) ? (
             <div className="h-48 flex items-center justify-center text-sm text-gray-400">
               Sin movimientos en el período
             </div>
@@ -216,7 +222,7 @@ export default function Dashboard() {
         {/* Critical alerts panel */}
         <Panel title="Stock crítico" icon={Bell} className="flex flex-col">
           <div className="flex min-h-55 flex-1 flex-col p-5">
-          {criticalAlerts.length === 0 ? (
+          {alertsLoading ? <Skeleton className="h-48" /> : alertsError ? <QueryError retry={() => { void refetchAlerts(); }} /> : criticalAlerts.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
               <p className="text-sm text-gray-400 text-center">Sin alertas críticas activas</p>
             </div>
@@ -254,4 +260,74 @@ export default function Dashboard() {
       </Panel>
     </div>
   );
+}
+
+
+interface LowProduct { id: string; codigo: string; nombre: string; stockActual: number; stockMinimo: number }
+interface ExpiryLot { loteId: string; productoId: string; productoNombre: string; cantidadActual: number; fechaVencimiento: string }
+interface RequestRow { id: string; tipo: string; estado: string; detalle: string; fecha: string }
+interface ScopedData {
+  productosStockBajo: LowProduct[];
+  lotesPorVencer: ExpiryLot[];
+  diasAnticipacionVencimiento: number;
+  movimientosHoy?: number;
+  solicitudesSemana?: Record<string, number>;
+  ultimasSolicitudes?: RequestRow[];
+}
+const lowColumns: DataTableColumn<LowProduct>[] = [
+  { id: "codigo", header: "Código", cell: r => r.codigo },
+  { id: "nombre", header: "Producto", cell: r => <Link to="/inventario">{r.nombre}</Link> },
+  { id: "stock", header: "Stock / mínimo", cell: r => `${r.stockActual} / ${r.stockMinimo}` },
+  { id: "estado", header: "Estado", cell: r => stockStatusChip(r.stockActual, r.stockMinimo) },
+];
+const expiryColumns: DataTableColumn<ExpiryLot>[] = [
+  { id: "producto", header: "Producto", cell: r => r.productoNombre },
+  { id: "lote", header: "Lote", cell: r => r.loteId },
+  { id: "cantidad", header: "Unidades", cell: r => r.cantidadActual },
+  { id: "fecha", header: "Vencimiento", cell: r => r.fechaVencimiento },
+];
+const requestColumns: DataTableColumn<RequestRow>[] = [
+  { id: "fecha", header: "Fecha", cell: r => formatDateTime(r.fecha) },
+  { id: "tipo", header: "Tipo", cell: r => r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
+  { id: "detalle", header: "Detalle", cell: r => r.detalle },
+  { id: "estado", header: "Estado", cell: r => <StatusChip variant={r.estado === "APROBADA" ? "success" : r.estado === "RECHAZADA" ? "critical" : "neutral"} label={r.estado} /> },
+];
+function QueryError({ retry }: { retry: () => void }) {
+  return <div role="alert" className="p-5 text-sm text-red-700"><p>No se pudieron cargar los datos.</p><button className="mt-2 underline" onClick={retry}>Reintentar</button></div>;
+}
+function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }) {
+  const query = useQuery({
+    queryKey: ["reports", "my-dashboard", userId, viewer],
+    queryFn: () => api.get<{ data: ScopedData }>("/reports/my-dashboard"),
+    refetchInterval: 30_000,
+  });
+  const data = query.data?.data;
+  const retry = () => { void query.refetch(); };
+  return <div className="space-y-6">
+    <TopHeroCard title="Dashboard" stats={data ? [
+      { label: "Stock bajo", value: String(data.productosStockBajo.length) },
+      { label: "Lotes por vencer", value: String(data.lotesPorVencer.length) },
+    ] : []} />
+    {query.isLoading && <div role="status" aria-label="Cargando resumen"><Skeleton className="h-28" /></div>}
+    {query.error && <QueryError retry={retry} />}
+    {!viewer && <>
+      <nav aria-label="Acciones rápidas" className="app-card flex flex-wrap gap-5 p-5 text-[hsl(var(--primary))]">
+        <Link to="/ingreso">Nuevo ingreso</Link><Link to="/despacho">Nuevo despacho</Link><Link to="/mis-solicitudes">Mis solicitudes</Link>
+      </nav>
+      {data && !query.error && <>
+        <KpiCard icon={Activity} label="Movimientos de hoy" value={String(data.movimientosHoy ?? 0)} sub="UTC" />
+        <Panel title="Mis solicitudes esta semana (UTC)">
+          {Object.keys(data.solicitudesSemana ?? {}).length === 0 ? <EmptyState title="Sin solicitudes esta semana" /> :
+            <div className="flex flex-wrap gap-5 p-5">{Object.entries(data.solicitudesSemana ?? {}).map(([estado, count]) => <div key={estado}><StatusChip variant="neutral" label={estado} /><p className="mt-2 text-2xl">{count}</p></div>)}</div>}
+        </Panel>
+      </>}
+      <Panel title="Mis últimas cinco solicitudes"><DataTable columns={requestColumns} rows={data?.ultimasSolicitudes ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Aún no tienes solicitudes" />} /></Panel>
+    </>}
+    <Panel title="Productos en stock mínimo"><DataTable columns={lowColumns} rows={data?.productosStockBajo ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Sin productos en stock mínimo" />} pagination={{ mode: "client", pageSize: 10 }} /></Panel>
+    <Panel title={`Lotes por vencer${data ? ` — próximos ${data.diasAnticipacionVencimiento} días` : ""}`}><DataTable columns={expiryColumns} rows={data?.lotesPorVencer ?? []} rowKey={r => r.loteId} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Sin lotes por vencer" />} pagination={{ mode: "client", pageSize: 10 }} /></Panel>
+  </div>;
+}
+export default function Dashboard() {
+  const user = useAuthStore(s => s.user);
+  return user?.rol === "ADMIN" ? <AdminDashboard /> : <ScopedDashboard viewer={user?.rol === "VIEWER"} userId={user?.id ?? ""} />;
 }

@@ -2,7 +2,6 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAuth } from "@/routes/RequireAuth";
 import { RequireRole } from "@/routes/RequireRole";
-import { useAuthStore } from "@/stores/authStore";
 
 import Login from "@/pages/Login";
 import Dashboard from "@/pages/Dashboard";
@@ -18,12 +17,6 @@ import Reportes from "@/pages/Reportes";
 import Usuarios from "@/pages/Usuarios";
 import Configuracion from "@/pages/Configuracion";
 
-function Home() {
-  const { user } = useAuthStore();
-  if (user?.rol === "ADMIN") return <Dashboard />;
-  return <Navigate to="/inventario" replace />;
-}
-
 export const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
   {
@@ -33,7 +26,7 @@ export const router = createBrowserRouter([
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <Home /> },
+      { index: true, element: <Dashboard /> },
       { path: "inventario", element: <Inventario /> },
       {
         path: "ingreso",
