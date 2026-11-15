@@ -153,7 +153,8 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-26 | Dashboards for every role | ✅ merged — `/reports/my-dashboard`; `/` no longer redirects |
 | T-25 | Responsive, accessible, clean | ✅ merged — mobile nav drawer, focus rings, ConfirmDialog, lazy routes (largest chunk 386 kB), 12 unused deps removed, axe clean on Login/Inventario/Despacho/Alertas |
 | T-28 | Adjustments, write-offs, returns | ✅ merged — `AJUSTE`/`DEVOLUCION` Kardex rows, `AJUSTE_PENDIENTE` requests, migration `0009_devoluciones` |
-| — | **board complete** — remaining items in "Not scheduled" are product decisions | |
+| T-29 | Requests as tables | ✅ merged — migration `0010_solicitudes` converted 37/37 legacy requests losslessly; `/solicitudes` endpoints; stock locks are `FOR NO KEY UPDATE` taken before any insert |
+| — | **wave 11 next** — self-approval flag, hide inert switches, send back for correction, requests report page | |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
@@ -1468,6 +1469,9 @@ version-less (v1) payloads still in flight.
 | **7** | T-20, T-23, T-26 | wave 6 merged |
 | **8** | T-25 | wave 7 merged |
 | **9** | T-28 | wave 8 merged |
+| **10** | T-29 | wave 9 merged |
+| **11** | T-30, T-31, T-33 | wave 10 merged |
+| **12** | T-32 | wave 11 merged |
 
 ### Ownership, waves 6–8
 
@@ -1840,6 +1844,197 @@ Corrections on an append-only ledger are **new Kardex rows**, never edits:
 ### Done when
 - [ ] pytest green; in a browser an ADMIN writes off an expired lot and records a return,
       and an OPERATOR's adjustment request is approved from Alertas
+
+---
+
+# Wave 10 — Requests as real tables
+
+## T-29 · Store authorization requests in tables, not JSON
+
+**Wave** 10 · **Priority** P1 · **Source** `FUTURE.md` § D-1 (decision reversed 2026-11-14:
+the owner chose tables for integrity, auditability and reporting, ahead of
+"send back for correction")
+
+### Decision recorded with this card
+Every authorization request (ingress — single or invoice —, dispatch, adjustment, return)
+becomes rows in three tables. `solicitudes` is the **single source of truth** for a
+request's state; the alert row stays only as the admin inbox entry and points at it.
+`payload_json` is no longer written; existing rows are converted by the migration and the
+column stays read-only until a later cleanup migration drops it.
+
+### Target schema (migration `0010_solicitudes`, `down_revision = "0009_devoluciones"`)
+- `solicitudes`: `id` uuid PK; `numero` identity unique (human reference "SOL-n");
+  `tipo` `INGRESO | DESPACHO | AJUSTE | DEVOLUCION`; `estado`
+  `PENDIENTE | APROBADA | RECHAZADA | CANCELADA | VENCIDA`; `id_usuario_solicitante` FK
+  not null; `id_usuario_resolutor` FK, `fecha_resolucion`, `motivo_resolucion`;
+  `id_proveedor` FK, `numero_factura`, `fecha_documento` (ingress header); `id_despacho`
+  FK (dispatch note), `id_alerta` FK unique (inbox entry); `version_actual` int;
+  `total_unidades` int, `total_costo` Numeric(14,4); `created_at`, `updated_at`.
+  Indexes on `(estado)`, `(id_usuario_solicitante, created_at)`, `(tipo, estado)`,
+  `(id_proveedor)`.
+- `solicitud_versiones`: `id`, `id_solicitud` FK, `numero` int, `id_usuario` FK,
+  `comentario` varchar(500), `created_at`; unique `(id_solicitud, numero)`.
+- `solicitud_lineas`: `id`, `id_version` FK, `orden`, `grupo` (groups the per-lot rows of
+  one dispatch cart line), `id_producto` FK, `id_lote` FK null, `cantidad` int (base
+  units; signed for `AJUSTE`), `unidad_presentacion`, `cantidad_presentacion`,
+  `unidades_por_caja`, `costo_unitario`, `costo_total` Numeric(14,4), `fecha_vencimiento`,
+  `descripcion`, `motivo` (AJUSTE), `id_despacho_linea` FK (DEVOLUCION). Index on
+  `(id_version)`, `(id_producto)`.
+- `alertas_sistema.id_solicitud` FK nullable, indexed.
+
+Model and migration names must agree (autogenerate shows no diff for these objects).
+
+### OWNS
+Everything on the request path — this card runs alone:
+- `backend/app/models/solicitud.py` *(new)*, `models/alerta_sistema.py`, `models/__init__.py`
+- `backend/alembic/versions/0010_solicitudes.py` *(new)*
+- `backend/app/repositories/solicitud_repo.py` *(new)*, `repositories/alerta_repo.py`, `repositories/report_repo.py`, `db/uow.py`, `repositories/despacho_repo.py`
+- `backend/app/services/ingress_service.py`, `dispatch_service.py`, `adjustment_service.py`
+- `backend/app/api/v1/routers/alerts.py`, `stock_ingress.py`, `dispatch_carts.py`, `ajustes.py`, `solicitudes.py` *(new)*, `app/main.py`
+- `backend/app/tasks/request_expiry.py`
+- `backend/tests/**` — new tests, and existing tests that assert on `payload_json`
+- `frontend/` — **nothing**; every existing API response keeps its shape
+
+### Do
+1. Models, repository and migration per the schema above. The migration **converts every
+   existing request** (all estados, all payload shapes: ingress v1 single and v2
+   `INGRESO_LOTE`, dispatch v1 and v2 with `lotes[]`, adjustment/return v2) into
+   `solicitudes` + version 1 + lines, links `alertas_sistema.id_solicitud`, and is
+   lossless: re-deriving the replay input from the rows must equal what the payload
+   produced. Keep the conversion inside the migration as self-contained functions (do not
+   import app code that may change later). Working downgrade (drop the new objects; the
+   untouched `payload_json` makes it safe).
+2. Writing: creating a request writes `solicitudes` + version 1 + lines and an inbox alert
+   pointing at it, in one transaction. Stop writing `payload_json`.
+3. Executing: approval replays from the rows (the latest version), with exactly today's
+   rules — conditional claim on `solicitudes.estado` (mirror the estado onto the alert row
+   in the same transaction), re-validation, stale-lot re-allocation for dispatch, dispatch
+   note transitions, no commit inside `_execute_*`. Reject / cancel / expiry likewise.
+4. Reading: `/alerts`, `/alerts/mine`, `/alerts/{id}/detail`, the dashboards and the
+   dispatch note keep **identical response shapes**, now sourced from the tables.
+5. New `GET /api/v1/solicitudes` (filters: `tipo`, `estado`, `solicitante`, `proveedor`,
+   `producto`, `desde`, `hasta`; paginated; ADMIN all, OPERATOR own, VIEWER 403) and
+   `GET /api/v1/solicitudes/{id}` (header, versions, lines with product/lot names).
+6. Tests: lossless conversion of each legacy payload shape (seed alert rows with raw
+   payloads, run the conversion function, compare); every request type end to end
+   through the tables; concurrent approval still executes once (`two_sessions`);
+   `/solicitudes` filters and role scoping.
+
+### Done when
+- [ ] `alembic upgrade head`, `downgrade -1`, `upgrade head` clean — **on a copy of the dev
+      database with real legacy requests**, with row counts reconciled
+- [ ] full pytest, the API regression and the browser regression green, unchanged
+      frontend
+- [ ] no code path writes `payload_json`
+
+---
+
+# Waves 11–12 — Owner decisions of 2026-11-14
+
+Decisions recorded: CI stays off until the software is in use; ADMIN may approve their
+own request but it is **always flagged**; the inert `alertasIngresoPendiente` /
+`alertasDespachoPendiente` switches are hidden until notifications exist; email
+notifications come later (owner sets up SMTP); requests can be **sent back for
+correction** instead of partial approval or admin-side editing.
+
+| Wave | Cards | Parallel |
+|---|---|---|
+| **11** | T-30, T-31, T-33 | ✅ disjoint files |
+| **12** | T-32 | alone (shares the request path with T-30) |
+
+## T-30 · Self-approval allowed for ADMIN, always flagged
+
+**Wave** 11 · **Priority** P1
+
+### OWNS
+- `backend/app/api/v1/routers/alerts.py`, `backend/app/repositories/solicitud_repo.py`, `backend/app/repositories/alerta_repo.py`, `backend/app/models/solicitud.py`
+- `backend/alembic/versions/0011_autoaprobacion.py` *(new)*
+- `frontend/src/pages/Alertas.tsx`, `frontend/src/pages/MisSolicitudes.tsx`, `frontend/src/pages/Kardex.tsx`, `frontend/src/pages/DespachoDetalle.tsx`, `frontend/src/components/ui/StatusChip.tsx`
+- tests: `backend/tests/api/test_self_approval.py`, `frontend/src/pages/Alertas.test.tsx`
+
+### Do
+1. `solicitudes.autoaprobada` boolean (default false, migration `0011`). Approval sets it
+   when the approver is the requester. Only ADMIN can approve, so this only happens to
+   ADMIN-filed requests (e.g. above a threshold).
+2. "Always notified": in the same transaction, create a system alert
+   `AUTOAPROBACION` (severity `WARNING`, `id_producto` NULL, links `id_solicitud`) —
+   "SOL-n autoaprobada por <nombre>" — so every ADMIN sees it in Alertas (it counts as
+   unread). When email lands later, this is the hook to send it.
+3. Responses expose `autoaprobada` on `/alerts`, `/alerts/mine`, `/alerts/{id}/detail`,
+   `/solicitudes*`, dispatch notes, and Kardex rows (a row is self-approved when
+   `id_usuario == id_usuario_autoriza`).
+4. UI: an amber "Autoaprobada" chip on the request in Alertas and Mis solicitudes, on the
+   dispatch note, and on Kardex rows; the approve dialog warns "Estás aprobando tu propia
+   solicitud; quedará marcada como autoaprobada."
+5. Tests: self-approval succeeds, flags the request, creates exactly one
+   `AUTOAPROBACION` alert; approving someone else's request does neither.
+
+## T-31 · Hide the two notification switches until notifications exist
+
+**Wave** 11 · **Priority** P2
+
+### OWNS
+- `frontend/src/pages/Configuracion.tsx`, `frontend/src/pages/Configuracion.test.tsx`
+
+### Do
+Remove `alertasIngresoPendiente` and `alertasDespachoPendiente` (and their "no aplicado
+todavía" badges) from the UI. Keep the API fields and DB columns untouched — they become
+"notify on new request" when email notifications are built. Test that the switches are
+absent and that PATCH payloads no longer include them.
+
+## T-33 · Requests report page
+
+**Wave** 11 · **Priority** P1
+
+### OWNS
+- `frontend/src/pages/Solicitudes.tsx` *(new)*, `frontend/src/components/solicitudes/**` *(new)*
+- `frontend/src/routes.tsx`, `frontend/src/components/layout/Sidebar.tsx`
+- `backend/app/api/v1/routers/solicitudes.py` — additions only (e.g. a CSV export), no shape changes
+- tests: `frontend/src/pages/Solicitudes.test.tsx`, `backend/tests/api/test_solicitudes_report.py`
+
+### Do
+1. `/solicitudes` page (ADMIN: all; OPERATOR: own) over `GET /api/v1/solicitudes`:
+   DataTable with "SOL-n", tipo, estado chip, solicitante, proveedor/factura, totals,
+   created / resolved dates; filters for tipo, estado, solicitante (ADMIN), proveedor,
+   producto, date range; pagination.
+2. A detail drawer from `GET /api/v1/solicitudes/{id}` with header, a **version timeline**
+   (`components/solicitudes/VersionTimeline.tsx`: number, author, date, comment) and the
+   selected version's lines. Build the timeline so T-32 can reuse it to show what
+   changed between versions (line-level diff helper exported from the same folder).
+3. `GET /api/v1/solicitudes/export?format=csv` with the same filters (ADMIN).
+4. Sidebar entry "Solicitudes" for ADMIN + OPERATOR (operators keep "Mis solicitudes" too
+   — or merge both into this page if the result is clearer; say which).
+
+## T-32 · Send a request back for correction
+
+**Wave** 12 · **Priority** P1
+
+### OWNS
+- `backend/app/api/v1/routers/alerts.py`, `backend/app/api/v1/routers/solicitudes.py`, `backend/app/repositories/solicitud_repo.py`, `backend/app/repositories/alerta_repo.py`
+- `backend/app/services/ingress_service.py`, `dispatch_service.py`, `adjustment_service.py`, `backend/app/tasks/request_expiry.py`
+- `frontend/src/pages/Alertas.tsx`, `frontend/src/pages/MisSolicitudes.tsx`, `frontend/src/pages/Solicitudes.tsx`, `frontend/src/components/solicitudes/**`, `frontend/src/components/ingress/**`, `frontend/src/components/dispatch/**`, `frontend/src/components/inventory/**`
+- tests: `backend/tests/api/test_request_correction.py`, frontend tests next to the files
+
+### Do
+1. New estado `DEVUELTA`. `POST /api/v1/alerts/{id}/return` (ADMIN, required
+   `comentario`) — claims `PENDIENTE → DEVUELTA` with the same conditional update,
+   records the comment on a new `solicitud_versiones` entry ("devuelta"), notifies the
+   requester (the request leaves the admin inbox; the requester sees it highlighted).
+2. `POST /api/v1/solicitudes/{id}/versiones` (the requester only, while `DEVUELTA`):
+   corrected lines for the same `tipo`, validated exactly like a new request of that type
+   (ingress lines; dispatch quantities per product — lots are re-resolved at approval;
+   adjustment quantity/motivo), optional comment → `version_actual + 1`, estado back to
+   `PENDIENTE`, inbox alert re-opened (unread). Approval always executes the latest
+   version.
+3. `request_expiry` also expires `DEVUELTA` requests older than the window.
+4. UI: Alertas gets "Devolver para corrección" (dialog with required comment) next to
+   Aprobar/Rechazar; Mis solicitudes / Solicitudes show `DEVUELTA` (chip, admin comment)
+   with "Corregir", which opens the matching editor (ingress wizard review step, a
+   dispatch-request editor, the adjustment form) prefilled with the latest version;
+   the detail drawer's timeline shows what changed between versions (T-33's diff helper).
+5. Tests: return → correct → approve executes version 2 only; only the requester can
+   correct; only while `DEVUELTA`; concurrent return vs approve resolves once; expiry
+   covers `DEVUELTA`.
 
 ---
 
