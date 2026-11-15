@@ -17,7 +17,7 @@ function page(mine = false) {
 beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.setState({ user: null, tokens: null });
-  vi.mocked(api.get).mockImplementation(async url => url.includes("/detail") ? { data: detail } : { data: url.includes("archived=true") ? [] : [request], meta: { unreadCount: 1, nextCursor: null } });
+  vi.mocked(api.get).mockImplementation(async url => url.includes("/detail") ? { data: detail } : { data: url.includes("archived=true") ? [] : [request], meta: { unreadCount: 1, total: 1, nextCursor: null } });
   vi.mocked(api.post).mockResolvedValue({ data: {} });
 });
 afterEach(() => {
@@ -73,7 +73,7 @@ it.each([true, false])("warns before self-approval only when requester id matche
 it("shows the self-approved chip on archived requests", async () => {
   vi.mocked(api.get).mockImplementation(async url => ({
     data: url.includes("archived=true") ? [{ ...request, estado: "APROBADA", autoaprobada: true, archivada: true, requiereAccion: false, leida: true }] : [],
-    meta: { unreadCount: 0 },
+    meta: { unreadCount: 0, total: url.includes("archived=true") ? 1 : 0, nextCursor: null },
   }));
   page();
   const archivedTab = screen.getByRole("tab", { name: /Archivadas/ });
@@ -92,7 +92,7 @@ it("shows the self-approved chip in the requester's inbox", async () => {
 it("treats self-approval notices as unread system alerts", async () => {
   vi.mocked(api.get).mockImplementation(async url => ({
     data: url.includes("archived=true") ? [] : [{ ...request, id: "notice", tipo: "AUTOAPROBACION", autoaprobada: true, severidad: "WARNING", requiereAccion: false, productoNombre: null, detalle: "SOL-30 autoaprobada por Ana" }],
-    meta: { unreadCount: 1 },
+    meta: { unreadCount: 1, total: url.includes("tipo=") ? 0 : 1, nextCursor: null },
   }));
   page();
   expect(await screen.findByText("SOL-30 autoaprobada por Ana")).toBeInTheDocument();
@@ -102,4 +102,52 @@ it("treats self-approval notices as unread system alerts", async () => {
   expect(screen.queryByText("Ver detalle")).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Marcar leída"));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/alerts/notice/read"));
+});
+
+it("continues both tabs with filtered totals and keeps global header counts", async () => {
+  vi.mocked(api.get).mockImplementation(async path => {
+    const params = new URLSearchParams(path.split("?")[1]);
+    if (params.get("limit") === "1") {
+      return { data: [], meta: { total: params.has("tipo") ? 12 : 300, unreadCount: 277, nextCursor: "count-only" } };
+    }
+    const archived = params.get("archived") === "true";
+    const second = params.has("cursor");
+    const filtered = params.get("tipo") === "VENCIMIENTO";
+    return { data: [{ ...request, id: `${archived}-${second}-${filtered}`, tipo: "STOCK_MINIMO", archivada: archived, detalle: `${archived ? "Archivada" : "Activa"} ${second ? "segunda" : "primera"}${filtered ? " filtrada" : ""}` }],
+      meta: { total: filtered ? 9 : archived ? 120 : 300, unreadCount: 277, nextCursor: second ? null : "after/one" } };
+  });
+  page();
+  expect(await screen.findByText(/277 sin leer/)).toBeInTheDocument();
+  expect(screen.getByText("36 esperan autorización")).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: /Activas/ })).toHaveTextContent("300");
+  expect(screen.getByRole("tab", { name: /Archivadas/ })).toHaveTextContent("120");
+  expect(screen.getByText("1 de 300")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Cargar más"));
+  expect(await screen.findByText("Activa segunda")).toBeInTheDocument();
+  expect(screen.getByText("Activa primera")).toBeInTheDocument();
+  expect(screen.getByText("2 de 300")).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/alerts?limit=50&cursor=after%2Fone");
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /Archivadas/ }), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByText("Cargar más"));
+  expect(await screen.findByText("Archivada segunda")).toBeInTheDocument();
+  expect(screen.getByText("2 de 120")).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/alerts?limit=50&archived=true&cursor=after%2Fone");
+  fireEvent.click(screen.getByRole("button", { name: "Vencimientos" }));
+  expect(await screen.findByText("Archivada primera filtrada")).toBeInTheDocument();
+  expect(screen.getByText("1 de 9")).toBeInTheDocument();
+  expect(screen.queryByText("Archivada segunda")).not.toBeInTheDocument();
+  expect(screen.getByText("36 esperan autorización")).toBeInTheDocument();
+});
+
+it("continues the requester inbox without losing the first page", async () => {
+  vi.mocked(api.get).mockImplementation(async path => {
+    const second = path.includes("cursor=next");
+    return { data: [{ ...request, id: second ? "second" : "first", detalle: second ? "Solicitud siguiente" : "Solicitud inicial" }], meta: { nextCursor: second ? null : "next" } };
+  });
+  page(true);
+  fireEvent.click(await screen.findByText("Cargar más"));
+  expect(await screen.findByText("Solicitud siguiente")).toBeInTheDocument();
+  expect(screen.getByText("Solicitud inicial")).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/alerts/mine?limit=50&cursor=next");
+  expect(screen.queryByText("Cargar más")).not.toBeInTheDocument();
 });

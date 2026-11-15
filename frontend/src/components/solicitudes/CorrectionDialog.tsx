@@ -23,6 +23,9 @@ export function CorrectionDialog({ id, onClose }: { id: string; onClose: () => v
   if (request?.estado === "DEVUELTA" && request.tipo === "DESPACHO") return <DispatchRequestEditor key={id} request={request} onClose={onClose} />;
   const error = query.error || lots.error || note.error;
   const loading = query.isPending || (adjustment && lots.isPending) || (request?.tipo === "DEVOLUCION" && note.isPending);
+  if (!error && !loading && request?.estado === "DEVUELTA" && lot && line) return (
+          <AdjustmentForm lot={lot} writeOff={false} onClose={onClose} intro={<><p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {request.comentarioDevolucion}</p><p className="break-words">{line.productoNombre} · Lote {line.loteNombre ?? line.loteId}</p></>} correction={{ solicitudId: id, tipo: request.tipo === "DEVOLUCION" ? "DEVOLUCION" : "AJUSTE", cantidad: line.cantidad, motivo: line.motivo ?? "", detalle: line.descripcion ?? "", despachoId: request.despachoId ?? undefined, lineaId: line.despachoLineaId ?? undefined, cantidadRetornable: note.data?.data.lineas.find(l => l.id === line.despachoLineaId)?.cantidadRetornable }} />
+  );
   return <Modal open onClose={onClose}>
     <ModalHeader><Dialog.Title>Corregir solicitud</Dialog.Title><Dialog.Description>Envía una nueva versión para autorización.</Dialog.Description></ModalHeader>
     <ModalBody className="min-w-0 space-y-4">
@@ -30,11 +33,7 @@ export function CorrectionDialog({ id, onClose }: { id: string; onClose: () => v
         : loading ? <Skeleton className="h-48" />
         : request?.estado !== "DEVUELTA" ? <p role="alert">Solo se puede corregir una solicitud devuelta.</p>
         : !lot || !line ? <p role="alert">El lote ya no está disponible.</p>
-        : <>
-          <p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {request.comentarioDevolucion}</p>
-          <p className="break-words">{line.productoNombre} · Lote {line.loteNombre ?? line.loteId}</p>
-          <AdjustmentForm lot={lot} writeOff={false} onClose={onClose} correction={{ solicitudId: id, tipo: request.tipo === "DEVOLUCION" ? "DEVOLUCION" : "AJUSTE", cantidad: line.cantidad, motivo: line.motivo ?? "", detalle: line.descripcion ?? "", despachoId: request.despachoId ?? undefined, lineaId: line.despachoLineaId ?? undefined, cantidadRetornable: note.data?.data.lineas.find(l => l.id === line.despachoLineaId)?.cantidadRetornable }} />
-        </>}
+        : null}
     </ModalBody>
   </Modal>;
 }

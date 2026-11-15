@@ -55,38 +55,38 @@ export default function MisSolicitudes() {
   const rows = query.data?.pages.flatMap((page) => page.data) ?? [];
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-gray-800">Mis solicitudes</h1>
           <p className="text-xs text-gray-500 mt-1">Consulta el estado de tus ingresos, despachos, ajustes y devoluciones.</p>
         </div>
-        <button onClick={() => void query.refetch()} disabled={query.isFetching} className="text-sm text-green-700 disabled:opacity-50">Actualizar</button>
+        <button onClick={() => void query.refetch()} disabled={query.isFetching} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-sm text-green-700 disabled:opacity-50">Actualizar</button>
       </div>
       {query.isError && (
         <div role="alert" className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <p>{query.error instanceof ApiError ? query.error.problem.detail : "No se pudieron cargar las solicitudes."}</p>
-          <button onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} className="mt-2 underline">Reintentar</button>
+          <button onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-2 underline">Reintentar</button>
         </div>
       )}
       <div className="bg-white rounded-card border border-gray-100 shadow-sm overflow-hidden">
         <DataTable rows={rows} rowKey={r => r.id} loading={query.isPending} error={query.isFetchNextPageError ? null : query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Aún no has enviado solicitudes" />} columns={[
-          { id: "fecha", header: "Fecha", cell: r => formatDateTime(r.createdAt) },
-          { id: "operacion", header: "Operación", cell: r => r.tipo === "AJUSTE_PENDIENTE" ? tipoMovimientoChip(r.tipo) : r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
-          { id: "detalle", header: "Productos y detalle", cell: r => <><p>{r.productoNombre ?? "Sin resumen de productos"}</p><p className="text-xs">{r.detalle}</p></> },
-          { id: "unidades", header: "Unidades", cell: r => r.totalUnidades ?? "—" },
-          { id: "costo", header: "Costo total", cell: r => r.totalCosto !== null ? currency(r.totalCosto) : "—" },
-          { id: "estado", header: "Estado", cell: r => <div className="flex flex-wrap gap-2"><StatusChip {...estados[r.estado]} />{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> },
-          { id: "resolucion", header: "Resolución / corrección", cell: r => <><p>{r.resolutorNombre ?? "—"}</p>{r.fechaResolucion && <p>{formatDateTime(r.fechaResolucion)}</p>}{r.motivoResolucion && <p>Motivo: {r.motivoResolucion}</p>}{r.estado === "DEVUELTA" && <p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">Comentario del administrador: {r.comentarioDevolucion}</p>}</> },
-          { id: "acciones", header: "Acciones", cell: r => r.estado === "DEVUELTA" && r.solicitudId ? <button onClick={() => setCorrectionId(r.solicitudId!)}>Corregir</button> : r.estado === "PENDIENTE" ? <button onClick={() => setCancelId(r.id)}>Cancelar</button> : "—" },
+          { id: "fecha", header: "Fecha", priority: "primary", cell: r => formatDateTime(r.createdAt) },
+          { id: "operacion", header: "Operación", priority: "secondary", cell: r => r.tipo === "AJUSTE_PENDIENTE" ? tipoMovimientoChip(r.tipo) : r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
+          { id: "detalle", header: "Productos y detalle", priority: "primary", cell: r => <><p>{r.productoNombre ?? "Sin resumen de productos"}</p><p className="text-xs">{r.detalle}</p></> },
+          { id: "unidades", header: "Unidades", priority: "secondary", cell: r => r.totalUnidades ?? "—" },
+          { id: "costo", header: "Costo total", priority: "detail", cell: r => r.totalCosto !== null ? currency(r.totalCosto) : "—" },
+          { id: "estado", header: "Estado", priority: "secondary", cell: r => <div className="flex flex-wrap gap-2"><StatusChip {...estados[r.estado]} />{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> },
+          { id: "resolucion", header: "Resolución / corrección", priority: "detail", cell: r => <><p>{r.resolutorNombre ?? "—"}</p>{r.fechaResolucion && <p>{formatDateTime(r.fechaResolucion)}</p>}{r.motivoResolucion && <p>Motivo: {r.motivoResolucion}</p>}{r.estado === "DEVUELTA" && <p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">Comentario del administrador: {r.comentarioDevolucion}</p>}</> },
+          { id: "acciones", header: "Acciones", priority: "secondary", cell: r => r.estado === "DEVUELTA" && r.solicitudId ? <button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setCorrectionId(r.solicitudId!)}>Corregir</button> : r.estado === "PENDIENTE" ? <button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setCancelId(r.id)}>Cancelar</button> : "—" },
         ]} />
       </div>
       {correctionId && <CorrectionDialog key={correctionId} id={correctionId} onClose={() => setCorrectionId(null)} />}
       <Modal open={!!cancelId} onClose={() => setCancelId(null)}>
         <ModalHeader><Dialog.Title>Cancelar solicitud</Dialog.Title><Dialog.Description>Esta solicitud ya no podrá aprobarse.</Dialog.Description></ModalHeader>
         <ModalBody>¿Deseas cancelar tu solicitud pendiente?</ModalBody>
-        <ModalFooter><button onClick={() => setCancelId(null)}>Volver</button><button disabled={cancel.isPending} onClick={() => cancelId && cancel.mutate(cancelId)}>Confirmar cancelación</button></ModalFooter>
+        <ModalFooter><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setCancelId(null)}>Volver</button><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={cancel.isPending} onClick={() => cancelId && cancel.mutate(cancelId)}>Confirmar cancelación</button></ModalFooter>
       </Modal>
-      {query.hasNextPage && <button onClick={() => void query.fetchNextPage()} disabled={query.isFetching} className="text-sm text-green-700 disabled:opacity-50">{query.isFetchingNextPage ? "Cargando..." : "Cargar más"}</button>}
+      {query.hasNextPage && <button onClick={() => void query.fetchNextPage()} disabled={query.isFetching} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-sm text-green-700 disabled:opacity-50">{query.isFetchingNextPage ? "Cargando..." : "Cargar más"}</button>}
     </div>
   );
 }

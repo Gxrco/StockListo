@@ -34,18 +34,20 @@ function Toggle({
       onClick={() => onChange(!checked)}
       disabled={disabled}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200",
+        "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+        "relative inline-flex h-5 w-9 items-center justify-center shrink-0 cursor-pointer rounded-full",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
         "focus-visible:ring-[hsl(var(--primary))] disabled:opacity-50 disabled:pointer-events-none",
-        checked ? "bg-[hsl(var(--primary))]" : "bg-gray-200",
       )}
     >
-      <span
-        className={cn(
-          "pointer-events-none inline-block h-4 w-4 translate-y-0.5 rounded-full bg-white shadow-sm transition-transform duration-200",
-          checked ? "translate-x-4.5" : "translate-x-0.5",
-        )}
-      />
+      <span className={cn("inline-flex h-5 w-9 shrink-0 rounded-full transition-colors duration-200", checked ? "bg-[hsl(var(--primary))]" : "bg-gray-200")}>
+        <span
+          className={cn(
+            "pointer-events-none inline-block h-4 w-4 translate-y-0.5 rounded-full bg-white shadow-sm transition-transform duration-200",
+            checked ? "translate-x-4.5" : "translate-x-0.5",
+          )}
+        />
+      </span>
     </button>
   );
 }
@@ -156,7 +158,7 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
         description="Cuántos días antes del vencimiento se genera la alerta"
       >
         <input
-          type="number"
+          type="number" inputMode="numeric"
           min={1}
           max={365}
           value={dias}
@@ -164,7 +166,8 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
           onBlur={commitDias}
           onKeyDown={(e) => e.key === "Enter" && commitDias()}
           className={cn(
-            "w-20 h-9 px-3 border rounded-btn text-sm text-center bg-white",
+            "pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm",
+            "w-20 h-9 px-3 border rounded-btn  text-center bg-white",
             "border-[hsl(var(--border))] focus:outline-none focus:ring-2",
             "focus:ring-[hsl(var(--primary))] focus:border-transparent",
           )}
@@ -221,14 +224,15 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
         description="Al alcanzar o superar estas unidades se requiere autorización para todos los roles, ADMIN incluido."
       >
         <input
-          type="number"
+          type="number" inputMode="numeric"
           min={1}
           value={umbralU}
           onChange={(e) => setUmbralU(e.target.value)}
           onBlur={commitUmbralU}
           onKeyDown={(e) => e.key === "Enter" && commitUmbralU()}
           className={cn(
-            "w-24 h-9 px-3 border rounded-btn text-sm text-center bg-white",
+            "pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm",
+            "w-24 h-9 px-3 border rounded-btn  text-center bg-white",
             "border-[hsl(var(--border))] focus:outline-none focus:ring-2",
             "focus:ring-[hsl(var(--primary))] focus:border-transparent",
           )}
@@ -241,7 +245,7 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
         <div className="flex items-center gap-1">
           <span className="text-sm text-gray-500">Q</span>
           <input
-            type="number"
+            type="number" inputMode="decimal"
             min={0}
             step={100}
             aria-label="Umbral de monto para autorización" value={umbralM}
@@ -249,7 +253,8 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
             onBlur={commitUmbralM}
             onKeyDown={(e) => e.key === "Enter" && commitUmbralM()}
             className={cn(
-              "w-28 h-9 px-3 border rounded-btn text-sm text-center bg-white",
+              "pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm",
+              "w-28 h-9 px-3 border rounded-btn  text-center bg-white",
               "border-[hsl(var(--border))] focus:outline-none focus:ring-2",
               "focus:ring-[hsl(var(--primary))] focus:border-transparent",
             )}
@@ -422,13 +427,13 @@ function CategoriasSection() {
                   aria-label="Guardar cambios"
                   onClick={saveEdit}
                   disabled={updateMut.isPending}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary))] text-white hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-9 w-9 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary))] text-white hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
                 >
                   <Check size={14} />
                 </button>
                 <button
                   aria-label="Cancelar edición" onClick={cancelEdit}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-btn border border-gray-200 text-gray-500 hover:bg-gray-100"
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-9 w-9 shrink-0 place-items-center rounded-btn border border-gray-200 text-gray-500 hover:bg-gray-100"
                 >
                   <X size={14} />
                 </button>
@@ -445,7 +450,7 @@ function CategoriasSection() {
                   <button
                     aria-label={`Editar categoría ${cat.nombre}`}
                     onClick={() => startEdit(cat)}
-                    className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-gray-700 hover:bg-gray-100"
                   >
                     <Pencil size={13} />
                   </button>
@@ -453,7 +458,7 @@ function CategoriasSection() {
                     aria-label={`Desactivar categoría ${cat.nombre}`}
                     onClick={() => setConfirming(cat)}
                     disabled={deleteMut.isPending}
-                    className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -578,7 +583,7 @@ function ProveedoresSection() {
       {/* Add form */}
       {addOpen && (
         <div className="px-5 py-4 bg-gray-50/60 border-b border-gray-100">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Input
               label="Nombre *"
               value={addForm.nombre}
@@ -629,7 +634,7 @@ function ProveedoresSection() {
           {proveedores.map((p) =>
             editId === p.id ? (
               <div key={p.id} className="px-5 py-3 bg-gray-50/60">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                   <Input label="Nombre"
                     value={editForm.nombre}
                     onChange={(e) => setEditForm((f) => ({ ...f, nombre: e.target.value }))}
@@ -661,13 +666,13 @@ function ProveedoresSection() {
                     aria-label="Guardar cambios"
                   onClick={saveEdit}
                     disabled={updateMut.isPending}
-                    className="flex items-center gap-1.5 h-8 px-3 rounded-btn bg-[hsl(var(--primary))] text-white text-xs font-medium hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1.5 h-8 px-3 rounded-btn bg-[hsl(var(--primary))] text-white text-xs font-medium hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
                   >
                     <Check size={12} /> Guardar
                   </button>
                   <button
                     onClick={() => setEditId(null)}
-                    className="flex items-center gap-1.5 h-8 px-3 rounded-btn border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-50"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1.5 h-8 px-3 rounded-btn border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-50"
                   >
                     <X size={12} /> Cancelar
                   </button>
@@ -687,7 +692,7 @@ function ProveedoresSection() {
                   <button
                     aria-label={`Editar proveedor ${p.nombre}`}
                     onClick={() => startEdit(p)}
-                    className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-gray-700 hover:bg-gray-100"
                   >
                     <Pencil size={13} />
                   </button>
@@ -695,7 +700,7 @@ function ProveedoresSection() {
                     aria-label={`Desactivar proveedor ${p.nombre}`}
                     onClick={() => setConfirming(p)}
                     disabled={deleteMut.isPending}
-                    className="grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-7 w-7 place-items-center rounded-btn text-gray-400 hover:text-red-500 hover:bg-red-50"
                   >
                     <Trash2 size={13} />
                   </button>

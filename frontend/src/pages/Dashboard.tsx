@@ -26,11 +26,11 @@ interface Movement {
 }
 
 const movementColumns: DataTableColumn<Movement>[] = [
-  { id: "fecha", header: "Fecha", cell: m => formatDateTime(m.fecha), compare: (a, b) => a.fecha.localeCompare(b.fecha) },
-  { id: "tipo", header: "Tipo", cell: m => tipoMovimientoChip(m.tipo), compare: (a, b) => a.tipo.localeCompare(b.tipo) },
-  { id: "producto", header: "Producto", cell: m => m.productoNombre ?? "Producto sin nombre", compare: (a, b) => (a.productoNombre ?? "").localeCompare(b.productoNombre ?? "") },
-  { id: "cantidad", header: "Cantidad", cell: m => m.cantidad, compare: (a, b) => a.cantidad - b.cantidad },
-  { id: "saldo", header: "Saldo", cell: m => m.saldo ?? "—", compare: (a, b) => (a.saldo ?? -Infinity) - (b.saldo ?? -Infinity) },
+  { id: "fecha", header: "Fecha", priority: "primary", cell: m => formatDateTime(m.fecha), compare: (a, b) => a.fecha.localeCompare(b.fecha) },
+  { id: "tipo", header: "Tipo", priority: "secondary", cell: m => tipoMovimientoChip(m.tipo), compare: (a, b) => a.tipo.localeCompare(b.tipo) },
+  { id: "producto", header: "Producto", priority: "primary", cell: m => m.productoNombre ?? "Producto sin nombre", compare: (a, b) => (a.productoNombre ?? "").localeCompare(b.productoNombre ?? "") },
+  { id: "cantidad", header: "Cantidad", priority: "secondary", cell: m => m.cantidad, compare: (a, b) => a.cantidad - b.cantidad },
+  { id: "saldo", header: "Saldo", priority: "secondary", cell: m => m.saldo ?? "—", compare: (a, b) => (a.saldo ?? -Infinity) - (b.saldo ?? -Infinity) },
 ];
 
 interface DashboardData {
@@ -57,7 +57,7 @@ function KpiCard({
 }) {
   return (
     <div className="app-card min-h-28 p-5">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <Icon size={16} className={tone ?? "text-[hsl(var(--accent))]"} />
           <p className="text-base font-medium text-gray-900">{label}</p>
@@ -84,7 +84,7 @@ function Panel({
 }) {
   return (
     <section className={`app-card overflow-hidden ${className ?? ""}`}>
-      <div className="flex items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-5 py-4">
         <div className="flex items-center gap-2">
           {Icon && <Icon size={16} className="text-[hsl(var(--accent))]" />}
           <h2 className="text-base font-medium text-gray-900">{title}</h2>
@@ -114,7 +114,7 @@ function AdminDashboard() {
   const { data: alertsData, isLoading: alertsLoading, error: alertsError, refetch: refetchAlerts } = useQuery({
     queryKey: ["alerts", "critical"],
     queryFn: () => api.get<{ data: Array<{ id: string; severidad: string; productoNombre: string | null; detalle: string }>; meta: { unreadCount: number } }>(
-      "/alerts?tipo=STOCK_MINIMO&status=unread&limit=5",
+      "/alerts?tipo=STOCK_MINIMO&status=unread&severidad=CRITICAL&limit=5",
     ),
     refetchInterval: 30_000,
   });
@@ -254,7 +254,7 @@ function AdminDashboard() {
           loading={movementsLoading}
           error={movementsError}
           onRetry={() => { void refetchMovements(); }}
-          filter={{ text: m => `${m.productoNombre ?? ""} ${m.tipo} ${m.fecha} ${m.cantidad} ${m.saldo ?? ""}`, placeholder: "Filtrar transacciones…" }}
+          filter={{ text: m => `${m.productoNombre ?? ""} ${m.tipo} ${m.fecha} ${m.cantidad} ${m.saldo ?? ""}`, placeholder: "Filtrar las últimas transacciones…" }}
           empty={<p className="px-5 py-10 text-center text-sm text-gray-400">Sin transacciones registradas aún</p>}
         />
       </Panel>
@@ -275,25 +275,25 @@ interface ScopedData {
   ultimasSolicitudes?: RequestRow[];
 }
 const lowColumns: DataTableColumn<LowProduct>[] = [
-  { id: "codigo", header: "Código", cell: r => r.codigo },
-  { id: "nombre", header: "Producto", cell: r => <Link to="/inventario">{r.nombre}</Link> },
-  { id: "stock", header: "Stock / mínimo", cell: r => `${r.stockActual} / ${r.stockMinimo}` },
-  { id: "estado", header: "Estado", cell: r => stockStatusChip(r.stockActual, r.stockMinimo) },
+  { id: "codigo", header: "Código", priority: "primary", cell: r => r.codigo },
+  { id: "nombre", header: "Producto", priority: "primary", cell: r => <Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/inventario">{r.nombre}</Link> },
+  { id: "stock", header: "Stock / mínimo", priority: "secondary", cell: r => `${r.stockActual} / ${r.stockMinimo}` },
+  { id: "estado", header: "Estado", priority: "secondary", cell: r => stockStatusChip(r.stockActual, r.stockMinimo) },
 ];
 const expiryColumns: DataTableColumn<ExpiryLot>[] = [
-  { id: "producto", header: "Producto", cell: r => r.productoNombre },
-  { id: "lote", header: "Lote", cell: r => r.loteId },
-  { id: "cantidad", header: "Unidades", cell: r => r.cantidadActual },
-  { id: "fecha", header: "Vencimiento", cell: r => r.fechaVencimiento },
+  { id: "producto", header: "Producto", priority: "primary", cell: r => r.productoNombre },
+  { id: "lote", header: "Lote", priority: "detail", cell: r => r.loteId },
+  { id: "cantidad", header: "Unidades", priority: "secondary", cell: r => r.cantidadActual },
+  { id: "fecha", header: "Vencimiento", priority: "secondary", cell: r => r.fechaVencimiento },
 ];
 const requestColumns: DataTableColumn<RequestRow>[] = [
-  { id: "fecha", header: "Fecha", cell: r => formatDateTime(r.fecha) },
-  { id: "tipo", header: "Tipo", cell: r => r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
-  { id: "detalle", header: "Detalle", cell: r => r.detalle },
-  { id: "estado", header: "Estado", cell: r => <StatusChip variant={r.estado === "APROBADA" ? "success" : r.estado === "RECHAZADA" ? "critical" : "neutral"} label={r.estado} /> },
+  { id: "fecha", header: "Fecha", priority: "primary", cell: r => formatDateTime(r.fecha) },
+  { id: "tipo", header: "Tipo", priority: "secondary", cell: r => r.tipo === "INGRESO_PENDIENTE" ? "Ingreso" : "Despacho" },
+  { id: "detalle", header: "Detalle", priority: "secondary", cell: r => r.detalle },
+  { id: "estado", header: "Estado", priority: "secondary", cell: r => <StatusChip variant={r.estado === "APROBADA" ? "success" : r.estado === "RECHAZADA" ? "critical" : "neutral"} label={r.estado} /> },
 ];
 function QueryError({ retry }: { retry: () => void }) {
-  return <div role="alert" className="p-5 text-sm text-red-700"><p>No se pudieron cargar los datos.</p><button className="mt-2 underline" onClick={retry}>Reintentar</button></div>;
+  return <div role="alert" className="p-5 text-sm text-red-700"><p>No se pudieron cargar los datos.</p><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-2 underline" onClick={retry}>Reintentar</button></div>;
 }
 function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }) {
   const query = useQuery({
@@ -312,7 +312,7 @@ function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }
     {query.error && <QueryError retry={retry} />}
     {!viewer && <>
       <nav aria-label="Acciones rápidas" className="app-card flex flex-wrap gap-5 p-5 text-[hsl(var(--primary))]">
-        <Link to="/ingreso">Nuevo ingreso</Link><Link to="/despacho">Nuevo despacho</Link><Link to="/mis-solicitudes">Mis solicitudes</Link>
+        <Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/ingreso">Nuevo ingreso</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/despacho">Nuevo despacho</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/mis-solicitudes">Mis solicitudes</Link>
       </nav>
       {data && !query.error && <>
         <KpiCard icon={Activity} label="Movimientos de hoy" value={String(data.movimientosHoy ?? 0)} sub="" />

@@ -93,6 +93,13 @@ npm run typecheck && npm run lint && npm test && npm run build
 
 Keep them green. A card that leaves any of these red is not done.
 
+**At volume.** Seed `stocklisto_scale` (see Testing → Scale data), run a second API on it
+(`dcl run -d --rm --no-deps --name stocklisto-api-scale -p 8001:8000 -e
+RATE_LIMIT_ENABLED=false api sh -c 'export DATABASE_URL="${DATABASE_URL%/*}/stocklisto_scale";
+export REDIS_URL="${REDIS_URL%/*}/3"; exec uvicorn app.main:app --host 0.0.0.0 --port
+8000'`) and point the dev SPA at it from Playwright by fetching `/api/**` from `:8001`
+and fulfilling the route (`route.continue` to another origin does not work).
+
 **Toolchain.** Dev dependencies in `pyproject.toml` are bounded below the next major
 (`mypy>=2.4,<3`, `ruff>=0.15.15,<1`, `pytest>=9.0.3,<10`, …). There is still no backend
 lockfile, so a minor release can still surface new findings on a rebuild — fix them
@@ -489,7 +496,9 @@ frontend/src/
 ├── stores/         authStore (localStorage `stocklisto-auth`), cartStore
 │                   (sessionStorage `stocklisto-cart`), alertStore (memory)
 ├── lib/            api (auto-refresh on 401 + RFC 7807 parsing), formatters,
-│                   queryClient, useDebouncedValue, utils(cn)
+│                   queryClient, useDebouncedValue, utils(cn), useCursorList
+│                   (meta.nextCursor → DataTable "Cargar más"), useRemoteOptions
+│                   (fetchers for SearchSelect: products, users, …)
 └── styles/globals.css
 ```
 
@@ -691,8 +700,8 @@ Consequences:
 `vitest.config.ts` (jsdom, `@` alias, setup file `src/test/setup.ts`), `eslint.config.js`
 (flat config: `@eslint/js` + `typescript-eslint` recommended + `react-hooks/rules-of-hooks`
 and `exhaustive-deps` only). Tests live next to the code as `*.test.ts(x)`. `npm test` is
-`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 24`** —
-the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 24 warnings";
+`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 22`** —
+the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 22 warnings";
 lower the ceiling when you remove `any`s. `vite.config.ts` is infra-owned; vitest config
 stays in its own file.
 

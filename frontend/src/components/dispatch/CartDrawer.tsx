@@ -30,7 +30,7 @@ function CartLine({ item, cartId, onRemoved, onError }: {
     <div className="p-3 rounded-btn border transition-colors border-gray-100 bg-gray-50">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-gray-800 truncate">{item.productoNombre}</p>
+          <p className="text-sm font-medium text-gray-800 break-words">{item.productoNombre}</p>
           <p className="text-xs text-gray-500 mt-0.5">
             {item.cantidadSolicitada != null ? `${item.cantidadSolicitada} ${item.unit === "caja" ? "cajas" : "unidades"} solicitadas · ` : ""}{item.cantidad} unidades resueltas
           </p>
@@ -40,7 +40,7 @@ function CartLine({ item, cartId, onRemoved, onError }: {
           <button
             onClick={() => removeMutation.mutate()}
             disabled={removeMutation.isPending}
-            className="text-[11px] text-gray-400 hover:text-red-600 transition-colors mt-0.5"
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] text-gray-400 hover:text-red-600 transition-colors mt-0.5"
           >
             Quitar
           </button>
@@ -151,9 +151,9 @@ export function CartDrawer({ open, onClose }: Props) {
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
-        <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
+        <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col max-h-dvh overflow-hidden duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
           {/* Header */}
-          <div className="flex flex-wrap items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div className="shrink-0 flex flex-wrap items-center justify-between px-5 py-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <ShoppingCart size={16} className="text-[hsl(var(--primary))]" />
               <Dialog.Title className="text-sm font-semibold text-gray-800">Carrito de despacho</Dialog.Title>
@@ -163,7 +163,7 @@ export function CartDrawer({ open, onClose }: Props) {
                 </span>
               )}
             </div>
-            <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100">
+            <button aria-label="Cerrar carrito" onClick={onClose} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100">
               <X size={16} />
             </button>
             {remaining != null && (
@@ -173,10 +173,10 @@ export function CartDrawer({ open, onClose }: Props) {
             )}
           </div>
 
-          <Dialog.Description className="px-5 text-xs text-gray-500">Revisa las cantidades y los lotes antes de confirmar.</Dialog.Description>
-          {cartError && <p role="alert" className="px-5 text-sm text-red-600">{cartError instanceof ApiError ? cartError.problem.detail : "No se pudo verificar el carrito."}</p>}
           {/* Items */}
-          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 space-y-2" data-testid="cart-body">
+          <Dialog.Description className=" text-xs text-gray-500">Revisa las cantidades y los lotes antes de confirmar.</Dialog.Description>
+          {cartError && <p role="alert" className=" text-sm text-red-600">{cartError instanceof ApiError ? cartError.problem.detail : "No se pudo verificar el carrito."}</p>}
             {items.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-center">
                 <ShoppingCart size={32} className="text-gray-200 mb-3" />
@@ -196,11 +196,7 @@ export function CartDrawer({ open, onClose }: Props) {
                 ) : null,
               )
             )}
-          </div>
-
-          {/* Footer summary + checkout */}
-          {items.length > 0 && (
-            <div className="border-t border-gray-100 px-4 py-4 space-y-3">
+            {items.length > 0 && <div className="space-y-3 pt-3">
               {expired && (
                 <div className="flex items-center gap-2 text-xs text-red-600 bg-red-50 border border-red-100 rounded-btn px-3 py-2">
                   <AlertTriangle size={13} />
@@ -208,6 +204,25 @@ export function CartDrawer({ open, onClose }: Props) {
                 </div>
               )}
 
+              <label className="block text-sm">Destino (obligatorio)
+                <input required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} className="mt-1 block w-full border rounded-btn p-2 text-base md:text-sm pointer-coarse:min-h-11" />
+              </label>
+              <label className="block text-sm">Observaciones
+                <textarea maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} className="mt-1 block w-full border rounded-btn p-2 text-base md:text-sm pointer-coarse:min-h-11" />
+              </label>
+              <button
+                onClick={() => resetMutation.mutate()}
+                disabled={resetMutation.isPending || checkoutMutation.isPending}
+                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-full text-xs text-gray-400 hover:text-red-600 transition-colors py-1"
+              >
+                Vaciar carrito
+              </button>
+            </div>}
+          </div>
+
+          {/* Footer summary + checkout */}
+          {items.length > 0 && (
+            <div data-testid="cart-footer" className="shrink-0 border-t border-gray-100 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-gray-500">Total unidades</span>
                 <span className="font-semibold text-gray-800">{totalUnidades}</span>
@@ -217,12 +232,6 @@ export function CartDrawer({ open, onClose }: Props) {
                 <span className="text-xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</span>
               </div>
 
-              <label className="block text-sm">Destino (obligatorio)
-                <input required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} className="mt-1 block w-full border rounded-btn p-2" />
-              </label>
-              <label className="block text-sm">Observaciones
-                <textarea maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} className="mt-1 block w-full border rounded-btn p-2" />
-              </label>
               <Button
                 variant="accent"
                 className="w-full"
@@ -234,13 +243,7 @@ export function CartDrawer({ open, onClose }: Props) {
                 Confirmar despacho
               </Button>
 
-              <button
-                onClick={() => resetMutation.mutate()}
-                disabled={resetMutation.isPending || checkoutMutation.isPending}
-                className="w-full text-xs text-gray-400 hover:text-red-600 transition-colors py-1"
-              >
-                Vaciar carrito
-              </button>
+
             </div>
           )}
         </Dialog.Content>

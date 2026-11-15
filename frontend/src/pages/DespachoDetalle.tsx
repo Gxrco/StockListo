@@ -6,6 +6,8 @@ import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
+import { usePhoneLayout } from "@/components/ui/usePhoneLayout";
+import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { despachoEstados, type DespachoHeader } from "./Despachos";
@@ -17,6 +19,7 @@ interface DespachoLinea {
 }
 export default function DespachoDetalle() {
   const { id } = useParams();
+  const phone = usePhoneLayout();
   const role = useAuthStore(s => s.user?.rol);
   const writer = role === "ADMIN" || role === "OPERATOR";
   const query = useQuery({ queryKey: ["despachos", id], queryFn: () => api.get<{ data: DespachoHeader & { autoaprobada: boolean; lineas: DespachoLinea[] } }>(`/despachos/${id}`) });
@@ -43,13 +46,13 @@ export default function DespachoDetalle() {
       html, body, #root, #root > div, main { height: auto !important; overflow: visible !important; }
       @page { margin: 15mm; }
     }`}</style>
-    <div className="no-print flex gap-4 items-center"><Link to="/despachos" className="underline">Volver a despachos</Link><Button onClick={() => window.print()}>Imprimir</Button></div>
+    <div className="no-print flex flex-wrap gap-4 items-center"><Link to="/despachos" className="underline pointer-coarse:min-h-11 content-center">Volver a despachos</Link><Button onClick={() => window.print()}>Imprimir</Button></div>
     <header className="app-card p-6 space-y-5">
     <div>
     <p className="hidden print:block text-xl font-bold mb-2">StockListo</p>
     <h1 className="text-xl font-bold">Nota de despacho #{note.numero}</h1>
     </div>
-    <dl className="grid grid-cols-2 gap-3 text-sm">
+    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm [&_dd]:break-words">
       <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</dd></div>
       <div><dt>Fecha de solicitud</dt><dd>{new Date(note.createdAt).toLocaleString("es-GT")}</dd></div>
       <div><dt>Solicitante</dt><dd>{note.solicitante}</dd></div>
@@ -60,12 +63,25 @@ export default function DespachoDetalle() {
     {note.observaciones && <p className="whitespace-pre-wrap text-sm">Observaciones: {note.observaciones}</p>}
     </header>
     <section className="app-card p-6 space-y-4" aria-label="Detalle de productos">
-    <div className="lines-scroll overflow-x-auto">
+    {phone && <ul aria-label="Líneas del despacho" className="space-y-3 md:hidden print:hidden no-print">
+      {note.lineas.map(line => <li key={line.id} className="min-w-0 break-words rounded-card border border-gray-200 p-4 space-y-3">
+        <h2 className="font-semibold">{line.productoNombre}</h2>
+        <dl className="space-y-2 text-sm">
+          <div><dt>Lote</dt><dd className="font-mono">{line.loteId.slice(0, 8)}</dd></div>
+          <div><dt>Vencimiento</dt><dd>{line.fechaVencimiento ?? "Sin vencimiento"}</dd></div>
+          <div><dt>Presentación</dt><dd>{presentation(line)}</dd></div>
+          <div><dt>Unidades</dt><dd>{line.cantidad}</dd></div>
+          <div><dt>Costo unitario</dt><dd>{currency(line.costoUnitario)}</dd></div>
+          <div><dt>Costo total</dt><dd className="font-semibold">{currency(decimalMul(line.costoUnitario, line.cantidad))}</dd></div>
+        </dl>
+      </li>)}
+    </ul>}
+    <div className="lines-scroll hidden md:block print:block overflow-x-auto">
     <table className="w-full text-sm border-collapse">
       <thead><tr>{["Producto", "Lote y vencimiento", "Presentación", "Unidades", "Costo unitario", "Costo total"].map(label => <th scope="col" className="text-left border-b p-2" key={label}>{label}</th>)}</tr></thead>
       <tbody>{note.lineas.map(line => <tr key={line.id}>
         <td className="p-2">{line.productoNombre}</td><td className="p-2"><span className="font-mono">{line.loteId.slice(0, 8)}</span><p className="mt-1 text-xs text-gray-500">{line.fechaVencimiento ? `Vence: ${line.fechaVencimiento}` : "Sin vencimiento"}</p></td>
-        <td className="p-2">{line.cantidadPresentacion} {line.unidadPresentacion === "caja" ? (line.cantidadPresentacion === 1 ? "caja" : "cajas") : (line.cantidadPresentacion === 1 ? "unidad" : "unidades")}</td>
+        <td className="p-2">{presentation(line)}</td>
         <td className="p-2">{line.cantidad}</td><td className="p-2">{currency(line.costoUnitario)}</td>
         <td className="p-2">{currency(decimalMul(line.costoUnitario, line.cantidad))}</td>
       </tr>)}</tbody>
@@ -82,6 +98,10 @@ export default function DespachoDetalle() {
       </div>)}
     </footer>
   </article>;
+}
+
+function presentation(line: DespachoLinea) {
+  return `${line.cantidadPresentacion} ${line.unidadPresentacion === "caja" ? (line.cantidadPresentacion === 1 ? "caja" : "cajas") : (line.cantidadPresentacion === 1 ? "unidad" : "unidades")}`;
 }
 
 function ReturnForm({ despachoId, line }: { despachoId: string; line: DespachoLinea }) {
@@ -103,8 +123,8 @@ function ReturnForm({ despachoId, line }: { despachoId: string; line: DespachoLi
     <p>{line.productoNombre} · Lote {line.loteId.slice(0, 8)} · Devueltas: {line.cantidadDevuelta} · Pendientes de devolución: {remaining}</p>
     {remaining > 0 && <Button onClick={() => setOpen(!open)} aria-expanded={open}>Registrar devolución</Button>}
     {open && remaining > 0 && <form className="space-y-3" onSubmit={e => { e.preventDefault(); mutation.mutate(); }}>
-      <label className="block">Cantidad a devolver<input className="block border rounded p-2" type="number" required min={1} max={remaining} step="1" value={cantidad} onChange={e => setCantidad(Number(e.target.value))} /></label>
-      <label className="block">Motivo (opcional)<input className="block border rounded p-2" maxLength={400} value={motivo} onChange={e => setMotivo(e.target.value)} /></label>
+      <Input label="Cantidad a devolver" type="number" inputMode="numeric" required min={1} max={remaining} step="1" value={cantidad} onChange={e => setCantidad(Number(e.target.value))} />
+      <Input label="Motivo (opcional)" maxLength={400} value={motivo} onChange={e => setMotivo(e.target.value)} />
       <Button type="submit" disabled={mutation.isPending}>Confirmar devolución</Button>
       <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => setOpen(false)}>Cancelar</Button>
     </form>}

@@ -1,3 +1,4 @@
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -60,6 +61,9 @@ function RolChip({ rol }: { rol: string }) {
 }
 
 export default function Usuarios() {
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search.trim(), 300);
+  const [page, setPage] = useState(1);
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<Usuario | null>(null);
@@ -68,8 +72,8 @@ export default function Usuarios() {
   const [confirming, setConfirming] = useState<{ user: Usuario; data?: EditForm } | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["users"],
-    queryFn: () => api.get<{ data: Usuario[] }>("/users"),
+    queryKey: ["users", debouncedSearch, page],
+    queryFn: () => api.get<{ data: Usuario[]; meta: { total: number } }>(`/users?${new URLSearchParams({ search: debouncedSearch, page: String(page), limit: "20" })}`),
   });
   const users: Usuario[] = data?.data ?? [];
 
@@ -137,39 +141,40 @@ export default function Usuarios() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-gray-800">Usuarios</h1>
         <button
           onClick={() => setShowCreate(true)}
-          className="flex items-center gap-2 bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white text-sm font-medium px-4 py-2 rounded-btn transition-colors"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-2 bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white text-sm font-medium px-4 py-2 rounded-btn transition-colors"
         >
           <UserPlus size={15} />
           Nuevo usuario
         </button>
       </div>
 
+      <Input label="Buscar usuarios" placeholder="Nombre o email" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} />
       <DataTable
+        pagination={{ mode: "server", page, pageSize: 20, total: data?.meta?.total ?? 0, onPageChange: setPage }}
         rows={users} rowKey={(u) => u.id} loading={isLoading} error={error}
         onRetry={() => void refetch()} empty={<EmptyState title="Sin usuarios" />}
         columns={[
-          { id: "nombre", header: "Nombre", cell: (u) => u.nombre },
-          { id: "email", header: "Email", cell: (u) => u.email },
-          { id: "rol", header: "Rol", cell: (u) => <RolChip rol={u.rol} /> },
-          { id: "estado", header: "Estado", cell: (u) => u.activo ? "Activo" : "Inactivo" },
-          { id: "acciones", header: "Acciones", cell: (u) => <div className="flex gap-2">
-            <button title="Editar" aria-label={`Editar ${u.nombre}`} onClick={() => openEdit(u)}><Pencil size={14} /></button>
-            <button className="rounded-btn text-sm text-[hsl(var(--primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]" aria-label={`Restablecer contraseña de ${u.nombre}`} onClick={() => { passwordForm.reset(); setResetting(u); }}>Restablecer contraseña</button>
-            {u.activo && <button title="Desactivar" aria-label={`Desactivar ${u.nombre}`} disabled={deactivateMut.isPending} onClick={() => setConfirming({ user: u })}><UserX size={14} /></button>}
+          { id: "nombre", header: "Nombre", priority: "primary", cell: (u) => u.nombre },
+          { id: "email", header: "Email", priority: "detail", cell: (u) => u.email },
+          { id: "rol", header: "Rol", priority: "secondary", cell: (u) => <RolChip rol={u.rol} /> },
+          { id: "estado", header: "Estado", priority: "secondary", cell: (u) => u.activo ? "Activo" : "Inactivo" },
+          { id: "acciones", header: "Acciones", priority: "secondary", cell: (u) => <div className="flex flex-wrap gap-2">
+            <button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" title="Editar" aria-label={`Editar ${u.nombre}`} onClick={() => openEdit(u)}><Pencil size={14} /></button>
+            <button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-btn text-sm text-[hsl(var(--primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))]" aria-label={`Restablecer contraseña de ${u.nombre}`} onClick={() => { passwordForm.reset(); setResetting(u); }}>Restablecer contraseña</button>
+            {u.activo && <button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" title="Desactivar" aria-label={`Desactivar ${u.nombre}`} disabled={deactivateMut.isPending} onClick={() => setConfirming({ user: u })}><UserX size={14} /></button>}
           </div> },
         ]}
       />
 
-      <Modal open={!!resetting} onClose={closePasswordReset}>
-        <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Restablecer contraseña</Dialog.Title></ModalHeader>
-        <form className="flex min-h-0 flex-1 flex-col" onSubmit={passwordForm.handleSubmit(data => {
+      <Modal open={!!resetting} onClose={closePasswordReset} onSubmit={passwordForm.handleSubmit(data => {
           if (resetting) passwordMut.mutate({ id: resetting.id, password: data.password });
         })}>
-          <ModalBody>
+        <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Restablecer contraseña</Dialog.Title></ModalHeader>
+        <ModalBody>
             <Dialog.Description className="mb-4 text-sm text-gray-600">Establece una nueva contraseña para {resetting?.nombre}. Debe tener al menos 10 caracteres. El usuario deberá iniciar sesión de nuevo.</Dialog.Description>
             <div className="space-y-4">
               <Input label="Nueva contraseña" type="password" autoComplete="new-password" {...passwordForm.register("password")} error={passwordForm.formState.errors.password?.message} />
@@ -177,23 +182,22 @@ export default function Usuarios() {
             </div>
           </ModalBody>
           <ModalFooter>
-            <button type="button" onClick={closePasswordReset} className="rounded-btn px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Cancelar</button>
-            <button type="submit" disabled={passwordMut.isPending} className="rounded-btn bg-[hsl(var(--primary))] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{passwordMut.isPending ? "Restableciendo..." : "Guardar contraseña"}</button>
+            <button type="button" onClick={closePasswordReset} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-btn px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Cancelar</button>
+            <button type="submit" disabled={passwordMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-btn bg-[hsl(var(--primary))] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{passwordMut.isPending ? "Restableciendo..." : "Guardar contraseña"}</button>
           </ModalFooter>
-        </form>
+
       </Modal>
 
       {/* Create Modal */}
-      <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }}>
+      <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }} onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
         <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Nuevo usuario</Dialog.Title></ModalHeader>
-        <form onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
-          <ModalBody>
+        <ModalBody>
             <Dialog.Description className="mb-4 text-sm text-gray-500">Completa los datos del usuario y su rol de acceso.</Dialog.Description>
             <div className="space-y-4">
               <div>
                 <label htmlFor="create-nombre" className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
                 <input id="create-nombre" {...createForm.register("nombre")}
-                  className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
                 {createForm.formState.errors.nombre && (
                   <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.nombre.message}</p>
                 )}
@@ -201,7 +205,7 @@ export default function Usuarios() {
               <div>
                 <label htmlFor="create-email" className="block text-xs font-medium text-gray-700 mb-1">Email</label>
                 <input id="create-email" {...createForm.register("email")} type="email"
-                  className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
                 {createForm.formState.errors.email && (
                   <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.email.message}</p>
                 )}
@@ -209,7 +213,7 @@ export default function Usuarios() {
               <div>
                 <label htmlFor="create-password" className="block text-xs font-medium text-gray-700 mb-1">Contraseña</label>
                 <input id="create-password" {...createForm.register("password")} type="password"
-                  className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
                 {createForm.formState.errors.password && (
                   <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.password.message}</p>
                 )}
@@ -219,58 +223,57 @@ export default function Usuarios() {
           </ModalBody>
           <ModalFooter>
             <button type="button" onClick={() => { setShowCreate(false); createForm.reset(); }}
-              className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
               Cancelar
             </button>
             <button type="submit" disabled={createMut.isPending}
-              className="px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
               {createMut.isPending ? "Creando..." : "Crear usuario"}
             </button>
           </ModalFooter>
-        </form>
+
       </Modal>
 
       {/* Edit Modal */}
-      <Modal open={!!editing && !confirming} onClose={() => setEditing(null)}>
-        <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Editar: {editing?.nombre ?? ""}</Dialog.Title></ModalHeader>
-        <form onSubmit={editForm.handleSubmit((d) => {
+      <Modal open={!!editing && !confirming} onClose={() => setEditing(null)} onSubmit={editForm.handleSubmit((d) => {
           if (!editing) return;
           if (editing.activo && d.activo === false) setConfirming({ user: editing, data: d });
           else editMut.mutate({ id: editing.id, data: d });
         })}>
-          <ModalBody>
+        <ModalHeader><Dialog.Title className="text-base font-semibold text-gray-800">Editar: {editing?.nombre ?? ""}</Dialog.Title></ModalHeader>
+        <ModalBody>
             <Dialog.Description className="mb-4 text-sm text-gray-500">Completa los datos del usuario y su rol de acceso.</Dialog.Description>
             <div className="space-y-4">
               <div>
                 <label htmlFor="edit-nombre" className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
                 <input id="edit-nombre" {...editForm.register("nombre")}
-                  className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
               </div>
               <Select label="Rol" {...editForm.register("rol")} options={ROL_OPTIONS.map((r) => ({ value: r, label: r }))} />
               <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                <input type="checkbox" {...editForm.register("activo")} className="rounded" />
+                <input type="checkbox" {...editForm.register("activo")} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm rounded" />
                 Usuario activo
               </label>
             </div>
           </ModalBody>
           <ModalFooter>
             <button type="button" onClick={() => setEditing(null)}
-              className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
               Cancelar
             </button>
             <button type="submit" disabled={editMut.isPending}
-              className="px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
               {editMut.isPending ? "Guardando..." : "Guardar cambios"}
             </button>
           </ModalFooter>
-        </form>
+
       </Modal>
       <Modal open={!!confirming} onClose={() => setConfirming(null)}>
         <ModalHeader><Dialog.Title>Desactivar usuario</Dialog.Title></ModalHeader>
         <ModalBody><Dialog.Description>¿Desactivar a {confirming?.user.nombre}? Ya no podrá acceder al sistema.</Dialog.Description></ModalBody>
         <ModalFooter>
-          <button type="button" className="px-4 py-2 text-sm rounded-btn hover:bg-gray-100" onClick={() => setConfirming(null)}>Cancelar</button>
-          <button type="button" className="px-4 py-2 text-sm text-white bg-red-600 rounded-btn disabled:opacity-50" disabled={deactivateMut.isPending || editMut.isPending} onClick={() => {
+          <button type="button" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm rounded-btn hover:bg-gray-100" onClick={() => setConfirming(null)}>Cancelar</button>
+          <button type="button" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm text-white bg-red-600 rounded-btn disabled:opacity-50" disabled={deactivateMut.isPending || editMut.isPending} onClick={() => {
             if (!confirming) return;
             if (confirming.data) editMut.mutate({ id: confirming.user.id, data: confirming.data });
             else deactivateMut.mutate(confirming.user.id);

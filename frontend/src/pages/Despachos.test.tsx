@@ -73,3 +73,14 @@ it("abbreviates lots and pluralizes presentations", async () => {
   expect(screen.getAllByText("Vence: 2027-12-31")).toHaveLength(4);
   for (const text of ["StockListo", "Nota de despacho #42", "Entregado por", "Recibido por"]) expect(screen.getByText(text)).toBeInTheDocument();
 });
+
+it("pages notes using the server total", async () => {
+  vi.mocked(api.get).mockImplementation(async path => ({ data: [{ ...header, id: path.includes("page=2") ? "next" : "first", numero: path.includes("page=2") ? 43 : 42 }], meta: { total: 21 } }));
+  show(<Despachos />);
+  expect(await screen.findByText("21 registros")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+  expect(await screen.findByRole("link", { name: "#43" })).toHaveAttribute("href", "/despachos/next");
+  expect(screen.getByRole("link", { name: "#43" })).toHaveClass("pointer-coarse:min-h-11");
+  expect(api.get).toHaveBeenCalledWith("/despachos?page=2&limit=20");
+  expect(screen.getByText("pág. 2 / 2")).toBeInTheDocument();
+});

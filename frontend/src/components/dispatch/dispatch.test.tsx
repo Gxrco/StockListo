@@ -112,3 +112,29 @@ it("sends a manual two-lot selection in base units and warns about skipped FEFO"
   }));
   expect(useCartStore.getState().items[0].lotes).toEqual(manual.lotes);
 });
+
+it("scrolls cart cards, destination and observations together while keeping totals and checkout pinned", async () => {
+  useCartStore.setState({cartId:"cart", items:[item]});
+  render(<CartDrawer open onClose={vi.fn()} />, {wrapper});
+  const body = screen.getByTestId("cart-body");
+  const footer = screen.getByTestId("cart-footer");
+  expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+  expect(body).toContainElement(screen.getByText(item.productoNombre));
+  expect(body).toContainElement(screen.getByLabelText("Destino (obligatorio)"));
+  expect(body).toContainElement(screen.getByLabelText("Observaciones"));
+  expect(footer).toHaveClass("shrink-0", "pb-[max(1rem,env(safe-area-inset-bottom))]");
+  expect(footer).toContainElement(screen.getByText("Total unidades"));
+  expect(footer).toContainElement(screen.getByText("Costo total"));
+  expect(footer).toContainElement(screen.getByRole("button", {name:"Confirmar despacho"}));
+  expect(footer.closest(".overflow-y-auto")).toBeNull();
+  expect(screen.getByRole("button", {name:"Quitar"})).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:min-w-11");
+});
+
+it("uses coarse-pointer stepper targets and phone-size numeric inputs", async () => {
+  const product = {id:"p", nombre:"Uno", codigo:"1", stockActual:100, unidadBase:"unidad", costoPromedioPonderado:"0.1"};
+  render(<ProductDispatchDialog product={product} cartId="cart" onClose={vi.fn()} />, {wrapper});
+  await screen.findByText(/100 uds disponibles/);
+  expect(screen.getByRole("spinbutton")).toHaveAttribute("inputmode", "numeric");
+  expect(screen.getByRole("spinbutton")).toHaveClass("text-base", "md:text-sm", "pointer-coarse:min-h-11");
+  for (const name of ["−", "+"]) expect(screen.getByRole("button", {name})).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:min-w-11");
+});

@@ -152,3 +152,34 @@ it("shows the reset problem detail and clears passwords after cancellation", asy
   expect(screen.getByLabelText("Nueva contraseña")).toHaveValue("");
   expect(screen.getByLabelText("Confirmar contraseña")).toHaveValue("");
 });
+
+it("searches all users on the server and resets the page for a new search", async () => {
+  vi.mocked(api.get).mockImplementation(async path => {
+    const params = new URLSearchParams(path.split("?")[1]);
+    return { data: [{ ...user, nombre: params.get("page") === "2" ? "Luis" : "Ana" }], meta: { total: params.get("search") ? 1 : 51 } };
+  });
+  page();
+  expect(await screen.findByText("51 registros")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+  expect(await screen.findByText("Luis")).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/users?search=&page=2&limit=20");
+  fireEvent.change(screen.getByLabelText("Buscar usuarios"), { target: { value: "ana" } });
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/users?search=ana&page=1&limit=20"));
+  expect(await screen.findByText("1 registros")).toBeInTheDocument();
+  expect(screen.getByText("pág. 1 / 1")).toBeInTheDocument();
+});
+
+it("keeps phone actions outside details and uses the modal form for submission", async () => {
+  vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList));
+  vi.mocked(api.get).mockResolvedValue({ data: [user], meta: { total: 1 } });
+  page();
+  const edit = await screen.findByRole("button", { name: "Editar Ana" });
+  expect(edit.closest("details")).toBeNull();
+  expect(edit).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:min-w-11");
+  expect(screen.getByRole("button", { name: "Desactivar Ana" }).closest("details")).toBeNull();
+  fireEvent.click(edit);
+  const submit = screen.getByRole("button", { name: "Guardar cambios" });
+  expect(submit.closest("form")).toContainElement(screen.getByLabelText("Nombre"));
+  expect(screen.getByRole("dialog").querySelectorAll("form")).toHaveLength(1);
+  vi.unstubAllGlobals();
+});

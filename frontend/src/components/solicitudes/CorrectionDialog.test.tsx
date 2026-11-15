@@ -6,6 +6,8 @@ import { toast } from "@/components/ui/Toast";
 import { CorrectionDialog } from "./CorrectionDialog";
 import { ReturnDialog } from "./ReturnDialog";
 import { VersionTimeline } from "./VersionTimeline";
+import { MemoryRouter } from "react-router-dom";
+import { SolicitudDrawer } from "./SolicitudDrawer";
 import Alertas from "@/pages/Alertas";
 import MisSolicitudes from "@/pages/MisSolicitudes";
 import type { SolicitudDetail, SolicitudLinea } from "./types";
@@ -147,4 +149,40 @@ it("shows return events without selecting them and diffs v2 against v1", () => {
   expect(screen.queryByRole("button", { name: /Versión -1/ })).not.toBeInTheDocument();
   expect(screen.getByText(/Respecto a versión 1: 0 agregadas, 0 eliminadas, 1 modificadas/)).toBeInTheDocument();
   expect(screen.getByText("Unidades: 20 → 4")).toBeInTheDocument();
+});
+
+
+it("pins the send-back and adjustment correction footers", async () => {
+  show(<ReturnDialog alertId="alert" onClose={vi.fn()} />);
+  let submit = screen.getByRole("button", {name:"Confirmar devolución"});
+  expect(submit.closest('[class*="safe-area-inset-bottom"]')).toHaveClass("shrink-0");
+  expect(submit.closest(".overflow-y-auto")).toBeNull();
+  cleanup();
+  mockRequest(detail("AJUSTE"));
+  show(<CorrectionDialog id="request" onClose={vi.fn()} />);
+  submit = await screen.findByRole("button", {name:"Enviar corrección"});
+  expect(submit.closest('[class*="safe-area-inset-bottom"]')).toHaveClass("shrink-0");
+  expect(submit.closest(".overflow-y-auto")).toBeNull();
+  expect(screen.getByText(/Comentario del administrador/)).toBeInTheDocument();
+});
+
+it("renders request lines and version changes as phone cards retaining presentation, totals and expiry", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({matches:true, addEventListener:vi.fn(), removeEventListener:vi.fn()})));
+  try {
+    mockRequest(detail("INGRESO"));
+    show(<MemoryRouter><SolicitudDrawer id="request" onClose={vi.fn()} supplierName={id => id} authorName={id => id} /></MemoryRouter>);
+    const section = await screen.findByRole("region", {name:"Líneas de la versión"});
+    const cards = within(section).getByRole("list", {name:"Registros"});
+    expect(within(cards).getAllByRole("listitem")).toHaveLength(2);
+    expect(cards.children[0]).toHaveTextContent("Arroz");
+    expect(cards.children[0]).toHaveTextContent("2 caja");
+    expect(cards.children[0]).toHaveTextContent("2 u./caja");
+    expect(cards.children[0]).toHaveTextContent("9.13");
+    expect(cards.children[0]).toHaveTextContent("2099-12-01");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    const history = screen.getByRole("region", {name:"Historial de versiones"});
+    expect(within(history).getByText("Unidades: 20 → 4").closest("li")).toHaveClass("rounded-card", "border", "md:border-0");
+    expect(within(history).getAllByText("2099-12-01")).toHaveLength(2);
+    expect(within(history).getByText("9.13", {exact:false})).toBeInTheDocument();
+  } finally { vi.unstubAllGlobals(); }
 });

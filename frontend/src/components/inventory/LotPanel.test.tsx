@@ -8,7 +8,7 @@ vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), patch: vi.fn() }, ApiError: c
 let role = "VIEWER";
 vi.mock("@/stores/authStore", () => ({ useAuthStore: (select: (s: { user: { rol: string } }) => unknown) => select({ user: { rol: role } }) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
-const lot = { id: "lot", proveedorNombre: "Proveedor", numeroFactura: "F1", fechaIngreso: "2026-01-01T12:00:00Z", fechaVencimiento: null, cantidadInicial: 10, cantidadActual: 5, costoUnitario: "1.25", descripcion: null, activo: true, estadoLote: "ACTIVO" };
+const lot = { id: "lot", proveedorNombre: "Proveedor", numeroFactura: "F1", fechaIngreso: "2026-01-01T12:00:00Z", fechaVencimiento: null, cantidadInicial: 10, cantidadActual: 5, unidadesPorCaja: 25, costoUnitario: "1.25", descripcion: null, activo: true, estadoLote: "ACTIVO" };
 function show() {
   vi.mocked(api.get).mockResolvedValue({ data: [lot] });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><LotPanel product={{ id: "product", nombre: "Producto" }} onClose={() => {}} /></QueryClientProvider>);
@@ -40,4 +40,33 @@ it("offers write-off only for expired stocked lots", async () => {
   render(<QueryClientProvider client={new QueryClient()}><LotPanel product={{ id: "product", nombre: "Producto" }} onClose={() => {}} /></QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Dar de baja" }));
   expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveValue(-5);
+});
+
+it("shows phone lot cards with stock, expiry and warnings and opens editors in nested dialogs", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({matches:true, addEventListener:vi.fn(), removeEventListener:vi.fn()})));
+  try {
+    role = "ADMIN";
+    vi.mocked(api.get).mockResolvedValue({data:Array.from({length:50}, (_,i) => ({...lot, id:`lot-${i}`, proveedorNombre:`Proveedor ${i}`, estadoLote:"VENCIDO", fechaVencimiento:"2025-01-01"}))});
+    render(<QueryClientProvider client={new QueryClient()}><LotPanel product={{id:"p", nombre:"Producto"}} onClose={vi.fn()} /></QueryClientProvider>);
+    const cards = await screen.findByRole("list", {name:"Registros"});
+    expect(cards.children).toHaveLength(50);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(cards.children[49]).toHaveTextContent("Proveedor 49");
+    expect(cards.children[49]).toHaveTextContent("Cantidad actual5");
+    expect(cards.children[49]).toHaveTextContent("Vencido");
+    expect(cards.children[49]).toHaveTextContent("2025");
+    expect(cards.children[49]).toHaveTextContent("25 u./caja");
+    expect(cards.children[49]).toHaveTextContent("6.25");
+    fireEvent.click(screen.getAllByRole("button", {name:"Editar lote"})[49]);
+    const save = screen.getByRole("button", {name:"Guardar lote"});
+    expect(save.closest('[class*="safe-area-inset-bottom"]')).not.toBeNull();
+    expect(save.closest(".overflow-y-auto")).toBeNull();
+    expect(screen.getByLabelText("Fecha de vencimiento")).toHaveClass("w-full");
+    fireEvent.click(screen.getByRole("button", {name:"Cancelar"}));
+    fireEvent.click(screen.getAllByRole("button", {name:"Ajustar"})[49]);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Ajustar lote");
+    const submit = screen.getByRole("button", {name:"Registrar ajuste"});
+    expect(submit.closest('[class*="safe-area-inset-bottom"]')).not.toBeNull();
+    expect(submit.closest(".overflow-y-auto")).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });

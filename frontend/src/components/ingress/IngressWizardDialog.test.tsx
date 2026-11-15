@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 import { IngressWizardDialog } from "./IngressWizardDialog";
+import type { SolicitudDetail } from "@/components/solicitudes/types";
 import { api, ApiError } from "@/lib/api";
 
 vi.mock("@/lib/api", async (original) => {
@@ -18,8 +19,13 @@ function setup() {
   </QueryClientProvider>);
   return close;
 }
+async function pickProduct() {
+  fireEvent.focus(screen.getByRole("combobox", {name:"Producto"}));
+  fireEvent.click(await screen.findByRole("option", {name:/Arroz/}));
+  fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
+}
 async function addLine(cost: string) {
-  fireEvent.click(await screen.findByRole("button", {name:/Arroz/}));
+  await pickProduct();
   fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"2"}});
   fireEvent.change(screen.getByLabelText(/Unidades por/), {target:{value:"3"}});
   fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
@@ -32,7 +38,7 @@ beforeEach(() => {
   vi.mocked(api.get).mockImplementation(async (path) => {
     if (path === "/categories") return {data:[{id:"cat-1", nombre:"Alimentos"}]};
     if (path === "/suppliers") return {data:[{id:"supplier-1", nombre:"Proveedor"}]};
-    return {data:[product]};
+    return {data:[product], meta:{total:1}};
   });
   vi.mocked(api.post).mockResolvedValue({data:{}});
 });
@@ -40,7 +46,7 @@ beforeEach(() => {
 describe("batch ingress wizard", () => {
   it.each(["total", "unitario"])("preserves %s cost strings and validates empty costs", async mode => {
     setup();
-    fireEvent.click(await screen.findByRole("button", {name:/Arroz/}));
+    await pickProduct();
     fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"3"}});
     fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
     fireEvent.click(await screen.findByRole("button", {name:"Revisar"}));
@@ -67,7 +73,7 @@ describe("batch ingress wizard", () => {
     await addLine("0.20");
     expect(screen.getByText(/Total factura:/)).toHaveTextContent("0.30");
     fireEvent.click(screen.getAllByRole("button", {name:"Editar"})[0]);
-    fireEvent.click(await screen.findByRole("button", {name:/Arroz/}));
+    await pickProduct();
     fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
     fireEvent.change(await screen.findByLabelText("Costo total del lote (Q)"), {target:{value:"0.40"}});
     fireEvent.click(screen.getByRole("button", {name:"Revisar"}));
@@ -92,7 +98,6 @@ describe("batch ingress wizard", () => {
     fireEvent.click(screen.getByRole("button", {name:"Agregar línea"}));
     vi.mocked(api.get).mockImplementation(async (path) =>
       ({data: path === "/categories" ? [{id:"cat-1", nombre:"Alimentos"}] : []}));
-    fireEvent.change(screen.getByPlaceholderText("Nombre o código del producto..."), {target:{value:"Nuevo"}});
     fireEvent.click(await screen.findByRole("button", {name:"Crear producto"}));
     fireEvent.change(screen.getByLabelText("Código"), {target:{value:"N"}});
     fireEvent.change(screen.getByLabelText("Nombre"), {target:{value:"Nuevo"}});
@@ -130,4 +135,71 @@ describe("batch ingress wizard", () => {
       codigo:"A", nombre:"Arroz", idCategoria:"cat-1", unidadBase:"unidad", stockMinimo:0,
     });
   });
+});
+
+function expectPinned(button: HTMLElement) {
+  const footer = button.closest('[class*="safe-area-inset-bottom"]');
+  expect(footer).toHaveClass("shrink-0");
+  expect(footer?.closest(".overflow-y-auto")).toBeNull();
+}
+afterEach(() => vi.unstubAllGlobals());
+
+it("pins every wizard step and inline product creation outside its scrolling body", async () => {
+  setup();
+  expectPinned(screen.getByRole("button", {name:"Continuar"}));
+  fireEvent.click(screen.getByRole("button", {name:"Crear producto"}));
+  const create = screen.getByRole("button", {name:"Crear y seleccionar"});
+  expectPinned(create);
+  expect(create).toHaveAttribute("form", "inline-product");
+  fireEvent.click(screen.getByRole("button", {name:"Cancelar"}));
+  await pickProduct();
+  expectPinned(screen.getByRole("button", {name:"Continuar"}));
+  expect(screen.getByLabelText(/Cantidad/)).toHaveAttribute("inputmode", "numeric");
+  expect(screen.getByLabelText("Fecha de vencimiento")).toHaveClass("w-full");
+  fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"2"}});
+  fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
+  const cost = await screen.findByLabelText("Costo total del lote (Q)");
+  expect(cost).toHaveAttribute("inputmode", "decimal");
+  expectPinned(screen.getByRole("button", {name:"Revisar"}));
+  fireEvent.change(cost, {target:{value:"1.2500"}});
+  fireEvent.click(screen.getByRole("button", {name:"Revisar"}));
+  expectPinned(await screen.findByRole("button", {name:"Confirmar ingreso"}));
+});
+
+it("continues past the first product page and sends server-side searches", async () => {
+  const products = Array.from({length:20}, (_,i) => ({...product, id:`p-${i}`, nombre:`Producto ${i}`}));
+  vi.mocked(api.get).mockImplementation(async path => {
+    if (!path.startsWith("/products?")) return {data:[]};
+    const params = new URLSearchParams(path.split("?")[1]);
+    return {data: params.get("page") === "2" ? [product] : products, meta:{total:21}};
+  });
+  setup();
+  const picker = screen.getByRole("combobox", {name:"Producto"});
+  fireEvent.focus(picker);
+  expect(await screen.findByText("20 de 21")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name:"Cargar más"}));
+  fireEvent.click(await screen.findByRole("option", {name:/Arroz/}));
+  expect(picker).toHaveValue("Arroz · A");
+  expect(api.get).toHaveBeenCalledWith("/products?status=active&search=&page=2&perPage=20");
+  fireEvent.focus(picker);
+  fireEvent.change(picker, {target:{value:"Arroz & sal"}});
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/products?status=active&search=Arroz%20%26%20sal&page=1&perPage=20"));
+});
+
+it("shows 100 invoice cards with presentation, expiry, costs and pinned confirmation", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches:true, addEventListener:vi.fn(), removeEventListener:vi.fn() })));
+  const correction = {id:"request", versionActual:1, versiones:[{numero:1, lineas:Array.from({length:100}, (_,i) => ({
+    id:String(i), productoId:`p-${i}`, productoNombre:`Producto ${i}`, cantidad:6, cantidadPresentacion:2, unidadesPorCaja:3,
+    costoTotal:"1.2500", fechaVencimiento:"2099-12-31",
+  }))}]} as unknown as SolicitudDetail;
+  render(<QueryClientProvider client={new QueryClient()}><IngressWizardDialog open onClose={vi.fn()} correction={correction} /></QueryClientProvider>);
+  const cards = screen.getByRole("list", {name:"Registros"});
+  expect(within(cards).getAllByRole("listitem")).toHaveLength(100);
+  const last = within(cards).getAllByRole("listitem")[99];
+  expect(last).toHaveTextContent("Producto 99");
+  expect(last).toHaveTextContent("2 × 3 u./caja");
+  expect(last).toHaveTextContent("2099-12-31");
+  expect(last).toHaveTextContent("1.25");
+  expectPinned(screen.getByRole("button", {name:"Enviar corrección"}));
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

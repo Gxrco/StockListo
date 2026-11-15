@@ -139,7 +139,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
 
       <ModalBody className="space-y-5">
         {/* Stock summary */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-gray-50 rounded-btn p-3 text-center">
             <p className="text-[11px] uppercase text-gray-400 font-semibold">Stock</p>
             <p className="text-xl font-bold text-gray-800 mt-0.5">{product.stockActual}</p>
@@ -158,8 +158,8 @@ function ProductDialog({ product, cartId, onClose }: Props) {
         </div>
 
         {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
-        <label className="flex items-center gap-2 text-sm text-gray-700">
-          <input type="checkbox" checked={automatico} onChange={(e) => setAutomatico(e.target.checked)} />
+        <label className="flex items-center gap-2 text-sm text-gray-700 pointer-coarse:min-h-11">
+          <input type="checkbox" className="pointer-coarse:h-6 pointer-coarse:w-6" checked={automatico} onChange={(e) => setAutomatico(e.target.checked)} />
           FEFO automático
         </label>
         {/* Lots FEFO */}
@@ -168,7 +168,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lotes disponibles (FEFO)</p>
             <div className="divide-y divide-gray-50 border border-gray-100 rounded-btn">
               {availableLots.map((l) => (
-                <div key={l.id} className="flex items-center justify-between px-3 py-2">
+                <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
                   <div>
                     <p className="text-xs font-medium text-gray-700">{l.cantidadActual} uds disponibles · {l.unidadesPorCaja} uds/caja</p>
                     <p className="text-[11px] text-gray-400">
@@ -176,10 +176,10 @@ function ProductDialog({ product, cartId, onClose }: Props) {
                     </p>
                   </div>
                   {!automatico && <input
-                    aria-label={`Unidades del lote ${l.id}`} type="number" min={0} max={l.cantidadActual} step={1}
+                    aria-label={`Unidades del lote ${l.id}`} type="number" inputMode="numeric" min={0} max={l.cantidadActual} step={1}
                     value={picks[l.id] ?? 0}
                     onChange={(e) => setPicks({ ...picks, [l.id]: Math.min(l.cantidadActual, Math.max(0, Math.trunc(Number(e.target.value) || 0))) })}
-                    className="w-20 border border-gray-200 rounded-btn px-2 py-1 text-sm"
+                    className="w-20 border border-gray-200 rounded-btn px-2 py-1 text-base md:text-sm pointer-coarse:min-h-11"
                   />}
                   <span className="text-xs font-semibold text-[hsl(var(--primary))]">
                     {currency(l.costoUnitario)}
@@ -204,7 +204,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
                 key={u}
                 type="button"
                 onClick={() => { setUnit(u); setCantidad(1); }}
-                className={`px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors capitalize ${
+                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors capitalize ${
                   unit === u ? "bg-white text-gray-800 shadow-sm" : "text-gray-500 hover:text-gray-700"
                 }`}
               >
@@ -220,21 +220,21 @@ function ProductDialog({ product, cartId, onClose }: Props) {
           <div className="flex items-center gap-3">
             <button
               onClick={() => setCantidad((c) => Math.max(1, c - 1))}
-              className="w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
             >
               −
             </button>
             <input
-              type="number"
+              type="number" inputMode="numeric"
               min={1}
               max={maxCantidad}
               value={cantidad}
               onChange={(e) => setCantidad(Math.min(maxCantidad, Math.max(1, parseInt(e.target.value) || 1)))}
-              className="w-20 h-9 text-center border border-gray-200 rounded-btn text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
+              aria-label="Cantidad" className="pointer-coarse:min-h-11 w-20 h-9 text-center border border-gray-200 rounded-btn text-base md:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
             />
             <button
               onClick={() => setCantidad((c) => Math.min(maxCantidad, c + 1))}
-              className="w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
             >
               +
             </button>
@@ -246,7 +246,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
 
         </>}
         {/* Cost preview */}
-        <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 flex items-center justify-between">
+        <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
           <div>
             <p className="text-xs text-gray-500">
               {automatico ? cantidad : resolvedUnits} {automatico ? unit : "unidad"}{(automatico ? cantidad : resolvedUnits) > 1 ? "s" : ""}
@@ -254,7 +254,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
             </p>
             <p className="text-xs text-gray-400">{automatico ? "Estimación FEFO; se confirma al reservar" : "Selección manual en unidades; se confirma al reservar"}</p>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right">
             <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo estimado</p>
             <p className="text-2xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</p>
           </div>

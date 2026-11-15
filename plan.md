@@ -164,8 +164,8 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-34 | Complete and bounded backend lists | ✅ merged — alerts cursor + total + severidad, users paging/search, reports always `meta.nextCursor`, valuation total over the full set, catalogue search, request lists without old lines, `seed_scale` |
 | T-35 | Shared responsive UI and shell | ✅ merged — DataTable phone cards + "Cargar más", `SearchSelect`, sidebar from `lg`, coarse-pointer 44 px targets, 16 px phone inputs, `Modal onSubmit`, toast cap |
 | T-36 | Installable on a phone | ✅ merged — manifest, SVG + PNG icons, iOS meta, nginx MIME/caching; Chromium reports no installability errors; no service worker |
-| T-37 | Pages: complete navigation, phone layouts | ⏳ wave 14 (after 13) |
-| T-38 | Phone transaction flows and detail views | ⏳ wave 14 (after 13) |
+| T-37 | Pages: complete navigation, phone layouts | ✅ merged — per-page phone cards, cursor "Cargar más" with real totals (Ingreso, Reportes, Alertas, Despacho), Usuarios search + paging, remote pickers in Kardex/Solicitudes, truthful critical widget |
+| T-38 | Phone transaction flows and detail views | ✅ merged — pinned primary actions (wizard, cart, editors, lot adjust) even at keyboard height, SearchSelect product pickers, phone cards, print table kept |
 
 ### Human actions (not cards — repository settings only the owner can change)
 

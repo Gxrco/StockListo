@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { LotPanel } from "@/components/inventory/LotPanel";
 import { useAuthStore } from "@/stores/authStore";
 import { Select } from "@/components/ui/Select";
@@ -138,14 +139,14 @@ export default function Inventario() {
     }
     return (<div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-gray-800">Inventario</h1>
         <div className="flex gap-2">
-          {canWrite && <><button onClick={() => setShowCreate(true)} className="flex items-center gap-2 bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white text-sm font-medium px-4 py-2 rounded-btn transition-colors">
+          {canWrite && <><button onClick={() => setShowCreate(true)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-2 bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white text-sm font-medium px-4 py-2 rounded-btn transition-colors">
             <Plus size={15}/>
             Nuevo producto
           </button>
-          <button onClick={() => setShowIngress(true)} className="flex items-center gap-2 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] text-[hsl(var(--accent-foreground))] text-sm font-medium px-4 py-2 rounded-btn transition-colors">
+          <button onClick={() => setShowIngress(true)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-2 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] text-[hsl(var(--accent-foreground))] text-sm font-medium px-4 py-2 rounded-btn transition-colors">
             <ArrowDownToLine size={15}/>
             Ingreso
           </button></>}
@@ -157,13 +158,13 @@ export default function Inventario() {
       {lotProduct && <LotPanel product={lotProduct} onClose={() => setLotProduct(null)} />}
 
       {/* Filters */}
-      <div className="bg-white rounded-card p-4 shadow-sm border border-gray-100 flex gap-3">
-        <div className="relative flex-1">
+      <div className="bg-white rounded-card p-4 shadow-sm border border-gray-100 flex flex-wrap gap-3">
+        <div className="relative flex-1 min-w-[min(100%,16rem)]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
-          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Buscar por nombre o código..." className="w-full h-9 pl-8 pr-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
+          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Buscar por nombre o código..." className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 pl-8 pr-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
-        <div className="flex gap-1">
-          {STATUS_OPTIONS.map((opt) => (<button key={opt.value} onClick={() => { setStatus(opt.value); setPage(1); }} className={`px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${status === opt.value
+        <div className="flex flex-wrap gap-1">
+          {STATUS_OPTIONS.map((opt) => (<button key={opt.value} onClick={() => { setStatus(opt.value); setPage(1); }} className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${status === opt.value
                 ? "bg-[hsl(var(--primary))] text-white"
                 : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
               {opt.label}
@@ -173,16 +174,16 @@ export default function Inventario() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <button onClick={() => setShowCreate(true)}>Crear el primero</button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", cell: (p) => <>{currency(p.costoPromedioPonderado ?? 0)}</> }, { id: "c6", header: "Estado", cell: (p) => <>{!p.activo ? <span className="rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", cell: (p) => <>
-                  <div className="flex items-center gap-1 justify-end">
-                    <button onClick={() => setLotProduct(p)} className="text-xs text-[hsl(var(--primary))] px-2">Lotes</button>
-                    <button onClick={() => navigate(`/kardex/${p.id}`)} className="text-xs text-[hsl(var(--primary))] hover:underline font-medium px-2">
+        <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setShowCreate(true)}>Crear el primero</button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <>
+                  <div className="flex flex-wrap items-center gap-1 justify-end">
+                    <button onClick={() => setLotProduct(p)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-[hsl(var(--primary))] px-2">Lotes</button>
+                    <button onClick={() => navigate(`/kardex/${p.id}`)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-[hsl(var(--primary))] hover:underline font-medium px-2">
                       Kardex
                     </button>
-                    {canWrite && <button onClick={() => openEdit(p)} className="p-1.5 text-gray-400 hover:text-[hsl(var(--primary))] rounded hover:bg-gray-100 transition-colors" title="Editar">
+                    {canWrite && <button onClick={() => openEdit(p)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-[hsl(var(--primary))] rounded hover:bg-gray-100 transition-colors" title="Editar">
                       <Pencil size={13}/>
                     </button>}
-                    {rol === "ADMIN" && p.stockActual === 0 && p.activo && (<button onClick={() => deactivateMut.mutate(p.id)} disabled={deactivateMut.isPending} className="p-1.5 text-gray-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors" title="Desactivar">
+                    {rol === "ADMIN" && p.stockActual === 0 && p.activo && (<button onClick={() => deactivateMut.mutate(p.id)} disabled={deactivateMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors" title="Desactivar">
                         <PackageMinus size={13}/>
                       </button>)}
                   </div>
@@ -190,84 +191,82 @@ export default function Inventario() {
       </div>
 
       {/* Create modal */}
-      <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }}>
+      <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }} onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
         <ModalHeader>
-          <h2 className="text-base font-semibold text-gray-800">Nuevo producto</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Define las características del producto</p>
+          <Dialog.Title className="text-base font-semibold text-gray-800">Nuevo producto</Dialog.Title>
+          <Dialog.Description className="text-xs text-gray-400 mt-0.5">Define las características del producto</Dialog.Description>
         </ModalHeader>
-        <form onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
-          <ModalBody>
+        <ModalBody>
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FieldRow label="Código" error={createForm.formState.errors.codigo?.message}>
-                  <input {...createForm.register("codigo")} placeholder="ej. PROD-001" className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm"/>
+                  <input {...createForm.register("codigo")} placeholder="ej. PROD-001" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
                 </FieldRow>
                 <FieldRow label="Unidad base" error={createForm.formState.errors.unidadBase?.message}>
                   <Select {...createForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
                 </FieldRow>
               </div>
               <FieldRow label="Nombre del producto" error={createForm.formState.errors.nombre?.message}>
-                <input {...createForm.register("nombre")} placeholder="ej. Agua pura 500ml" className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm"/>
+                <input {...createForm.register("nombre")} placeholder="ej. Agua pura 500ml" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
               </FieldRow>
               <FieldRow label="Categoría" error={createForm.formState.errors.idCategoria?.message}>
                 <Select {...createForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
               </FieldRow>
               <FieldRow label="Stock mínimo (alerta)" error={createForm.formState.errors.stockMinimo?.message}>
-                <input {...createForm.register("stockMinimo", { valueAsNumber: true })} type="number" min="0" className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm"/>
+                <input {...createForm.register("stockMinimo", { valueAsNumber: true })} type="number" inputMode="numeric" min="0" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
               </FieldRow>
               <FieldRow label="Descripción (opcional)">
-                <textarea {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." className="w-full px-3 py-2 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)] resize-none"/>
+                <textarea {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full px-3 py-2 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)] resize-none"/>
               </FieldRow>
             </div>
           </ModalBody>
           <ModalFooter>
-            <button type="button" onClick={() => { setShowCreate(false); createForm.reset(); }} className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
+            <button type="button" onClick={() => { setShowCreate(false); createForm.reset(); }} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
               Cancelar
             </button>
-            <button type="submit" disabled={createMut.isPending} className="px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
+            <button type="submit" disabled={createMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
               {createMut.isPending ? "Creando..." : "Crear producto"}
             </button>
           </ModalFooter>
-        </form>
+
       </Modal>
 
       {/* Edit modal */}
-      <Modal open={!!editing} onClose={() => setEditing(null)}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} onSubmit={editForm.handleSubmit((d) => editMut.mutate({ id: editing.id, data: d }))}>
         <ModalHeader>
-          <h2 className="text-base font-semibold text-gray-800">Editar: {editing?.nombre ?? ""}</h2>
-          <p className="text-xs text-gray-400 mt-0.5 font-mono">{editing?.codigo}</p>
+          <Dialog.Title className="text-base font-semibold text-gray-800">Editar: {editing?.nombre ?? ""}</Dialog.Title>
+          <Dialog.Description className="text-xs text-gray-400 mt-0.5 font-mono">{editing?.codigo}</Dialog.Description>
         </ModalHeader>
-        <form onSubmit={editForm.handleSubmit((d) => editMut.mutate({ id: editing.id, data: d }))}>
-          <ModalBody>
+        <ModalBody>
             <div className="space-y-4">
               <FieldRow label="Nombre" error={editForm.formState.errors.nombre?.message}>
-                <input {...editForm.register("nombre")} className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm"/>
+                <input {...editForm.register("nombre")} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
               </FieldRow>
               <FieldRow label="Categoría" error={editForm.formState.errors.idCategoria?.message}>
                 <Select {...editForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
               </FieldRow>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FieldRow label="Unidad base">
                   <Select {...editForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
                 </FieldRow>
                 <FieldRow label="Stock mínimo">
-                  <input {...editForm.register("stockMinimo", { valueAsNumber: true })} type="number" min="0" className="w-full h-9 px-3 border border-gray-200 rounded-btn text-sm"/>
+                  <input {...editForm.register("stockMinimo", { valueAsNumber: true })} type="number" inputMode="numeric" min="0" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
                 </FieldRow>
               </div>
               <FieldRow label="Descripción">
-                <textarea {...editForm.register("descripcion")} rows={2} className="w-full px-3 py-2 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)] resize-none"/>
+                <textarea {...editForm.register("descripcion")} rows={2} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full px-3 py-2 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)] resize-none"/>
               </FieldRow>
             </div>
           </ModalBody>
           <ModalFooter>
-            <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
+            <button type="button" onClick={() => setEditing(null)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
               Cancelar
             </button>
-            <button type="submit" disabled={editMut.isPending} className="px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
+            <button type="submit" disabled={editMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
               {editMut.isPending ? "Guardando..." : "Guardar cambios"}
             </button>
           </ModalFooter>
-        </form>
+
       </Modal>
     </div>);
 }
