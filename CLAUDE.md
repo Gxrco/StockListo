@@ -405,7 +405,8 @@ There is no `estado` filter and no requester filter.
 ```
 frontend/src/
 ├── main.tsx        providers: QueryClient, ToastProvider, Router
-├── routes.tsx      the ten routes + catch-all → "/"
+├── routes.tsx      every page lazy-loaded (React.lazy + Suspense skeleton);
+│                   catch-all → "/"
 ├── routes/         RequireAuth, RequireRole
 ├── pages/          Login, Dashboard, Inventario, Ingreso, Despacho, Kardex,
 │                   Alertas, Reportes, Usuarios, Configuracion, MisSolicitudes,
@@ -415,8 +416,9 @@ frontend/src/
 │   │               step for the whole invoice; inline product creation)
 │   ├── inventory/  LotPanel (per-product lots; ADMIN edits metadata / (de)activates)
 │   ├── dispatch/   ProductDispatchDialog, CartDrawer
-│   ├── layout/     AppLayout, Sidebar, TopHeroCard
-│   └── ui/         Button, Input, Modal, Select, StatusChip, Toast,
+│   ├── layout/     AppLayout (desktop sidebar ≥ md; top bar + nav drawer < md),
+│   │               Sidebar, TopHeroCard
+│   └── ui/         Button, Input, Modal, Select, StatusChip, Toast, ConfirmDialog,
 │                   DataTable, EmptyState, Skeleton
 ├── stores/         authStore (localStorage `stocklisto-auth`), cartStore
 │                   (sessionStorage `stocklisto-cart`), alertStore (memory)
@@ -432,8 +434,17 @@ optional text filter, and client or server pagination. Inventario, Ingreso, Kard
 Reportes, Dashboard, Usuarios, Despachos and MisSolicitudes use it. Kardex shows who
 authorized each movement. Reportes downloads its exports from the backend; Kardex pages with "Cargar más"
 over `meta.nextCursor`. Use
-`<DataTable>`, `<EmptyState>`, `<Skeleton>` and `<Select>` for anything new. Only
-`react-dialog` and `react-tabs` of the installed Radix packages are imported.
+`<DataTable>`, `<EmptyState>`, `<Skeleton>`, `<Select>` and `<ConfirmDialog>` (title,
+description, confirmLabel, destructive, loading — focuses Cancel first) for anything new.
+The only Radix packages are `react-dialog` and `react-tabs`; unused dependencies were
+removed (2026-11-14), so check `package.json` before importing one.
+
+**Responsive and accessible.** Below `md` the sidebar becomes a top bar whose menu button
+opens a focus-trapped drawer that closes on navigation; tables scroll inside their card;
+no route scrolls horizontally at 375 px. Interactive elements show a `focus-visible` ring
+in the primary colour, icon-only buttons carry an `aria-label`, toasts sit in an
+`aria-live="polite"` region, and text on the accent green uses `--accent-foreground`.
+Keep new UI at WCAG AA (axe: no serious/critical findings).
 
 The sidebar badge is `alertStore.unreadCount`, written only while Dashboard or Alertas is
 mounted. Its source, `GET /alerts` `meta.unreadCount`, counts every unread pending alert,
@@ -443,9 +454,8 @@ authorization requests included.
 
 Tailwind v4, tokens in `styles/globals.css` in two forms:
 
-- `@theme` — the **radius** tokens are live (`rounded-btn` / `rounded-card`, 100+ uses)
-  and `--tracking-wide` overrides `tracking-wide`. The eight `--color-*` tokens are
-  unused, and `--font-family-sans` is in the wrong namespace for v4 (`--font-sans`).
+- `@theme` — the **radius** tokens (`rounded-btn` / `rounded-card`), `--tracking-wide`
+  and `--font-sans`.
 - `:root` raw HSL channels (`--primary: 187 96% 20%`) — the brand/semantic colours go
   through these via `hsl(var(--primary))` (~150 occurrences in 19 files). Standard
   palette utilities (`Toast.tsx`) and literal HSL values (Dashboard chart) also exist.
@@ -455,7 +465,8 @@ Tailwind v4, tokens in `styles/globals.css` in two forms:
 - `--radius-btn: 0.7rem`, `--radius-card: 0.9rem`
 - Shared classes: `.app-card`, `.brand-panel-pattern`, `.screen-modal*`.
 - `Modal` is a **full-screen** Radix Dialog that slides up, animated with hand-written
-  keyframes in `globals.css` (kept deliberately for its easing; reduced-motion aware).
+  keyframes in `globals.css` (kept deliberately for its easing; reduced-motion aware);
+  its body scrolls and its padding shrinks on small screens.
 
 **Animations**: `tw-animate-css` (pinned 1.4.0) is `@import`ed in `globals.css` and
 provides `animate-in/out`, `fade-*`, `slide-in-from-*`, `zoom-*`, `duration-*`. Combine
