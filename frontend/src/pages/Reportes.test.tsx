@@ -27,3 +27,55 @@ it("downloads CSV and XLSX with bearer auth and the server filename, retrying a 
     await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
     expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/reports/stock/export?format=xlsx", { headers: { Authorization: "Bearer new" } });
 });
+
+it.each([
+    ["stock", "Stock"], ["movements", "Movimientos"], ["expiry", "Vencimientos"], ["valuation", "Valorización"],
+])("continues %s using the server cursor and full-set counts", async (report, tab) => {
+    vi.spyOn(api, "get").mockImplementation(async path => {
+        if (path.startsWith("/categories")) return { data: [] };
+        const second = path.includes("cursor=after%2Fone");
+        const name = second ? "Segunda fila" : "Primera fila";
+        const row = { id: name, loteId: name, nombre: name, productoNombre: name, codigo: name + "-code", productoId: "product", fecha: "2026-11-01", tipo: "INGRESO", cantidad: 2, saldo: 10, stockActual: 10, cantidadActual: 10, fechaVencimiento: "2026-12-01", valorTotal: "0.20" };
+        return { data: path.startsWith("/reports/valuation") ? { detalle: [row], productos: 2, totalValuacion: "9007199254740993.1234" } : [row], meta: { total: 2, nextCursor: second ? null : "after/one" } };
+    });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Reportes /></QueryClientProvider>);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: tab }), { button: 0, ctrlKey: false });
+    expect(await screen.findByText("1 de 2")).toBeInTheDocument();
+    if (report === "valuation") {
+        expect(screen.getByText("Q 9,007,199,254,740,993.12")).toBeInTheDocument();
+        expect(screen.getByText(/Lista parcial: 1 de 2/)).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+    expect(await screen.findByText("Segunda fila")).toBeInTheDocument();
+    expect(screen.getByText("Primera fila")).toBeInTheDocument();
+    expect(screen.getByText("2 de 2")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cargar más" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lista parcial/)).not.toBeInTheDocument();
+    expect(vi.mocked(api.get).mock.calls.some(([path]) => path.startsWith(`/reports/${report}?`) && path.includes("cursor=after%2Fone"))).toBe(true);
+});
+
+it("starts a new stock cursor chain when the category changes", async () => {
+    const get = vi.spyOn(api, "get").mockImplementation(async path => path === "/categories"
+        ? { data: [{ id: "cat", nombre: "Otra categoría" }] }
+        : { data: path.startsWith("/reports/valuation") ? { detalle: [], productos: 0, totalValuacion: "0" } : [], meta: { nextCursor: "next", total: 100 } });
+    render(<QueryClientProvider client={new QueryClient()}><Reportes /></QueryClientProvider>);
+    fireEvent.click(await screen.findByText("Cargar más"));
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/reports/stock?limit=50&cursor=next"));
+    fireEvent.change(screen.getByLabelText("Categoría"), { target: { value: "cat" } });
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/reports/stock?category_id=cat&limit=50"));
+});
+
+it("retains the full inventory total when valuation continuation fails", async () => {
+    vi.spyOn(api, "get").mockImplementation(async path => {
+        if (!path.startsWith("/reports/valuation")) return { data: [], meta: { total: 0, nextCursor: null } };
+        if (path.includes("cursor=")) throw new Error("Offline");
+        return { data: { detalle: [{ id: "one", nombre: "Producto cargado", stockActual: 1, valorTotal: "0.10" }], productos: 100, totalValuacion: "123456.7890" }, meta: { total: 100, nextCursor: "next" } };
+    });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Reportes /></QueryClientProvider>);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Valorización" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByText("Cargar más"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cargar más" })).toBeEnabled());
+    expect(screen.getByText("Q 123,456.79")).toBeInTheDocument();
+    expect(screen.getByText("Producto cargado")).toBeInTheDocument();
+    expect(screen.getByText(/Lista parcial: 1 de 100/)).toBeInTheDocument();
+});

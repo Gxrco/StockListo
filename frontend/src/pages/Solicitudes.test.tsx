@@ -35,8 +35,8 @@ const detail: SolicitudDetail = {
 
 function mockRequests(path: string): Promise<unknown> {
   if (path === "/suppliers") return Promise.resolve({ data: [{ id: "supplier", nombre: "Proveedor local" }] });
-  if (path.startsWith("/products")) return Promise.resolve({ data: [{ id: "product", nombre: "Producto" }], meta: { pages: 1 } });
-  if (path === "/users") return Promise.resolve({ data: [{ id: "operator", nombre: "Ana" }, { id: "admin", nombre: "Luis" }] });
+  if (path.startsWith("/products")) return Promise.resolve({ data: [{ id: "product", nombre: "Producto", codigo: "P-1" }], meta: { total: 1 } });
+  if (path.startsWith("/users?")) return Promise.resolve({ data: [{ id: "operator", nombre: "Ana" }, { id: "admin", nombre: "Luis" }], meta: { total: 2 } });
   if (path === "/solicitudes/request") return Promise.resolve({ data: detail });
   return Promise.resolve({ data: [detail], meta: { total: 41 } });
 }
@@ -61,9 +61,13 @@ it("applies every filter, pages on the server and resets pagination when filters
   expect(screen.getByText("Autoaprobada")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?page=2&limit=20"));
-  for (const [label, value] of [["Tipo", "INGRESO"], ["Estado", "APROBADA"], ["Solicitante", "operator"], ["Proveedor", "supplier"], ["Producto", "product"]]) {
+  for (const [label, value] of [["Tipo", "INGRESO"], ["Estado", "APROBADA"], ["Proveedor", "supplier"]]) {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
+  fireEvent.focus(screen.getByRole("combobox", { name: "Solicitante" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Ana" }));
+  fireEvent.focus(screen.getByRole("combobox", { name: "Producto" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Producto (P-1)" }));
   fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-01" } });
   fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2026-11-14" } });
   fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
@@ -134,12 +138,25 @@ it("retries detail failures without displaying stale version lines", async () =>
   expect(await screen.findByText("Producto corregido")).toBeInTheDocument();
 });
 
-it("loads all product option pages", async () => {
+it("searches products remotely and loads later options only on demand", async () => {
   vi.mocked(api.get).mockImplementation(path => path.startsWith("/products")
-    ? Promise.resolve({ data: [{ id: path.endsWith("2") ? "second" : "first", nombre: path.endsWith("2") ? "Último producto" : "Primer producto" }], meta: { pages: 2 } }) : mockRequests(path));
+    ? Promise.resolve({ data: [{ id: path.includes("page=2") ? "second" : "first", nombre: path.includes("page=2") ? "Último producto" : "Primer producto", codigo: "P" }], meta: { total: 2 } }) : mockRequests(path));
   setup();
-  expect(await screen.findByRole("option", { name: "Último producto" })).toBeInTheDocument();
-  expect(api.get).toHaveBeenCalledWith("/products?perPage=500&page=2");
+  await screen.findByRole("button", { name: "SOL-33" });
+  expect(vi.mocked(api.get).mock.calls.some(([path]) => path.startsWith("/products"))).toBe(false);
+  const picker = screen.getByRole("combobox", { name: "Producto" });
+  fireEvent.focus(picker);
+  expect(await screen.findByRole("option", { name: "Primer producto (P)" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Último producto (P)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?producto=second&page=1&limit=20"));
+  fireEvent.focus(picker);
+  fireEvent.change(picker, { target: { value: "último" } });
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/products?search=%C3%BAltimo&page=1&perPage=25"));
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar Producto" }));
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?page=1&limit=20"));
 });
 
 function mockDownload() {

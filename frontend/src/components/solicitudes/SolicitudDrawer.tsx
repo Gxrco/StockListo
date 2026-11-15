@@ -58,20 +58,20 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
               ["Observaciones", detail.observaciones ?? "—"],
             ].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-gray-600">{label}</dt><dd className="whitespace-pre-wrap break-words font-medium text-gray-800">{value}</dd></div>)}
           </dl>
-          {detail.despachoId && <Link to={`/despachos/${detail.despachoId}`} className="inline-block text-sm underline">Ver nota de despacho</Link>}
+          {detail.despachoId && <Link to={`/despachos/${detail.despachoId}`} className="inline-block text-sm underline pointer-coarse:min-h-11 content-center">Ver nota de despacho</Link>}
           <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
             <VersionTimeline versiones={detail.versiones} selectedNumero={selected ?? detail.versionActual} onSelect={setSelected} authorName={knownAuthor} />
             <section aria-label="Líneas de la versión" className="min-w-0 space-y-3">
               <h2 className="font-semibold text-gray-800">{version ? `Líneas · versión ${version.numero}` : "Líneas"}</h2>
               <DataTable rows={version?.lineas.slice().sort((a, b) => a.orden - b.orden) ?? []} rowKey={line => line.id}
                 empty={<EmptyState title="Esta versión no tiene líneas" />} columns={[
-                  { id: "producto", header: "Producto / lote", cell: l => <><p>{l.productoNombre ?? l.productoId}</p><p className="text-gray-600">{l.loteNombre ?? l.loteId ?? "Sin lote asignado"}</p></> },
-                  { id: "cantidad", header: "Unidades", cell: l => l.cantidad },
-                  { id: "presentacion", header: "Presentación", cell: l => <>{l.cantidadPresentacion ?? "—"} {l.unidadPresentacion ?? ""}{l.unidadesPorCaja !== null && <p>{l.unidadesPorCaja} u./caja</p>}</> },
+                  { id: "producto", priority: "primary", header: "Producto / lote", cell: l => <><p>{l.productoNombre ?? l.productoId}</p><p className="text-gray-600">{l.loteNombre ?? l.loteId ?? "Sin lote asignado"}</p></> },
+                  { id: "cantidad", priority: "secondary", header: "Unidades", cell: l => l.cantidad },
+                  { id: "presentacion", priority: "secondary", header: "Presentación", cell: l => <>{l.cantidadPresentacion ?? "—"} {l.unidadPresentacion ?? ""}{l.unidadesPorCaja !== null && <p>{l.unidadesPorCaja} u./caja</p>}</> },
                   { id: "unitario", header: "Costo unitario", cell: l => l.costoUnitario === null ? "—" : currency(l.costoUnitario) },
-                  { id: "costo", header: "Costo total", cell: l => l.costoTotal !== null ? currency(l.costoTotal) : l.costoUnitario !== null ? currency(decimalMul(l.costoUnitario, l.cantidad)) : "—" },
-                  { id: "vencimiento", header: "Vencimiento", cell: l => l.fechaVencimiento ?? "—" },
-                  { id: "motivo", header: "Motivo / descripción", cell: l => <>{l.motivo ?? "—"}<p className="max-w-64 whitespace-pre-wrap break-words">{l.descripcion}</p></> },
+                  { id: "costo", priority: "secondary", header: "Costo total", cell: l => l.costoTotal !== null ? currency(l.costoTotal) : l.costoUnitario !== null ? currency(decimalMul(l.costoUnitario, l.cantidad)) : "—" },
+                  { id: "vencimiento", priority: "secondary", header: "Vencimiento", cell: l => l.fechaVencimiento ?? "—" },
+                  { id: "motivo", priority: "secondary", header: "Motivo / descripción", cell: l => <>{l.motivo ?? "—"}<p className="max-w-64 whitespace-pre-wrap break-words">{l.descripcion}</p></> },
                 ]} />
             </section>
           </div>

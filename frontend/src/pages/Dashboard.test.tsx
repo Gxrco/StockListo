@@ -49,6 +49,8 @@ it("shows the latest ten, filters and sorts transactions, and excludes warning a
   expect(await screen.findByText("Producto 10")).toBeInTheDocument();
   expect(screen.queryByText("Producto 0")).not.toBeInTheDocument();
   expect(screen.getAllByRole("row")).toHaveLength(11);
+  expect(api.get).toHaveBeenCalledWith("/alerts?tipo=STOCK_MINIMO&status=unread&severidad=CRITICAL&limit=5");
+  expect(screen.getByPlaceholderText("Filtrar las últimas transacciones…")).toBeInTheDocument();
   expect(screen.getByText("Crítico")).toBeInTheDocument();
   expect(screen.queryByText("Advertencia")).not.toBeInTheDocument();
   expect(screen.getAllByText("Q 9,007,199,254,740,993.12")).toHaveLength(2);
@@ -60,4 +62,13 @@ it("shows the latest ten, filters and sorts transactions, and excludes warning a
   fireEvent.change(screen.getByRole("textbox", { name: "Filtrar tabla" }), { target: { value: "Producto 7" } });
   expect(screen.getAllByRole("row")).toHaveLength(2);
   expect(screen.getByText("Producto 7")).toBeInTheDocument();
+});
+
+it("shows a truthful empty critical widget after requesting only critical stock alerts", async () => {
+  const get = vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/alerts")
+    ? { data: [], meta: { unreadCount: 7 } }
+    : { data: path === "/reports/dashboard" ? { chartData: [] } : [] });
+  mount("ADMIN");
+  expect(await screen.findByText("Sin alertas críticas activas")).toBeInTheDocument();
+  expect(get).toHaveBeenCalledWith("/alerts?tipo=STOCK_MINIMO&status=unread&severidad=CRITICAL&limit=5");
 });

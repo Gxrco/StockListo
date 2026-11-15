@@ -35,3 +35,12 @@ it("shows operator request feedback", async () => {
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Solicitud enviada"));
   expect(api.post).toHaveBeenCalledWith("/ajustes", { loteId: "lot", cantidad: 2, motivo: "CONTEO", detalle: "Conteo nuevo" });
 });
+
+it("keeps adjustment actions outside the scroll area and uses integer keyboard input", () => {
+  show(false);
+  const submit = screen.getByRole("button", {name:"Registrar ajuste"});
+  expect(submit.closest('[class*="safe-area-inset-bottom"]')).toHaveClass("shrink-0");
+  expect(submit.closest(".overflow-y-auto")).toBeNull();
+  expect(submit.closest("form")).toContainElement(screen.getByLabelText("Cantidad (positiva o negativa)"));
+  expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveAttribute("inputmode", "numeric");
+});

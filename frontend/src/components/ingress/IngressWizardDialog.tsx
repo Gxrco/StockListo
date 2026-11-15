@@ -4,18 +4,16 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, ChevronRight, Package } from "lucide-react";
-import { Modal, ModalHeader, ModalBody } from "@/components/ui/Modal";
+import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import { currency, compareDecimal, decimalDiv, decimalMul, decimalAdd } from "@/lib/formatters";
-import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { SearchSelect } from "@/components/ui/SearchSelect";
 
 import { Select } from "@/components/ui/Select";
 import { DataTable } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { SolicitudDetail } from "@/components/solicitudes/types";
 
@@ -86,85 +84,36 @@ function StepDots({ current, total }: { current: number; total: number }) {
 
 // ── Step 1: Product search ────────────────────────────────────────────────────
 
-function Step1({
-  onSelect,
-}: {
-  onSelect: (p: WizardData["producto"]) => void;
+const productKey = (product: Product) => product.id;
+const productLabel = (product: Product) => `${product.nombre} · ${product.codigo}`;
+async function fetchProducts(search: string, page: number) {
+  const result = await api.get<{ data: Product[]; meta: { total: number } }>(`/products?status=active&search=${encodeURIComponent(search)}&page=${page}&perPage=20`);
+  return { items: result.data, total: result.meta.total };
+}
+
+function Step1({ onSelect, onInvoice, onClose, notice }: {
+  onSelect: (p: Product) => void; onInvoice?: () => void; onClose: () => void; notice?: React.ReactNode;
 }) {
-  const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
-  const debouncedQ = useDebouncedValue(q.trim(), 300);
-
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["products", "search", debouncedQ],
-    queryFn: () => api.get<Envelope<Product[]>>(`/products?status=active&q=${encodeURIComponent(debouncedQ)}&perPage=10`),
-    staleTime: 5_000,
-  });
-
-  const products = data?.data ?? [];
-
-  return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-gray-800">Buscar producto</h2>
-        <p className="text-xs text-gray-400 mt-0.5">Selecciona el producto al que deseas agregar un lote</p>
-      </div>
-
-      <div className="relative">
-        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Nombre o código del producto..."
-          className="w-full h-10 pl-9 pr-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
-          autoFocus
-        />
-      </div>
-
-      {isError && <p role="alert">No se pudieron cargar los productos. <Button onClick={() => void refetch()}>Reintentar</Button></p>}
-      {creating && <InlineProduct onSelect={onSelect} onCancel={() => setCreating(false)} />}
-      {/* Results */}
-      <div className="border border-gray-200 rounded-card divide-y divide-gray-50 max-h-64 overflow-y-auto">
-        {isLoading ? (
-          <Skeleton className="h-16 w-full" />
-        ) : products.length === 0 ? (
-          <div className="p-4"><EmptyState title="Sin productos" description={debouncedQ ? `Sin resultados para "${debouncedQ}"` : "Sin productos activos"} /><Button onClick={() => setCreating(true)}>Crear producto</Button></div>
-        ) : (
-          products.map((p: Product) => (
-            <button
-              key={p.id}
-              onClick={() =>
-                onSelect({
-                  id: p.id,
-                  nombre: p.nombre,
-                  codigo: p.codigo,
-                  unidadBase: p.unidadBase ?? "unidad",
-                })
-              }
-              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors text-left"
-            >
-              <div className="p-1.5 bg-gray-100 rounded-lg">
-                <Package size={14} className="text-gray-500" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-gray-800 truncate">{p.nombre}</p>
-                <p className="text-xs text-gray-400">
-                  {p.codigo} · {p.categoria?.nombre ?? "Sin categoría"} · Stock: {p.stockActual}
-                </p>
-              </div>
-              <ChevronRight size={14} className="text-gray-300 shrink-0" />
-            </button>
-          ))
-        )}
-      </div>
-
-      {!q && (
-        <p className="text-xs text-gray-400">
-          Mostrando los primeros 10 productos activos. Usa la búsqueda para filtrar por nombre o código.
-        </p>
-      )}
-    </div>
-  );
+  const [selected, setSelected] = useState<Product | null>(null);
+  if (creating) return <InlineProduct onSelect={onSelect} onCancel={() => setCreating(false)} notice={notice} />;
+  return <>
+    <ModalBody className="space-y-4">
+      {notice}
+      <h2 className="text-base font-semibold text-gray-800">Buscar producto</h2>
+      <p className="text-xs text-gray-500">Selecciona el producto al que deseas agregar un lote</p>
+      <SearchSelect
+        label="Producto" placeholder="Nombre o código del producto..." fetchPage={fetchProducts}
+        getKey={productKey} getLabel={productLabel} value={selected} onChange={setSelected}
+        renderOption={p => <><p>{p.nombre}</p><p className="text-xs text-gray-500">{p.codigo} · {p.categoria?.nombre ?? "Sin categoría"} · Stock: {p.stockActual ?? "—"}</p></>} />
+    </ModalBody>
+    <ModalFooter>
+      <Button type="button" variant="ghost" onClick={onClose}>Cancelar</Button>
+      {onInvoice && <Button type="button" variant="ghost" onClick={onInvoice}>Volver a la factura</Button>}
+        <Button type="button" variant="outline" onClick={() => setCreating(true)}>Crear producto</Button>
+        <Button type="button" disabled={!selected} onClick={() => { if (selected) onSelect(selected); }}>Continuar</Button>
+    </ModalFooter>
+  </>;
 }
 
 // ── Step 2: Lot details ───────────────────────────────────────────────────────
@@ -174,11 +123,15 @@ function Step2({
   saved,
   onNext,
   onBack,
+  onInvoice,
+  notice,
 }: {
   producto: NonNullable<WizardData["producto"]>;
   saved: Step2Data | null;
   onNext: (data: Step2Data) => void;
   onBack: (data: Step2Data) => void;
+  onInvoice?: () => void;
+  notice?: React.ReactNode;
 }) {
   const {
     register,
@@ -188,7 +141,9 @@ function Step2({
   } = useForm<Step2Data>({ resolver: zodResolver(step2Schema), defaultValues: saved ?? { unidadesPorCaja: 1 } });
 
   return (
-    <form onSubmit={handleSubmit(onNext)} className="space-y-5">
+    <form onSubmit={handleSubmit(onNext)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <ModalBody className="space-y-5">
+      {notice}
       <div>
         <h2 className="text-base font-semibold text-gray-800">Detalles del lote</h2>
         <p className="text-xs text-gray-400 mt-0.5">
@@ -196,10 +151,10 @@ function Step2({
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Input
           label={`Cantidad (${producto.unidadBase === "caja" ? "cajas" : "cajas / unidades"})`}
-          type="number"
+          type="number" inputMode="numeric"
           min={1}
           placeholder="10"
           error={errors.cantidadCajas?.message}
@@ -207,7 +162,7 @@ function Step2({
         />
         <Input
           label={`Unidades por ${producto.unidadBase === "caja" ? "caja" : "presentación"}`}
-          type="number"
+          type="number" inputMode="numeric"
           min={1}
           placeholder="25"
           error={errors.unidadesPorCaja?.message}
@@ -216,7 +171,7 @@ function Step2({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Input
           label="Fecha de vencimiento"
           type="date"
@@ -231,10 +186,12 @@ function Step2({
         />
       </div>
 
-      <div className="flex justify-between pt-2">
+      </ModalBody>
+      <ModalFooter>
+        {onInvoice && <Button type="button" variant="ghost" onClick={onInvoice}>Volver a la factura</Button>}
         <Button type="button" variant="ghost" onClick={() => onBack(getValues())}>Atrás</Button>
         <Button type="submit" variant="primary">Continuar</Button>
-      </div>
+      </ModalFooter>
     </form>
   );
 }
@@ -246,11 +203,15 @@ function Step3({
   saved,
   onNext,
   onBack,
+  onInvoice,
+  notice,
 }: {
   step2: Step2Data;
   saved: Step3Data | null;
   onNext: (data: Step3Data) => void;
   onBack: (data: Step3Data) => void;
+  onInvoice?: () => void;
+  notice?: React.ReactNode;
 }) {
   const totalUnidades = step2.cantidadCajas * step2.unidadesPorCaja;
 
@@ -277,7 +238,9 @@ function Step3({
     : { unitario: safeCost, total: decimalMul(safeCost, totalUnidades) };
 
   return (
-    <form onSubmit={handleSubmit(onNext)} className="space-y-5">
+    <form onSubmit={handleSubmit(onNext)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <ModalBody className="space-y-5">
+      {notice}
       <div>
         <h2 className="text-base font-semibold text-gray-800">Costos del lote</h2>
         <p className="text-xs text-gray-400 mt-0.5">
@@ -292,7 +255,7 @@ function Step3({
             key={mode}
             type="button"
             onClick={() => setValue("costMode", mode)}
-            className={`px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors ${
+            className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors ${
               costMode === mode
                 ? "bg-white text-gray-800 shadow-sm"
                 : "text-gray-500 hover:text-gray-700"
@@ -306,7 +269,7 @@ function Step3({
       {costMode === "total" ? (
         <Input
           label="Costo total del lote (Q)"
-          type="number"
+          type="number" inputMode="decimal"
           step="any"
           min="0"
           placeholder="500.00"
@@ -316,7 +279,7 @@ function Step3({
       ) : (
         <Input
           label="Costo por unidad (Q)"
-          type="number"
+          type="number" inputMode="decimal"
           step="any"
           min="0"
           placeholder="20.00"
@@ -327,7 +290,7 @@ function Step3({
 
       {/* Live preview */}
       {(compareDecimal(preview.total, "0") > 0 || compareDecimal(preview.unitario, "0") > 0) && (
-        <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-2 gap-4">
+        <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <p className="text-[11px] uppercase text-gray-400 font-semibold tracking-wide">Costo unitario</p>
             <p className="text-xl font-bold text-[hsl(var(--primary))] mt-1">
@@ -343,10 +306,12 @@ function Step3({
         </div>
       )}
 
-      <div className="flex justify-between pt-2">
+      </ModalBody>
+      <ModalFooter>
+        {onInvoice && <Button type="button" variant="ghost" onClick={onInvoice}>Volver a la factura</Button>}
         <Button type="button" variant="ghost" onClick={() => onBack(getValues())}>Atrás</Button>
         <Button type="submit" variant="primary">Revisar</Button>
-      </div>
+      </ModalFooter>
     </form>
   );
 }
@@ -357,7 +322,7 @@ function lineTotal(line: CompleteLine) {
     : decimalMul(line.step3.costoUnitario ?? "0", line.step2.cantidadCajas * line.step2.unidadesPorCaja);
 }
 
-function InlineProduct({ onSelect, onCancel }: { onSelect: (p: Product) => void; onCancel: () => void }) {
+function InlineProduct({ onSelect, onCancel, notice }: { onSelect: (p: Product) => void; onCancel: () => void; notice?: React.ReactNode }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
   const { data, isLoading, isError, refetch } = useQuery({
@@ -368,8 +333,12 @@ function InlineProduct({ onSelect, onCancel }: { onSelect: (p: Product) => void;
     onSuccess: (res) => { void qc.invalidateQueries({queryKey: ["products"]}); onSelect(res.data); },
     onError: (e) => setError(e instanceof ApiError ? e.problem.detail : "Error al crear producto"),
   });
-  return <form className="space-y-3 border rounded-card p-4" onSubmit={(e) => {
+  return <>
+    <ModalBody>
+    {notice}
+    <form id="inline-product" className="space-y-3 border rounded-card p-4" onSubmit={(e) => {
     e.preventDefault();
+    if (mutation.isPending || isLoading || isError) return;
     const form = new FormData(e.currentTarget);
     mutation.mutate({codigo: form.get("codigo"), nombre: form.get("nombre"),
       idCategoria: form.get("idCategoria"), unidadBase: form.get("unidadBase"),
@@ -382,11 +351,16 @@ function InlineProduct({ onSelect, onCancel }: { onSelect: (p: Product) => void;
       options={(data?.data ?? []).map(c => ({value:c.id, label:c.nombre}))} />}
     {isError && <Button type="button" onClick={() => void refetch()}>Reintentar categorías</Button>}
     <Input label="Unidad base" name="unidadBase" defaultValue="unidad" required />
-    <Input label="Stock mínimo" name="stockMinimo" type="number" min={0} step={1} defaultValue={0} required />
+    <Input label="Stock mínimo" name="stockMinimo" type="number" inputMode="numeric" min={0} step={1} defaultValue={0} required />
     {error && <p role="alert">{error}</p>}
-    <Button type="button" onClick={onCancel}>Cancelar</Button>
-    <Button type="submit" loading={mutation.isPending} disabled={isLoading || isError}>Crear y seleccionar</Button>
-  </form>;
+    {mutation.isPending && <p role="status">Creando producto…</p>}
+    </form>
+    </ModalBody>
+    <ModalFooter>
+      <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={onCancel}>Cancelar</Button>
+      <Button type="submit" form="inline-product" loading={mutation.isPending} disabled={isLoading || isError}>Crear y seleccionar</Button>
+    </ModalFooter>
+  </>;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -425,6 +399,10 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
   }, [open]);
 
   const handleClose = () => { onClose(); };
+  const correctionNotice = correction?.comentarioDevolucion && <p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {correction.comentarioDevolucion}</p>;
+  const returnToInvoice = lines.length ? () => {
+    setEditing(null); setWizard({producto:null, step2:null, step3:null}); setStep(3);
+  } : undefined;
 
   const mutation = useMutation({
     mutationFn: (payload: object) => api.post<Envelope<{requiresAuthorization?: boolean}>>(correction ? `/solicitudes/${correction.id}/versiones` : "/stock-ingress/batch", payload),
@@ -472,11 +450,8 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
         </div>
       </ModalHeader>
 
-      <ModalBody>
-        {correction?.comentarioDevolucion && <p className="mb-4 rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {correction.comentarioDevolucion}</p>}
-        {step !== 3 && lines.length > 0 && <Button onClick={() => {setEditing(null); setWizard({producto:null, step2:null, step3:null}); setStep(3);}}>Volver a la factura</Button>}
         {step === 0 && (
-          <Step1
+          <Step1 notice={correctionNotice} onClose={handleClose} onInvoice={returnToInvoice}
             onSelect={(p) => {
               setWizard((w) => ({ ...w, producto: p }));
               setStep(1);
@@ -484,7 +459,7 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
           />
         )}
         {step === 1 && wizard.producto && (
-          <Step2
+          <Step2 notice={correctionNotice} onInvoice={returnToInvoice}
             producto={wizard.producto}
             saved={wizard.step2}
             onNext={(data) => { setWizard((w) => ({ ...w, step2: data })); setStep(2); }}
@@ -492,7 +467,7 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
           />
         )}
         {step === 2 && wizard.step2 && (
-          <Step3
+          <Step3 notice={correctionNotice} onInvoice={returnToInvoice}
             step2={wizard.step2}
             saved={wizard.step3}
             onNext={(data) => {
@@ -504,7 +479,9 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
             onBack={(data) => { setWizard((w) => ({ ...w, step3: data })); setStep(1); }}
           />
         )}
-        {step === 3 && <div className="space-y-4">
+        {step === 3 && <>
+          <ModalBody className="space-y-4">
+          {correctionNotice}
           <div>
             <h2 className="text-base font-semibold text-gray-800">Revisar factura · {lines.length} líneas</h2>
             <p className="text-xs text-gray-400 mt-0.5">Proveedor, factura y líneas del ingreso</p>
@@ -519,23 +496,25 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
             <Input label="Fecha de ingreso" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
           </div>
           <DataTable rowKey={l => lines.indexOf(l)} rows={lines} columns={[
-            {id:"producto", header:"Producto", cell:l => l.producto.nombre},
-            {id:"unidades", header:"Unidades", cell:l => l.step2.cantidadCajas * l.step2.unidadesPorCaja},
+            {id:"producto", priority:"primary", header:"Producto", cell:l => l.producto.nombre},
+            {id:"unidades", priority:"secondary", header:"Unidades", cell:l => l.step2.cantidadCajas * l.step2.unidadesPorCaja},
+            {id:"presentacion", priority:"secondary", header:"Presentación", cell:l => `${l.step2.cantidadCajas} × ${l.step2.unidadesPorCaja} u./caja`},
+            {id:"vencimiento", priority:"secondary", header:"Vencimiento", cell:l => l.step2.fechaVencimiento || "Sin vencimiento"},
             {id:"unitario", header:"Costo unitario", cell:l => currency(decimalDiv(lineTotal(l), String(l.step2.cantidadCajas * l.step2.unidadesPorCaja), 4))},
-            {id:"total", header:"Total", cell:l => currency(lineTotal(l))},
-            {id:"acciones", header:"Acciones", cell:l => <div className="flex justify-end gap-2">
+            {id:"total", priority:"secondary", header:"Total", cell:l => currency(lineTotal(l))},
+            {id:"acciones", priority:"secondary", header:"Acciones", cell:l => <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={() => {setEditing(lines.indexOf(l)); setWizard(l); setStep(0);}}>Editar</Button>
               <Button variant="outline" size="sm" className="text-[hsl(var(--error))]" disabled={mutation.isPending} onClick={() => setLines(old => old.filter(item => item !== l))}>Quitar</Button>
             </div>},
           ]} />
           <p className="text-right text-sm font-semibold">Total factura: {currency(lines.reduce((sum,l) => decimalAdd(sum, lineTotal(l)), "0"))}</p>
           {correction && <Input label="Comentario de la corrección (opcional)" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
-          <div className="flex justify-between gap-3 pt-2">
+          </ModalBody>
+          <ModalFooter>
             <Button variant="ghost" disabled={lines.length >= 100 || mutation.isPending} onClick={() => {setWizard({producto:null, step2:null, step3:null}); setStep(0);}}>Agregar línea</Button>
             <Button variant="accent" disabled={!lines.length} loading={mutation.isPending} onClick={handleConfirm}>{correction ? "Enviar corrección" : "Confirmar ingreso"}</Button>
-          </div>
-        </div>}
-      </ModalBody>
+          </ModalFooter>
+        </>}
     </Modal>
   );
 }

@@ -1,3 +1,5 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
@@ -18,7 +20,7 @@ export interface AdjustmentCorrection {
   cantidadRetornable?: number;
 }
 
-export function AdjustmentForm({ lot, writeOff, onClose, correction }: { lot: { id: string; cantidadActual: number; cantidadInicial: number }; writeOff: boolean; onClose: () => void; correction?: AdjustmentCorrection }) {
+export function AdjustmentForm({ lot, writeOff, onClose, correction, intro }: { lot: { id: string; cantidadActual: number; cantidadInicial: number }; writeOff: boolean; onClose: () => void; correction?: AdjustmentCorrection; intro?: React.ReactNode }) {
   const returning = correction?.tipo === "DEVOLUCION";
   const [cantidad, setCantidad] = useState(correction?.cantidad ?? (writeOff ? -lot.cantidadActual : 0));
   const [motivo, setMotivo] = useState(correction?.motivo ?? (writeOff ? "VENCIMIENTO" : "CONTEO"));
@@ -39,17 +41,22 @@ export function AdjustmentForm({ lot, writeOff, onClose, correction }: { lot: { 
     },
     onError: e => { setConfirm(false); toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo registrar el ajuste"); },
   });
-  return <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); if (cantidad !== 0) setConfirm(true); }}>
-    <h3 className="font-semibold">{returning ? "Corregir devolución" : writeOff ? "Dar de baja lote vencido" : "Ajustar lote"}</h3>
+  return <Modal open onClose={onClose} onSubmit={e => { e.preventDefault(); if (cantidad !== 0) setConfirm(true); }}>
+    <ModalHeader><Dialog.Title className="font-semibold">{returning ? "Corregir devolución" : writeOff ? "Dar de baja lote vencido" : "Ajustar lote"}</Dialog.Title><Dialog.Description>Revisa la cantidad y el motivo antes de confirmar.</Dialog.Description></ModalHeader>
+    <ModalBody className="space-y-4">
+    {intro}
     <p>Actual: {lot.cantidadActual} unidades. Resultado: {lot.cantidadActual + cantidad} unidades.</p>
-    <Input label={returning ? "Cantidad a devolver" : "Cantidad (positiva o negativa)"} required type="number" step="1" min={returning ? 1 : -lot.cantidadActual} max={Math.min(lot.cantidadInicial - lot.cantidadActual, correction?.cantidadRetornable ?? Infinity)} value={cantidad} onChange={e => setCantidad(Number(e.target.value))} readOnly={writeOff} />
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <Input label={returning ? "Cantidad a devolver" : "Cantidad (positiva o negativa)"} required type="number" inputMode="numeric" step="1" min={returning ? 1 : -lot.cantidadActual} max={Math.min(lot.cantidadInicial - lot.cantidadActual, correction?.cantidadRetornable ?? Infinity)} value={cantidad} onChange={e => setCantidad(Number(e.target.value))} readOnly={writeOff} />
     {returning ? <Input label="Motivo (opcional)" maxLength={400} value={motivo} onChange={e => setMotivo(e.target.value)} /> : <Select label="Motivo" value={motivo} disabled={writeOff} onChange={e => setMotivo(e.target.value)} options={[
       { value: "CONTEO", label: "Conteo físico" }, { value: "DANO", label: "Daño" }, { value: "PERDIDA", label: "Pérdida" }, { value: "VENCIMIENTO", label: "Vencimiento" }, { value: "OTRO", label: "Otro" },
     ]} />}
-    {!returning && <label className="block">Detalle<textarea className="block w-full border rounded p-2" maxLength={400} value={detalle} onChange={e => setDetalle(e.target.value)} /></label>}
+    </div>
+    {!returning && <label className="block">Detalle<textarea className="block w-full border rounded p-2 text-base md:text-sm pointer-coarse:min-h-11" maxLength={400} value={detalle} onChange={e => setDetalle(e.target.value)} /></label>}
     {correction && <Input label="Comentario de la corrección (opcional)" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
-    <div className="flex flex-wrap gap-3"><Button type="submit" disabled={!cantidad || mutation.isPending}>{correction ? "Enviar corrección" : "Registrar ajuste"}</Button>
-    <Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button></div>
+    </ModalBody>
+    <ModalFooter><Button type="submit" disabled={!cantidad || mutation.isPending}>{correction ? "Enviar corrección" : "Registrar ajuste"}</Button>
+    <Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button></ModalFooter>
     <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={() => mutation.mutate()} title={correction ? "Confirmar corrección" : "Confirmar ajuste"} description={correction ? `Se enviará una nueva versión con ${cantidad} unidades para autorización.` : `Se registrará un ajuste de ${cantidad} unidades. Si requiere autorización, quedará pendiente.`} confirmLabel={correction ? "Confirmar corrección" : "Confirmar ajuste"} destructive={cantidad < 0} loading={mutation.isPending} />
-  </form>;
+  </Modal>;
 }

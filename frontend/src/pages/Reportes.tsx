@@ -1,3 +1,4 @@
+import { useCursorList } from "@/lib/useCursorList";
 import { Select } from "@/components/ui/Select";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -91,34 +92,11 @@ export default function Reportes() {
     const stockParams = new URLSearchParams();
     if (stockCategory)
         stockParams.set("category_id", stockCategory);
-    const { data: stockData, isLoading: stockLoading, error: stockError, refetch: stockRefetch } = useQuery({
-        queryKey: ["reports", "stock", stockCategory],
-        queryFn: () => api.get<{
-            data: ProductoReporte[];
-        }>(`/reports/stock?${stockParams}`),
-    });
-    const { data: movData, isLoading: movLoading, error: movError, refetch: movRefetch } = useQuery({
-        queryKey: ["reports", "movements", movFrom, movTo],
-        queryFn: () => api.get<{
-            data: Movimiento[];
-        }>(`/reports/movements?${movParams}`),
-    });
-    const { data: expiryData, isLoading: expiryLoading, error: expiryError, refetch: expiryRefetch } = useQuery({
-        queryKey: ["reports", "expiry"],
-        queryFn: () => api.get<{
-            data: Lote[];
-        }>("/reports/expiry?withinDays=30"),
-    });
-    const { data: valData, isLoading: valLoading, error: valError, refetch: valRefetch } = useQuery({
-        queryKey: ["reports", "valuation"],
-        queryFn: () => api.get<{
-            data: {
-                detalle: ProductoReporte[];
-                productos: number;
-                totalValuacion: string;
-            };
-        }>("/reports/valuation"),
-    });
+    const stock = useCursorList<ProductoReporte>(["reports", "stock", stockCategory], `/reports/stock?${stockParams}`, data => data);
+    const movements = useCursorList<Movimiento>(["reports", "movements", movFrom, movTo], `/reports/movements?${movParams}`, data => data);
+    const expiry = useCursorList<Lote>(["reports", "expiry"], "/reports/expiry?withinDays=30", data => data);
+    const valuation = useCursorList<ProductoReporte, { detalle: ProductoReporte[]; productos: number; totalValuacion: string }>(
+        ["reports", "valuation"], "/reports/valuation", data => data.detalle);
     const [exporting, setExporting] = useState(false);
     async function exportReport(report: Report, format: "csv" | "xlsx") {
         setExporting(true);
@@ -133,7 +111,7 @@ export default function Reportes() {
     const exportButtons = (report: Report) => <div className="flex gap-2">
         {(["csv", "xlsx"] as const).map(format => <button key={format} disabled={exporting}
             onClick={() => void exportReport(report, format)}
-            className="flex items-center gap-2 text-sm text-gray-600 hover:text-gray-800 border border-gray-200 rounded-btn px-3 py-2 transition-colors disabled:opacity-50">
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-2 text-sm text-gray-600 hover:text-gray-800 border border-gray-200 rounded-btn px-3 py-2 transition-colors disabled:opacity-50">
             <Download size={14}/>Exportar {format.toUpperCase()}
         </button>)}
     </div>;
@@ -141,13 +119,13 @@ export default function Reportes() {
       <h1 className="text-xl font-bold text-gray-800">Reportes</h1>
 
       <Tabs.Root defaultValue="stock" className="space-y-4">
-        <Tabs.List className="flex gap-1 bg-white p-1 rounded-btn border border-gray-200 w-fit">
+        <Tabs.List className="flex flex-wrap gap-1 bg-white p-1 rounded-btn border border-gray-200 w-fit">
           {[
             { value: "stock", label: "Stock" },
             { value: "movements", label: "Movimientos" },
             { value: "expiry", label: "Vencimientos" },
             { value: "valuation", label: "Valorización" },
-        ].map((tab) => (<Tabs.Trigger key={tab.value} value={tab.value} className="px-4 py-2 text-sm font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors data-[state=active]:bg-[hsl(var(--primary))] data-[state=active]:text-white text-gray-600 hover:text-gray-900">
+        ].map((tab) => (<Tabs.Trigger key={tab.value} value={tab.value} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors data-[state=active]:bg-[hsl(var(--primary))] data-[state=active]:text-white text-gray-600 hover:text-gray-900">
               {tab.label}
             </Tabs.Trigger>))}
         </Tabs.List>
@@ -155,7 +133,7 @@ export default function Reportes() {
         {/* Stock Tab */}
         <Tabs.Content value="stock">
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <label className="block text-[11px] text-gray-500 mb-1">Categoría</label>
                 <Select aria-label="Categoría" value={stockCategory} onChange={(e) => setStockCategory(e.target.value)} placeholder="Todas las categorías" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
@@ -163,7 +141,7 @@ export default function Reportes() {
               {exportButtons("stock")}
             </div>
             <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-              <DataTable rows={stockData?.data ?? []} rowKey={p => p.id} loading={stockLoading} error={stockError} onRetry={() => void stockRefetch()} empty={<EmptyState title="Sin datos"/>} pagination={{ mode: "client", pageSize: 20 }} columns={[{ id: "c0", header: "Código", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", cell: (p) => <>{p.categoria ?? "—"}</> }, { id: "c3", header: "Stock", cell: (p) => <>{p.stockActual}</> }, { id: "c4", header: "Costo prom.", cell: (p) => <>{currency(p.costoPromedio ?? 0)}</>, compare: (a, b) => compareDecimal(a.costoPromedio ?? "0", b.costoPromedio ?? "0") }, { id: "c5", header: "Valor total", cell: (p) => <>{currency(p.valorTotal ?? 0)}</>, compare: (a, b) => compareDecimal(a.valorTotal ?? "0", b.valorTotal ?? "0") }]}/>
+              <DataTable {...stock.tableProps} rowKey={p => p.id} empty={<EmptyState title="Sin datos"/>} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria ?? "—"}</> }, { id: "c3", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c4", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedio ?? "0")}</>, compare: (a, b) => compareDecimal(a.costoPromedio ?? "0", b.costoPromedio ?? "0") }, { id: "c5", header: "Valor total", priority: "secondary", cell: (p) => <>{currency(p.valorTotal ?? "0")}</>, compare: (a, b) => compareDecimal(a.valorTotal ?? "0", b.valorTotal ?? "0") }]}/>
             </div>
           </div>
         </Tabs.Content>
@@ -171,26 +149,26 @@ export default function Reportes() {
         {/* Movements Tab */}
         <Tabs.Content value="movements">
           <div className="space-y-3">
-            <div className="flex items-center gap-3 flex-wrap justify-between">
+            <div className="flex flex-wrap items-center gap-3 justify-between">
               <div className="flex flex-wrap items-end gap-3">
                 <div>
                   <label className="block text-[11px] text-gray-500 mb-1">Desde</label>
-                  <input aria-label="Desde" type="date" value={movFrom} onChange={(e) => setMovFrom(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none"/>
+                  <input aria-label="Desde" type="date" value={movFrom} onChange={(e) => setMovFrom(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none"/>
                 </div>
                 <div>
                   <label className="block text-[11px] text-gray-500 mb-1">Hasta</label>
-                  <input aria-label="Hasta" type="date" value={movTo} onChange={(e) => setMovTo(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none"/>
+                  <input aria-label="Hasta" type="date" value={movTo} onChange={(e) => setMovTo(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none"/>
                 </div>
-                {(movFrom || movTo) && (<button onClick={() => { setMovFrom(""); setMovTo(""); }} className="h-9 px-3 text-xs text-gray-500 border border-gray-200 rounded-btn hover:bg-gray-50">
+                {(movFrom || movTo) && (<button onClick={() => { setMovFrom(""); setMovTo(""); }} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 h-9 px-3 text-xs text-gray-500 border border-gray-200 rounded-btn hover:bg-gray-50">
                     Limpiar
                   </button>)}
               </div>
               {exportButtons("movements")}
             </div>
             <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-              <DataTable rows={movData?.data ?? []} rowKey={m => m.id} loading={movLoading} error={movError} onRetry={() => void movRefetch()} empty={<EmptyState title="Sin datos"/>} pagination={{ mode: "client", pageSize: 20 }} columns={[{ id: "c0", header: "Fecha", cell: (m) => <>{formatDateTime(m.fecha)}</> }, { id: "c1", header: "Tipo", cell: (m) => <>{tipoMovimientoChip(m.tipo)}</> }, { id: "c2", header: "Producto", cell: (m) => <>{m.productoNombre ?? m.productoId}</> }, { id: "c3", header: "Cantidad", cell: (m) => <>
+              <DataTable {...movements.tableProps} rowKey={m => m.id} empty={<EmptyState title="Sin datos"/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (m) => <>{formatDateTime(m.fecha)}</> }, { id: "c1", header: "Tipo", priority: "secondary", cell: (m) => <>{tipoMovimientoChip(m.tipo)}</> }, { id: "c2", header: "Producto", priority: "primary", cell: (m) => <>{m.productoNombre ?? m.productoId}</> }, { id: "c3", header: "Cantidad", priority: "secondary", cell: (m) => <>
                         {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}
-                      </> }, { id: "c4", header: "Costo unit.", cell: (m) => <>{currency(m.costoUnitario ?? 0)}</>, compare: (a, b) => compareDecimal(a.costoUnitario ?? "0", b.costoUnitario ?? "0") }, { id: "c5", header: "Saldo", cell: (m) => <>{m.saldo}</> }]}/>
+                      </> }, { id: "c4", header: "Costo unit.", priority: "detail", cell: (m) => <>{currency(m.costoUnitario ?? "0")}</>, compare: (a, b) => compareDecimal(a.costoUnitario ?? "0", b.costoUnitario ?? "0") }, { id: "c5", header: "Saldo", priority: "secondary", cell: (m) => <>{m.saldo}</> }]}/>
             </div>
           </div>
         </Tabs.Content>
@@ -202,7 +180,7 @@ export default function Reportes() {
               {exportButtons("expiry")}
             </div>
             <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-              <DataTable rows={expiryData?.data ?? []} rowKey={l => l.loteId} loading={expiryLoading} error={expiryError} onRetry={() => void expiryRefetch()} empty={<EmptyState title="Sin datos"/>} pagination={{ mode: "client", pageSize: 20 }} columns={[{ id: "c0", header: "Producto", cell: (l) => <>{l.productoNombre}</> }, { id: "c1", header: "Stock disponible", cell: (l) => <>{l.cantidadActual}</> }, { id: "c2", header: "Vence", cell: (l) => <>{formatDate(l.fechaVencimiento)}</> }]}/>
+              <DataTable {...expiry.tableProps} rowKey={l => l.loteId} empty={<EmptyState title="Sin datos"/>} columns={[{ id: "c0", header: "Producto", priority: "primary", cell: (l) => <>{l.productoNombre}</> }, { id: "c1", header: "Stock disponible", priority: "secondary", cell: (l) => <>{l.cantidadActual}</> }, { id: "c2", header: "Vence", priority: "secondary", cell: (l) => <>{formatDate(l.fechaVencimiento)}</> }]}/>
             </div>
           </div>
         </Tabs.Content>
@@ -213,11 +191,12 @@ export default function Reportes() {
           {(<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-1 bg-[hsl(var(--primary))] rounded-card p-6 text-white">
                 <p className="text-[11px] uppercase font-semibold text-white/60 tracking-wide">Valor total inventario</p>
-                <p className="text-3xl font-bold mt-2">{valLoading || valError ? "—" : currency(valData?.data?.totalValuacion ?? "0")}</p>
-                <p className="text-sm text-white/60 mt-2">{valData?.data?.productos ?? "—"} productos</p>
+                <p className="text-3xl font-bold mt-2">{valuation.first ? currency(valuation.first.data.totalValuacion) : "—"}</p>
+                <p className="text-sm text-white/60 mt-2">{valuation.first?.data?.productos ?? "—"} productos</p>
               </div>
               <div className="sm:col-span-2 bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-                <DataTable rows={valData?.data.detalle ?? []} rowKey={p => p.id} loading={valLoading} error={valError} onRetry={() => void valRefetch()} empty={<EmptyState title="Sin datos"/>} pagination={{ mode: "client", pageSize: 20 }} columns={[{ id: "c0", header: "Producto", cell: (p) => <>{p.nombre}</> }, { id: "c1", header: "Stock", cell: (p) => <>{p.stockActual}</> }, { id: "c2", header: "Costo prom.", cell: (p) => <>{currency(p.costoPromedio ?? 0)}</>, compare: (a, b) => compareDecimal(a.costoPromedio ?? "0", b.costoPromedio ?? "0") }, { id: "c3", header: "Valor", cell: (p) => <>{currency(p.valorTotal ?? 0)}</>, compare: (a, b) => compareDecimal(a.valorTotal ?? "0", b.valorTotal ?? "0") }]}/>
+                {valuation.hasNextPage && <p className="px-4 py-3 text-sm text-gray-600">Lista parcial: {valuation.rows.length} de {valuation.first?.data.productos} productos. El total incluye todo el inventario.</p>}
+                <DataTable {...valuation.tableProps} rowKey={p => p.id} empty={<EmptyState title="Sin datos"/>} columns={[{ id: "c0", header: "Producto", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c1", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c2", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedio ?? "0")}</>, compare: (a, b) => compareDecimal(a.costoPromedio ?? "0", b.costoPromedio ?? "0") }, { id: "c3", header: "Valor", priority: "secondary", cell: (p) => <>{currency(p.valorTotal ?? "0")}</>, compare: (a, b) => compareDecimal(a.valorTotal ?? "0", b.valorTotal ?? "0") }]}/>
               </div>
             </div>)}
         </Tabs.Content>

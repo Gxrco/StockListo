@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { currency, formatDateTime } from "@/lib/formatters";
+import { currency, decimalMul, formatDateTime } from "@/lib/formatters";
 import type { SolicitudVersion } from "./types";
 import { diffLineas, type LineaDiff, type LineaDiffField } from "./diffLineas";
 
@@ -39,10 +39,19 @@ export function VersionTimeline({ versiones, selectedNumero, onSelect, authorNam
           <p className="whitespace-pre-wrap break-words text-sm text-gray-700">{version.comentario || "Sin comentario"}</p>
           {previous && (renderChanges ? renderChanges(changes, version, previous) :
             <div className="text-xs text-gray-700 space-y-2"><p>Respecto a versión {previous.numero}: {changes.filter(c => c.tipo === "agregada").length} agregadas, {changes.filter(c => c.tipo === "eliminada").length} eliminadas, {changes.filter(c => c.tipo === "modificada").length} modificadas.</p>
-              <ul className="space-y-2">{changes.filter(c => c.tipo !== "sinCambios").map((change, index) => <li key={index} className="break-words">
+              <ul className="space-y-2">{changes.filter(c => c.tipo !== "sinCambios").map((change, index) => <li key={index} className="break-words rounded-card border border-gray-200 p-3 md:rounded-none md:border-0 md:p-0">
                 <p>{change.actual?.productoNombre ?? change.anterior?.productoNombre}: {change.tipo}</p>
                 {change.campos.map(field => <p key={field}>{labels[field]}: {value(field, change.anterior?.[field])} → {value(field, change.actual?.[field])}</p>)}
-                {change.tipo !== "modificada" && <p>Unidades: {change.actual?.cantidad ?? change.anterior?.cantidad}</p>}
+                {(() => {
+                  const line = change.actual ?? change.anterior;
+                  return line && <dl className="mt-2 space-y-1">
+                    <div><dt className="inline">Unidades: </dt><dd className="inline">{line.cantidad}</dd></div>
+                    <div><dt className="inline">Presentación: </dt><dd className="inline">{line.cantidadPresentacion ?? "—"} {line.unidadPresentacion ?? ""}{line.unidadesPorCaja != null && ` · ${line.unidadesPorCaja} u./caja`}</dd></div>
+                    <div><dt className="inline">Costo total: </dt><dd className="inline">{line.costoTotal != null ? currency(line.costoTotal) : line.costoUnitario != null ? currency(decimalMul(line.costoUnitario, line.cantidad)) : "—"}</dd></div>
+                    <div><dt className="inline">Vencimiento: </dt><dd className="inline">{line.fechaVencimiento ?? "Sin vencimiento"}</dd></div>
+                    {(line.motivo || line.descripcion) && <div><dt className="inline">Motivo / descripción: </dt><dd className="inline">{line.motivo} {line.descripcion}</dd></div>}
+                  </dl>;
+                })()}
               </li>)}</ul>
             </div>)}
         </li>;

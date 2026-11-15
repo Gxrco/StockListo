@@ -1,4 +1,5 @@
-import { Select } from "@/components/ui/Select";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import { fetchProductOptions, optionKey, productLabel, type ProductOption } from "@/lib/useRemoteOptions";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
@@ -20,16 +21,12 @@ export default function Kardex() {
     const [productId, setProductId] = useState<string>(paramProductId ?? "");
     const [from, setFrom] = useState("");
     const [to, setTo] = useState("");
-    const { data: productsData, isLoading: productsLoading, error: productsError } = useQuery({
-        queryKey: ["products-selector"],
-        queryFn: () => api.get<any>("/products?status=active&perPage=200"),
+    const [selectedProduct, setSelectedProduct] = useState<ProductOption | null>(null);
+    const product = useQuery({
+        queryKey: ["products", "kardex-selection", paramProductId],
+        queryFn: () => api.get<{ data: ProductOption }>(`/products/${paramProductId}`),
+        enabled: !!paramProductId && productId === paramProductId && !selectedProduct,
     });
-    const products: any[] = productsData?.data ?? [];
-    const productsErrorMessage = productsError instanceof ApiError
-        ? productsError.problem.detail
-        : productsError
-            ? "No se pudo cargar el listado de productos."
-            : null;
     const params = new URLSearchParams({ limit: "50" });
     if (from)
         params.set("from", new Date(from + "T00:00:00").toISOString());
@@ -51,7 +48,7 @@ export default function Kardex() {
     return (<div className="space-y-4">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="p-1.5 rounded-btn hover:bg-gray-100 text-gray-500 transition-colors">
+        <button aria-label="Volver" onClick={() => navigate(-1)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 rounded-btn hover:bg-gray-100 text-gray-500 transition-colors">
           <ArrowLeft size={18}/>
         </button>
         <div>
@@ -63,23 +60,23 @@ export default function Kardex() {
       {/* Filters */}
       <div className="bg-white rounded-card p-4 shadow-sm border border-gray-100 flex flex-wrap gap-4 items-end">
         <div className="flex-1 min-w-[200px]">
-          <label className="block text-[11px] text-gray-500 mb-1">Producto</label>
-          <Select value={productId} onChange={(e) => setProductId(e.target.value)} disabled={productsLoading || !!productsErrorMessage} placeholder={productsLoading ? "Cargando productos…" : "Seleccionar producto…"} options={products.map(p => ({ value: p.id, label: `${p.nombre} (${p.codigo})` }))}/>
-          {productsErrorMessage && (<p className="mt-1 text-xs text-red-600">{productsErrorMessage}</p>)}
-          {!productsLoading && !productsErrorMessage && products.length === 0 && (<p className="mt-1 text-xs text-gray-400">No hay productos activos para mostrar.</p>)}
+          <SearchSelect label="Producto" fetchPage={fetchProductOptions} getKey={optionKey} getLabel={productLabel}
+            value={selectedProduct ?? (productId === paramProductId ? product.data?.data ?? null : null)}
+            onChange={value => { setSelectedProduct(value); setProductId(value?.id ?? ""); }} placeholder="Seleccionar producto…" />
+          {product.error && <p role="alert">{product.error instanceof ApiError ? product.error.problem.detail : "No se pudo cargar el producto seleccionado."}</p>}
         </div>
 
         <div>
           <label className="block text-[11px] text-gray-500 mb-1">Desde</label>
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
 
         <div>
           <label className="block text-[11px] text-gray-500 mb-1">Hasta</label>
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 px-3 border border-gray-200 rounded-btn text-sm focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
 
-        {(from || to) && (<button onClick={() => { setFrom(""); setTo(""); }} className="h-9 flex items-center gap-1.5 px-3 text-sm text-gray-500 hover:text-gray-700 border border-gray-200 rounded-btn transition-colors">
+        {(from || to) && (<button onClick={() => { setFrom(""); setTo(""); }} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 h-9 flex items-center gap-1.5 px-3 text-sm text-gray-500 hover:text-gray-700 border border-gray-200 rounded-btn transition-colors">
             <X size={14}/>
             Limpiar
           </button>)}
@@ -87,19 +84,19 @@ export default function Kardex() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={rows} rowKey={r => r.id} loading={!!productId && isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[{ id: "c0", header: "Fecha", cell: (r) => <>
+        <DataTable rows={rows} rowKey={r => r.id} loading={!!productId && isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (r) => <>
                     {formatDateTime(r.fecha_movimiento)}
-                  </> }, { id: "c1", header: "Tipo", cell: (r) => <>{tipoMovimientoChip(r.tipo)}</> }, { id: "c2", header: "Cantidad", cell: (r) => <>
+                  </> }, { id: "c1", header: "Tipo", priority: "secondary", cell: (r) => <>{tipoMovimientoChip(r.tipo)}</> }, { id: "c2", header: "Cantidad", priority: "secondary", cell: (r) => <>
                     {r.cantidad > 0 ? `+${r.cantidad}` : r.cantidad}
-                  </> }, { id: "c3", header: "Costo unit.", cell: (r) => <>
+                  </> }, { id: "c3", header: "Costo unit.", priority: "detail", cell: (r) => <>
                     {r.costo_unitario != null ? currency(r.costo_unitario) : "—"}
-                  </>, compare: (a, b) => compareDecimal(a.costo_unitario ?? "0", b.costo_unitario ?? "0") }, { id: "c4", header: "Saldo", cell: (r) => <>
+                  </>, compare: (a, b) => compareDecimal(a.costo_unitario ?? "0", b.costo_unitario ?? "0") }, { id: "c4", header: "Saldo", priority: "secondary", cell: (r) => <>
                     {r.saldo_calculado ?? r.saldo_post_movimiento}
-                  </> }, { id: "autorizo", header: "Autorizó", cell: (r) => <div className="flex flex-wrap items-center gap-2">{r.autorizador_nombre ?? "—"}{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> }, { id: "c5", header: "Descripción", cell: (r) => <>
+                  </> }, { id: "autorizo", header: "Autorizó", priority: "detail", cell: (r) => <div className="flex flex-wrap items-center gap-2">{r.autorizador_nombre ?? "—"}{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> }, { id: "c5", header: "Descripción", priority: "detail", cell: (r) => <>
                     {r.descripcion ?? "—"}
                   </> }]}/>
         {isFetchNextPageError && <p role="alert" className="p-4 text-sm text-red-600">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar más movimientos."}</p>}
-        {hasNextPage && <div className="p-4"><button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()} className="px-3 py-2 border rounded-btn text-sm disabled:opacity-50">{isFetchingNextPage ? "Cargando…" : isFetchNextPageError ? "Reintentar cargar más" : "Cargar más"}</button></div>}
+        {hasNextPage && <div className="p-4"><button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-2 border rounded-btn text-sm disabled:opacity-50">{isFetchingNextPage ? "Cargando…" : isFetchNextPageError ? "Reintentar cargar más" : "Cargar más"}</button></div>}
       </div>
     </div>);
 }
