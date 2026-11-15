@@ -84,3 +84,14 @@ async def test_roles_and_product_patch(
         "activo"
     ] is False
     assert (await client.patch(product_url, json={"activo": True})).json()["data"]["activo"] is True
+
+
+async def test_get_product_by_id_serializes_categoria(client, as_user, viewer_user, lot):
+    # Regression: the category relationship used to lazy-load during serialization
+    # and fail with MissingGreenlet (500).
+    as_user(viewer_user)
+    response = await client.get(f"/api/v1/products/{lot.id_producto}")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["id"] == str(lot.id_producto)
+    assert data["categoria"]["nombre"].startswith("Lots ")

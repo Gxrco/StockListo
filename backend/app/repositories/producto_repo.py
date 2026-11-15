@@ -60,6 +60,14 @@ class ProductoRepository(BaseRepository[Producto]):
         rows = await self.session.execute(stmt.order_by(Producto.nombre).offset(skip).limit(limit))
         return list(rows.scalars().all()), total
 
+    async def find_with_categoria(self, id: uuid.UUID) -> Producto | None:
+        # Eager-load: ProductoRead serializes `categoria`, and a lazy load under
+        # AsyncSession raises MissingGreenlet during serialization.
+        result = await self.session.execute(
+            select(Producto).options(selectinload(Producto.categoria)).where(Producto.id == id)
+        )
+        return result.scalar_one_or_none()
+
     async def find_by_codigo(self, codigo: str) -> Producto | None:
         result = await self.session.execute(select(Producto).where(Producto.codigo == codigo))
         return result.scalar_one_or_none()
