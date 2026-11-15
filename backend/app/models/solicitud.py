@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -38,6 +39,7 @@ class Solicitud(UUIDMixin, TimestampMixin, Base):
     numero: Mapped[int] = mapped_column(Integer, Identity(), unique=True)
     tipo: Mapped[str] = mapped_column(String(20))
     estado: Mapped[str] = mapped_column(String(20), default="PENDIENTE")
+    autoaprobada: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     id_usuario_solicitante: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuarios.id"))
     id_usuario_resolutor: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuarios.id"))
     fecha_resolucion: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

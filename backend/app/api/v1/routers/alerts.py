@@ -68,6 +68,7 @@ async def _serialize_alert(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
         "tipo": a.tipo,
         "severidad": a.severidad,
         "estado": source.estado,
+        "autoaprobada": bool(a.solicitud and a.solicitud.autoaprobada),
         "detalle": a.detalle,
         "leida": a.leida,
         "productoId": str(a.id_producto) if a.id_producto else None,
@@ -244,6 +245,7 @@ async def _request_detail(uow: AsyncUnitOfWork, alerta: AlertaSistema) -> dict:
         "id": str(alerta.id),
         "tipo": alerta.tipo,
         "estado": request.estado,
+        "autoaprobada": request.autoaprobada,
         "lineas": lines,
         "totalUnidades": sum(line["cantidad"] for line in lines),
         "totalCosto": str(sum((Decimal(line["totalCosto"]) for line in lines), Decimal(0))),
@@ -367,8 +369,21 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
 
             result = await DispatchService(uow).execute_from_payload(payload, approver_id)
 
+        request = await uow.solicitudes.for_alert(alert_id)
+        if request.autoaprobada:
+            approver = await uow.usuarios.find_by_id(approver_id)
+            if approver is None:
+                raise not_found("Usuario")
+            await uow.alertas.create_self_approval_alert(request, approver.nombre)
         await uow.commit()
-        return {"data": {**result, "alertaId": str(alert_id), "estado": "APROBADA"}}
+        return {
+            "data": {
+                **result,
+                "alertaId": str(alert_id),
+                "estado": "APROBADA",
+                "autoaprobada": request.autoaprobada,
+            }
+        }
 
 
 @router.post("/{alert_id}/reject", status_code=200)

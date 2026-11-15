@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-type Variant = "success" | "dispatch" | "critical" | "warning" | "neutral" | "pending";
+type Variant = "success" | "dispatch" | "critical" | "warning" | "neutral" | "pending" | "selfApproval";
 
 const VARIANTS: Record<Variant, string> = {
   success: "bg-green-100 text-green-700",
@@ -9,6 +9,7 @@ const VARIANTS: Record<Variant, string> = {
   warning: "bg-yellow-100 text-yellow-700",
   neutral: "bg-gray-100 text-gray-500",
   pending: "bg-gray-100 text-gray-500",
+  selfApproval: "bg-amber-100 text-amber-900",
 };
 
 interface Props {

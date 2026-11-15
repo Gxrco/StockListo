@@ -349,7 +349,13 @@ class SolicitudRepository:
         claimed = await self.session.scalar(
             update(Solicitud)
             .where(Solicitud.id_alerta == alert_id, Solicitud.estado == "PENDIENTE")
-            .values(**values, updated_at=now)
+            .values(
+                **values,
+                updated_at=now,
+                autoaprobada=(Solicitud.id_usuario_solicitante == resolver_id)
+                if estado == "APROBADA" and resolver_id is not None
+                else False,
+            )
             .returning(Solicitud.id)
         )
         if claimed is None:
@@ -425,6 +431,7 @@ class SolicitudRepository:
             "referencia": f"SOL-{s.numero}",
             "tipo": s.tipo,
             "estado": s.estado,
+            "autoaprobada": s.autoaprobada,
             "solicitanteId": str(s.id_usuario_solicitante),
             "solicitanteNombre": user.nombre if user else None,
             "resolutorId": str(s.id_usuario_resolutor) if s.id_usuario_resolutor else None,
