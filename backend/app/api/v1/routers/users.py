@@ -4,7 +4,7 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 
 from app.core.problems import conflict, not_found
@@ -27,6 +27,14 @@ class UserUpdate(BaseModel):
     nombre: str | None = None
     rol: Literal["ADMIN", "OPERATOR", "VIEWER"] | None = None
     activo: bool | None = None
+    password: str | None = Field(default=None, min_length=10)
+
+    @field_validator("password")
+    @classmethod
+    def password_cannot_be_blank(cls, value: str | None) -> str:
+        if value is None or not value.strip():
+            raise ValueError("La contraseña no puede estar vacía.")
+        return value
 
     @field_validator("rol")
     @classmethod
@@ -87,6 +95,9 @@ async def update_user(user_id: uuid.UUID, body: UserUpdate, current: AdminOnly) 
             user.rol = body.rol
         if body.activo is not None:
             user.activo = body.activo
+        if body.password is not None:
+            user.hashed_password = hash_password(body.password)
+            await uow.refresh_tokens.revoke_all_for_user(user.id)
         await uow.commit()
         return {"data": {"id": str(user.id), "email": user.email, "activo": user.activo}}
 

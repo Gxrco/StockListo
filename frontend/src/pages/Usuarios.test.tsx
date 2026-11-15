@@ -108,3 +108,47 @@ it("ignores a late response after logout and preserves sessions on transient err
   await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
   expect(useAuthStore.getState().user).toEqual(user);
 });
+
+it("validates password length and confirmation before resetting", async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: [user] });
+  vi.mocked(api.patch).mockResolvedValue({ data: { id: user.id } });
+  page();
+  fireEvent.click(await screen.findByRole("button", { name: "Restablecer contraseña de Ana" }));
+  expect(screen.getByRole("dialog", { name: "Restablecer contraseña" })).toBeInTheDocument();
+  const password = screen.getByLabelText("Nueva contraseña");
+  const confirmation = screen.getByLabelText("Confirmar contraseña");
+  expect(password).toHaveAttribute("type", "password");
+  expect(confirmation).toHaveAttribute("type", "password");
+  fireEvent.change(password, { target: { value: "corta" } });
+  fireEvent.change(confirmation, { target: { value: "corta" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+  expect(await screen.findByText("Mínimo 10 caracteres")).toBeInTheDocument();
+  expect(api.patch).not.toHaveBeenCalled();
+  fireEvent.change(password, { target: { value: "NuevaClave123!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+  expect(await screen.findByText("Las contraseñas no coinciden")).toBeInTheDocument();
+  expect(api.patch).not.toHaveBeenCalled();
+  fireEvent.change(confirmation, { target: { value: "NuevaClave123!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/users/one", { password: "NuevaClave123!" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(toast.success).toHaveBeenCalledWith("Contraseña restablecida. El usuario deberá iniciar sesión de nuevo.");
+});
+
+it("shows the reset problem detail and clears passwords after cancellation", async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: [user] });
+  vi.mocked(api.patch).mockRejectedValue(new ApiError({ type: "conflict", title: "Conflicto", status: 409, detail: "No se pudo restablecer la contraseña" }));
+  page();
+  const open = await screen.findByRole("button", { name: "Restablecer contraseña de Ana" });
+  fireEvent.click(open);
+  for (const label of ["Nueva contraseña", "Confirmar contraseña"]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "NuevaClave123!" } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo restablecer la contraseña"));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  fireEvent.click(open);
+  expect(screen.getByLabelText("Nueva contraseña")).toHaveValue("");
+  expect(screen.getByLabelText("Confirmar contraseña")).toHaveValue("");
+});
