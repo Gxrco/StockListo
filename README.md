@@ -123,8 +123,9 @@ no arranca. Los placeholders no vacíos de `.env.example` **no se detectan**;
 copiar la plantilla no sustituye la revisión manual de secretos y `CORS_ORIGINS`.
 
 La app queda en `http://<host>:${HTTP_PORT:-80}`.
-Swagger (`/api/docs`) y ReDoc (`/api/redoc`) también son accesibles en producción:
-FastAPI los registra siempre y nginx redirige todo `/api/` a la API.
+Swagger (`/api/docs`), ReDoc (`/api/redoc`) y `/api/openapi.json` están **apagados en
+producción** (`API_DOCS_ENABLED: "false"` en el compose; responden 404). Para verlos,
+usa el stack local o cambia esa variable.
 
 ### Diferencias con local
 
@@ -140,9 +141,45 @@ FastAPI los registra siempre y nginx redirige todo `/api/` a la API.
 | Logs | Sin límite | Rotados, 10 MB × 3 |
 
 `docker-compose.prod.yml` habla HTTP plano a propósito. Pon TLS delante (un proxy
-inverso o un balanceador que termine HTTPS). Configura uvicorn con
-`--forwarded-allow-ips` para confiar en el proxy y aplicar los límites por IP real
-del cliente; sin ello, todos comparten la IP de nginx.
+inverso o un balanceador que termine HTTPS). La API corre con `--proxy-headers
+--forwarded-allow-ips '*'`: solo es alcanzable desde la red interna de Compose, así que
+toma la IP del cliente de `X-Forwarded-For` (que nginx reenvía) y los límites de
+peticiones son por visitante. Esa cabecera la puede escribir el propio cliente, por lo
+que el límite es un freno, no una defensa contra alguien decidido.
+
+### Exponerlo a internet con un túnel (demo)
+
+Para enseñar la app sin servidor ni dominio, un túnel rápido de Cloudflare publica el
+stack de producción local en una URL `https://*.trycloudflare.com` con HTTPS. Es para
+demos: la URL vive mientras corran esta máquina, Docker y `cloudflared`, y cambia en
+cada arranque.
+
+```bash
+brew install cloudflared
+# Secretos propios en infra/.env.public (ignorado por git), con HTTP_PORT=8088
+P() { docker compose -p stocklisto-public -f infra/docker-compose.prod.yml --env-file infra/.env.public "$@"; }
+P up -d --build
+cloudflared tunnel --no-autoupdate --url http://localhost:8088   # imprime la URL pública
+```
+
+El proyecto `stocklisto-public` tiene sus propios volúmenes y no toca los datos locales.
+Para arrancar con una copia de los datos locales, levanta solo `db` y restaura un volcado
+antes del resto:
+
+```bash
+P up -d db
+docker exec stocklisto-db-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges' \
+  | docker exec -i stocklisto-public-db-1 sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges'
+P up -d
+```
+
+**Cambia las contraseñas antes de compartir la URL.** Las cuentas copiadas traen las de
+desarrollo (`Admin1234!`, `Test1234!`). Un ADMIN las restablece en Usuarios →
+"Restablecer contraseña" (`PATCH /api/v1/users/{id}` con `{"password": "..."}`; mínimo
+10 caracteres), lo que además cierra todas las sesiones de esa cuenta.
+
+Para apagarlo: `Ctrl+C` (o matar el proceso) en `cloudflared` y `P down`. `P down -v`
+borra también la base pública.
 
 El stack fue probado de extremo a extremo: fallback de la SPA, API vía nginx,
 gzip, assets con caché `immutable` y migraciones desde una base vacía.
@@ -176,6 +213,7 @@ Un solo archivo, `infra/.env`, sirve a los dos stacks. La plantilla comentada es
 | `STOCK_LOCK_TTL_SEC` | `900` | TTL del carrito y sus reservas; se renueva al escribir. |
 | `REQUEST_EXPIRY_DAYS` | `7` | Vencimiento automático de solicitudes pendientes. |
 | `RATE_LIMIT_ENABLED` | `true` | `false` desactiva los límites en la API; útil para pruebas locales. |
+| `API_DOCS_ENABLED` | `true` (backend) | `false` quita Swagger, ReDoc y `openapi.json`. El compose de producción la fija en `false`. |
 | `BOOTSTRAP_ADMIN_PASSWORD` | `Admin1234!` | **Obligatoria en prod**. Solo se lee en `0002_seed_admin`. |
 | `CURRENCY_SYMBOL` | `Q` | El backend la declara pero no la lee. El frontend usa `VITE_CURRENCY_SYMBOL` (default `Q`), que ningún compose ni `.env.example` establece. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | vacío | Solo activa `FastAPIInstrumentor.instrument_app`; no hay exporter ni `TracerProvider` configurados, así que establecerla actualmente no tiene efecto visible. |
