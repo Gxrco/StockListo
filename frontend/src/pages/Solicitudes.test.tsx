@@ -1,0 +1,207 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { api, ApiError } from "@/lib/api";
+import { useAuthStore } from "@/stores/authStore";
+import { toast } from "@/components/ui/Toast";
+import { diffLineas, VersionTimeline, type SolicitudLinea, type SolicitudDetail } from "@/components/solicitudes";
+import { downloadSolicitudesCsv } from "@/components/solicitudes/downloadCsv";
+import Solicitudes from "./Solicitudes";
+
+vi.mock("@/lib/api", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/api")>(), api: { get: vi.fn() } }));
+vi.mock("@/components/ui/Toast", () => ({ toast: { error: vi.fn() } }));
+
+const line: SolicitudLinea = {
+  id: "line-v1", orden: 0, grupo: 0, productoId: "product", productoNombre: "Producto original",
+  loteId: "lot", loteNombre: "Lote 1", cantidad: 2, unidadPresentacion: "caja",
+  cantidadPresentacion: 1, unidadesPorCaja: 2, costoUnitario: "0.10", costoTotal: null,
+  fechaVencimiento: null, descripcion: "Detalle", motivo: null, despachoLineaId: null,
+};
+const detail: SolicitudDetail = {
+  id: "request", numero: 33, referencia: "SOL-33", tipo: "INGRESO", estado: "APROBADA",
+  solicitanteId: "operator", solicitanteNombre: "Ana", resolutorId: "admin", resolutorNombre: "Luis",
+  fechaResolucion: "2026-11-14T11:00:00Z", motivoResolucion: "Revisada", proveedorId: "supplier",
+  numeroFactura: "F-33", fechaDocumento: "2026-11-13", despachoId: null, alertaId: "alert",
+  versionActual: 2, totalUnidades: 3, totalCosto: "9007199254740993.1234", destino: null,
+  observaciones: "Factura revisada", createdAt: "2026-11-14T10:00:00Z", updatedAt: "2026-11-14T11:00:00Z",
+  autoaprobada: true,
+  versiones: [
+    { id: "version-2", numero: 2, usuarioId: "operator", createdAt: "2026-11-14T10:30:00Z", comentario: "Cantidad corregida", lineas: [{ ...line, id: "line-v2", cantidad: 3, productoNombre: "Producto corregido" }] },
+    { id: "version-1", numero: 1, usuarioId: "operator", createdAt: "2026-11-14T10:00:00Z", comentario: null, lineas: [line] },
+  ],
+};
+
+function mockRequests(path: string): Promise<unknown> {
+  if (path === "/suppliers") return Promise.resolve({ data: [{ id: "supplier", nombre: "Proveedor local" }] });
+  if (path.startsWith("/products")) return Promise.resolve({ data: [{ id: "product", nombre: "Producto" }], meta: { pages: 1 } });
+  if (path === "/users") return Promise.resolve({ data: [{ id: "operator", nombre: "Ana" }, { id: "admin", nombre: "Luis" }] });
+  if (path === "/solicitudes/request") return Promise.resolve({ data: detail });
+  return Promise.resolve({ data: [detail], meta: { total: 41 } });
+}
+
+function setup(role: "ADMIN" | "OPERATOR" = "ADMIN") {
+  useAuthStore.setState({ user: { id: role === "ADMIN" ? "admin" : "operator", nombre: role === "ADMIN" ? "Luis" : "Ana", email: "user@test.dev", rol: role } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(<QueryClientProvider client={client}><MemoryRouter><Solicitudes /></MemoryRouter></QueryClientProvider>);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.get).mockImplementation(mockRequests);
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("applies every filter, pages on the server and resets pagination when filters change", async () => {
+  setup();
+  expect(await screen.findByRole("button", { name: "SOL-33" })).toBeInTheDocument();
+  expect(screen.getByText("Q 9,007,199,254,740,993.12")).toBeInTheDocument();
+  expect(await screen.findByText("Proveedor local", { selector: "p" })).toBeInTheDocument();
+  expect(screen.getByText("Autoaprobada")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?page=2&limit=20"));
+  for (const [label, value] of [["Tipo", "INGRESO"], ["Estado", "APROBADA"], ["Solicitante", "operator"], ["Proveedor", "supplier"], ["Producto", "product"]]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-01" } });
+  fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2026-11-14" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?tipo=INGRESO&estado=APROBADA&solicitante=operator&proveedor=supplier&producto=product&desde=2026-11-01&hasta=2026-11-14&page=1&limit=20"));
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+  expect(screen.getByLabelText("Tipo")).toHaveValue("");
+  expect(screen.getByLabelText("Desde")).toHaveValue("");
+  await waitFor(() => expect(screen.getByText("pág. 1 / 3")).toBeInTheDocument());
+});
+
+it("limits operator controls to own requests without fetching users or offering export", async () => {
+  setup("OPERATOR");
+  await screen.findByRole("button", { name: "SOL-33" });
+  expect(screen.getByText("Reporte de tus solicitudes de autorización.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Solicitante")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Exportar CSV" })).not.toBeInTheDocument();
+  expect(api.get).not.toHaveBeenCalledWith("/users");
+});
+
+it("selects version lines, shows authors and comments, and closes with Escape restoring focus", async () => {
+  const user = userEvent.setup();
+  setup();
+  await user.click(await screen.findByRole("button", { name: "SOL-33" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByText("Producto corregido")).toBeInTheDocument();
+  expect(within(dialog).getByText("Cantidad corregida")).toBeInTheDocument();
+  expect(within(dialog).getByText(/1 modificadas/)).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Versión 2" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(within(dialog).getByRole("button", { name: "Versión 1" }));
+  expect(within(dialog).getByText("Producto original")).toBeInTheDocument();
+  expect(within(dialog).getByText("Q 0.20")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Producto corregido")).not.toBeInTheDocument();
+  expect(within(dialog).getAllByText("Ana").length).toBeGreaterThan(0);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "SOL-33" })).toHaveFocus());
+});
+
+it("distinguishes empty, loading and list errors, retries, and validates the date range", async () => {
+  let fail = true;
+  vi.mocked(api.get).mockImplementation(path => path.startsWith("/solicitudes?")
+    ? fail ? Promise.reject(new ApiError({ type: "forbidden", title: "Error", status: 403, detail: "Sin permiso" })) : Promise.resolve({ data: [], meta: { total: 0 } })
+    : mockRequests(path));
+  setup();
+  expect(screen.getByRole("status", { name: "Cargando datos" })).toBeInTheDocument();
+  expect(await screen.findByText("Sin permiso")).toBeInTheDocument();
+  expect(screen.queryByText("Sin solicitudes")).not.toBeInTheDocument();
+  fail = false;
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  expect(await screen.findByText("Sin solicitudes")).toBeInTheDocument();
+  const calls = vi.mocked(api.get).mock.calls.length;
+  fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-14" } });
+  fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2026-11-01" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Desde debe ser anterior");
+  expect(api.get).toHaveBeenCalledTimes(calls);
+});
+
+it("retries detail failures without displaying stale version lines", async () => {
+  let fail = true;
+  vi.mocked(api.get).mockImplementation(path => path === "/solicitudes/request" && fail
+    ? Promise.reject(new ApiError({ type: "not_found", title: "Error", status: 404, detail: "Solicitud no encontrada" })) : mockRequests(path));
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "SOL-33" }));
+  expect(await screen.findByText("Solicitud no encontrada")).toBeInTheDocument();
+  fail = false;
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar detalle" }));
+  expect(await screen.findByText("Producto corregido")).toBeInTheDocument();
+});
+
+it("loads all product option pages", async () => {
+  vi.mocked(api.get).mockImplementation(path => path.startsWith("/products")
+    ? Promise.resolve({ data: [{ id: path.endsWith("2") ? "second" : "first", nombre: path.endsWith("2") ? "Último producto" : "Primer producto" }], meta: { pages: 2 } }) : mockRequests(path));
+  setup();
+  expect(await screen.findByRole("option", { name: "Último producto" })).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith("/products?perPage=500&page=2");
+});
+
+function mockDownload() {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, blob: () => Promise.resolve(new Blob(["CSV"])) });
+  vi.stubGlobal("fetch", fetch);
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:report") });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  return { fetch, click };
+}
+
+it("exports applied filters with authentication, excluding pagination and unsaved edits", async () => {
+  const { fetch, click } = mockDownload();
+  useAuthStore.setState({ tokens: { accessToken: "access", refreshToken: "refresh" } });
+  setup();
+  await screen.findByRole("button", { name: "SOL-33" });
+  fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "AJUSTE" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "DESPACHO" } });
+  fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledWith("/api/v1/solicitudes/export?tipo=AJUSTE&format=csv", { headers: { Authorization: "Bearer access" } });
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:report"));
+});
+
+it("refreshes a CSV token once and reports export errors", async () => {
+  const { fetch } = mockDownload();
+  useAuthStore.setState({ tokens: { accessToken: "old", refreshToken: "refresh" } });
+  fetch.mockResolvedValueOnce({ status: 401 });
+  vi.mocked(api.get).mockImplementation(path => {
+    if (path === "/auth/me") { useAuthStore.setState({ tokens: { accessToken: "new", refreshToken: "refresh-new" } }); return Promise.resolve({}); }
+    return mockRequests(path);
+  });
+  await downloadSolicitudesCsv(new URLSearchParams({ page: "2", limit: "20", estado: "APROBADA" }));
+  expect(api.get).toHaveBeenCalledWith("/auth/me");
+  expect(fetch).toHaveBeenLastCalledWith("/api/v1/solicitudes/export?estado=APROBADA&format=csv", { headers: { Authorization: "Bearer new" } });
+  fetch.mockResolvedValue({ ok: false, status: 403, json: () => Promise.resolve({ type: "forbidden", detail: "Exportación denegada" }) });
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Exportación denegada"));
+});
+
+it("diffs regenerated IDs, duplicate products, decimals, addition/removal and business fields without mutation", () => {
+  const before = [line, { ...line, id: "duplicate", orden: 1, cantidad: 5 }, { ...line, id: "removed", loteId: "removed-lot", orden: 2 }];
+  const after = [{ ...line, id: "new-uuid", orden: 4, costoUnitario: "0.1000", productoNombre: "Renombrado" }, { ...line, id: "changed", orden: 5, cantidad: 6, cantidadPresentacion: 3 }, { ...line, id: "added", loteId: "new-lot", orden: 6 }];
+  const original = JSON.stringify([before, after]);
+  const diff = diffLineas(before, after);
+  expect(diff.map(d => d.tipo)).toEqual(["sinCambios", "modificada", "agregada", "eliminada"]);
+  expect(diff[1].campos).toEqual(["cantidad", "cantidadPresentacion"]);
+  expect(JSON.stringify([before, after])).toBe(original);
+  expect(diffLineas([], [line])[0].tipo).toBe("agregada");
+  expect(diffLineas([line], [ { ...line, costoUnitario: null } ])[0].campos).toEqual(["costoUnitario"]);
+});
+
+it("exposes ordered timeline selection and a custom diff renderer for T-32", () => {
+  const select = vi.fn();
+  const changes = vi.fn(() => <p>Cambios personalizados</p>);
+  render(<VersionTimeline versiones={detail.versiones} selectedNumero={2} onSelect={select} authorName={() => "Autora"} renderChanges={changes} />);
+  const buttons = screen.getAllByRole("button");
+  expect(buttons.map(b => b.textContent)).toEqual(["Versión 1", "Versión 2"]);
+  fireEvent.click(buttons[0]);
+  expect(select).toHaveBeenCalledWith(1);
+  expect(changes).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ tipo: "modificada", campos: ["cantidad"] })]), detail.versiones[0], detail.versiones[1]);
+  expect(screen.getByText("Cambios personalizados")).toBeInTheDocument();
+});
