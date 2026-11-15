@@ -132,7 +132,10 @@ services:
     volumes:
       # File-by-file on purpose: a whole-directory mount would shadow the image's
       # /app/node_modules with the host's darwin binaries and break esbuild.
+      # The three single-file mounts below go stale when git rewrites the file (Docker
+      # keeps the old inode): `docker compose restart web` re-binds them.
       - ../frontend/src:/app/src
+      - ../frontend/public:/app/public
       - ../frontend/index.html:/app/index.html
       - ../frontend/vite.config.ts:/app/vite.config.ts
       - ../frontend/tsconfig.json:/app/tsconfig.json

@@ -64,8 +64,10 @@ back into a service command — that reintroduces the race this design removed.
 **What is mounted, and what is baked.** The backend containers mount `backend/app`,
 `backend/alembic` and `backend/tests`, so edited tests are live for `dcl exec api pytest`.
 `pyproject.toml` (dependencies **and** `[tool.*]` config) is baked — any change to it
-needs `dcl up -d --build`. The frontend mounts only `src`,
-`index.html`, `vite.config.ts` and `tsconfig.json`. The four backend services build
+needs `dcl up -d --build`. The frontend mounts the `src` and `public` directories plus
+three single files, `index.html`, `vite.config.ts` and `tsconfig.json`; when git
+rewrites one of those three (checkout, merge, pull) the container keeps the old inode and
+Vite serves 500 `ENOENT /app/index.html` — `dcl restart web` re-binds them. The four backend services build
 separate images, so `--build api` leaves `worker`, `beat` and `migrate` on the old image —
 rebuild them all.
 
@@ -433,8 +435,8 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 |---|---|---|
 | — | `GET /health`, `GET /api/v1/health` | public |
 | `/api/v1/auth` | `POST /login`, `/refresh`, `/logout`; `GET /me` | public; `/me` any role |
-| `/api/v1/users` | CRUD (delete is soft); `rol` validated, duplicate email `conflict`, no self-demotion/deactivation, last active ADMIN protected; `PATCH` takes an optional `password` (≥ 10, not blank) that resets it and revokes all that user's refresh tokens | ADMIN |
-| `/api/v1/categories`, `/suppliers` | `GET` | any role |
+| `/api/v1/users` | `GET` takes `page`, `limit` (50, max 200), `search` (nombre/email), `rol`, `activo`, returns `meta.total`; CRUD (delete is soft); `rol` validated, duplicate email `conflict`, no self-demotion/deactivation, last active ADMIN protected; `PATCH` takes an optional `password` (≥ 10, not blank) that resets it and revokes all that user's refresh tokens | ADMIN |
+| `/api/v1/categories`, `/suppliers` | `GET` (optional `search`, `limit`; default all active rows) | any role |
 | | `POST`, `PATCH /{id}`, `DELETE /{id}` | ADMIN |
 | `/api/v1/products` | `GET`, `GET /{id}`, `/{id}/stock`, `/{id}/lots` (`include=all` adds inactive/empty/expired lots with `estadoLote`) | any role |
 | | `POST`, `PATCH /{id}` | **ADMIN + OPERATOR, executed directly, no queue**; changing `activo` is ADMIN-only; unknown category → 404 |
@@ -449,7 +451,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | | `POST /{id}/versiones` — corrected version of a `DEVUELTA` request | the requester |
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
 | `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`) | any role |
-| `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults reproduce the old caps), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
+| `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults keep the old page sizes — 500, valuation 1,000 — but `meta.nextCursor` is **always** present, null when complete; valuation's `totalValuacion` is aggregated over the whole matching set, not the page), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
 | | `GET /my-dashboard` — low stock and expiring lots for everyone; today's movements and the caller's request counts and latest five for ADMIN/OPERATOR | any role |
 | `/api/v1/alerts` | `GET /mine` — the caller's own requests, cursor-paginated | any role |
 | | `GET /{id}/detail` | ADMIN or the requester |
@@ -458,8 +460,10 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | | `GET`, `POST /{id}/read`, `/mark-all-read`, `/{id}/approve`, `/{id}/reject`, `/evaluate`, `/run-evaluation` | ADMIN |
 | `/api/v1/config` | `GET`, `PATCH` | ADMIN |
 
-`GET /alerts` filters: `status=unread` only, a single `tipo`, `archived`, `limit ≤ 200`.
-There is no `estado` filter and no requester filter.
+`GET /alerts` filters: `status=unread` only, a single `tipo`, `severidad`, `archived`,
+`limit ≤ 200`, `cursor` (keyset on `created_at desc, id desc`); `meta` carries
+`unreadCount`, `total` (the filtered set) and `nextCursor`. There is no `estado` filter
+and no requester filter.
 
 ## Frontend layout
 
@@ -478,7 +482,7 @@ frontend/src/
 │   ├── solicitudes/ SolicitudDrawer, VersionTimeline, diffLineas (line diff between versions)
 │   ├── inventory/  LotPanel (per-product lots; ADMIN edits metadata / (de)activates)
 │   ├── dispatch/   ProductDispatchDialog, CartDrawer
-│   ├── layout/     AppLayout (desktop sidebar ≥ md; top bar + nav drawer < md),
+│   ├── layout/     AppLayout (persistent sidebar ≥ lg; top bar + nav drawer < lg),
 │   │               Sidebar, TopHeroCard
 │   └── ui/         Button, Input, Modal, Select, StatusChip, Toast, ConfirmDialog,
 │                   DataTable, EmptyState, Skeleton
@@ -490,9 +494,16 @@ frontend/src/
 ```
 
 **Tables use `<DataTable>`** (`components/ui/DataTable.tsx`): typed columns
-(`{id, header, cell(row), compare?}`), skeleton loading, an error state with retry that is
+(`{id, header, cell(row), compare?, priority?}`), skeleton loading, an error state with retry that is
 visibly different from the empty state, decimal-aware sorting (`compareDecimal`), an
-optional text filter, and client or server pagination. Inventario, Ingreso, Kardex and
+optional text filter, client or server pagination, or "Cargar más" mode (`hasMore`,
+`onLoadMore`, `loadingMore`, `total`; the caller appends rows). **Below `md` it renders
+one card per row** instead of the table: columns marked `priority: "primary"` /
+`"secondary"` show on the card, the rest go under "Ver detalles"; with no priorities the
+first column is primary, the next two secondary; `mobileCard(row)` replaces the card.
+Remote pickers use `<SearchSelect>` (ARIA combobox, debounced `fetchPage(search, page) →
+{items, total}`, "Cargar más", "N de M"). `<Modal onSubmit>` makes the whole modal a form
+while keeping the body scrolling and the footer pinned. Inventario, Ingreso, Kardex and
 Reportes, Dashboard, Usuarios, Despachos and MisSolicitudes use it. Kardex shows who
 authorized each movement. Reportes downloads its exports from the backend; Kardex pages with "Cargar más"
 over `meta.nextCursor`. Use
@@ -501,9 +512,13 @@ description, confirmLabel, destructive, loading — focuses Cancel first) for an
 The only Radix packages are `react-dialog` and `react-tabs`; unused dependencies were
 removed (2026-11-14), so check `package.json` before importing one.
 
-**Responsive and accessible.** Below `md` the sidebar becomes a top bar whose menu button
-opens a focus-trapped drawer that closes on navigation; tables scroll inside their card;
-no route scrolls horizontally at 375 px. Interactive elements show a `focus-visible` ring
+**Responsive and accessible.** Below `lg` (so tablets too) the sidebar becomes a top bar
+whose menu button opens a focus-trapped drawer that closes on navigation; below `md`
+tables become cards; no route scrolls horizontally at 375 or 768 px. On coarse pointers
+(`pointer-coarse:` variant) shared buttons, inputs and pagination are ≥ 44 px, and form
+text is 16 px below `md` so iOS does not zoom; desktop density is unchanged. Toasts keep
+at most three and sit above the safe area. The app is installable (manifest, icons,
+`theme-color`, iOS meta; no service worker). Interactive elements show a `focus-visible` ring
 in the primary colour, icon-only buttons carry an `aria-label`, toasts sit in an
 `aria-live="polite"` region, text on the accent green uses `--accent-foreground`, and
 `--error` is red-600 (`0 72% 51%`) so white text on it reaches 4.8:1.
@@ -623,11 +638,20 @@ the guards), an inactive account is logged out.
 
 ## Backend — pytest (`backend/tests/`)
 
-18 tests: `api/test_health.py` (2), `api/test_rbac.py` (12 — one endpoint per router
-prefix × three roles, plus one unauthenticated 401), `services/test_ingress_service.py`
-(4 — cost derivation both ways, weighted average, operator path queues). No markers, no
-skips. Coverage 60%; tasks, `dispatch_service` (23%) and `auth_service` (22%) are
-essentially untested.
+396 tests (2026-11-15) in `api/` (one file per router area, RBAC matrix, list paging),
+`services/` (ingress, dispatch, lot selection, approval, adjustments, lock order),
+`repositories/`, `core/` (policy), `tasks/` (alert evaluations, expiry), `migrations/`
+(the `0010` JSON → tables conversion) and `test_harness.py`. No markers, no skips.
+
+**Scale data.** `python -m app.devtools.seed_scale --reset --database-url
+…/stocklisto_scale` fills a database whose name must end in `_scale` with 5,000
+products, 50,000 Kardex rows (10,000 on one product), 2,000 requests and 2,400 alerts.
+It refuses any other database. Use it to check list endpoints and pages at volume.
+
+`Solicitud.versiones` and `SolicitudVersion.lineas` are `lazy="raise"`: lists load only
+what they show (return comments, current version), detail/replay paths go through
+`solicitud_repo.get()` which eager-loads everything. Touching them on an object loaded
+another way raises — load them explicitly.
 
 Fixtures in `tests/conftest.py` — read this before writing a test:
 

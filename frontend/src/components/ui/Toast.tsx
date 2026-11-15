@@ -21,7 +21,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const add = useCallback((type: ToastType, message: string) => {
     const id = ++counter.current;
-    setItems((prev) => [...prev, { id, type, message }]);
+    setItems((prev) => [...prev, { id, type, message }].slice(-3));
   }, []);
 
   const remove = useCallback((id: number) => {
@@ -33,7 +33,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <div aria-live="polite" aria-relevant="additions text" className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)]">
+      <div aria-live="polite" aria-relevant="additions text" className="toast-stack fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)]">
         {items.map((item) => <Toast key={item.id} item={item} onRemove={remove} />)}
       </div>
     </>
@@ -74,7 +74,8 @@ function Toast({ item, onRemove }: { item: ToastItem; onRemove: (id: number) => 
       <button
         onClick={() => setPhase("leaving")}
         aria-label="Cerrar notificación"
-        className="shrink-0 opacity-60 hover:opacity-100"
+        type="button"
+        className="grid place-items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 opacity-60 hover:opacity-100"
       >
         <X size={14} />
       </button>

@@ -18,7 +18,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(({ label, error
             {label}
           </label>)}
         <div className="relative">
-        <select ref={ref} id={selectId} className={cn("w-full h-9 pl-3 pr-9 border rounded-btn text-sm bg-white transition-colors appearance-none", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:border-transparent", error ? "border-[hsl(var(--error))]" : "border-[hsl(var(--border))]", className)} {...props}>
+        <select ref={ref} id={selectId} className={cn("w-full h-9 pl-3 pr-9 border rounded-btn text-base md:text-sm pointer-coarse:min-h-11 bg-white transition-colors appearance-none", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:border-transparent", error ? "border-[hsl(var(--error))]" : "border-[hsl(var(--border))]", className)} {...props}>
           {placeholder && <option value="">{placeholder}</option>}
           {options.map((opt) => (<option key={opt.value} value={opt.value}>
               {opt.label}
