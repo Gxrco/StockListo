@@ -485,19 +485,28 @@ calls `parseFloat` (`lib/formatters.ts:3-4`); CartDrawer, ProductDispatchDialog,
 Dashboard and Kardex parse costs to numbers; the wizard does float arithmetic and posts
 costs as JSON numbers. Clean today: Inventario, Ingreso, Reportes (including CSV).
 
+### G-8 · Usable at volume and on phones — ✅ done 2026-11-15 (T-34…T-39)
+
+Measured on 2026-11-15 (Playwright on every route at 390 and 768 px, plus a 5,000-product
+/ 50,000-movement / 2,000-request seed): lists truncated silently (Reportes 500 rows,
+Valorización's "Valor total inventario" summed only the first 1,000 products, Alertas 100
+per tab, Usuarios 50, Kardex picker first 200, Despacho picker first 50); every table was
+600–950 px wide on a phone; touch targets down to 13 px; 14 px inputs zoomed on iOS; no
+manifest. Now: every list continues by cursor or page with real totals, valuation is
+aggregated over the whole set, remote search pickers, phone cards for every table,
+44 px touch targets and 16 px phone inputs, primary actions pinned even at keyboard
+height, readable lot labels, installable from the browser (no offline mode).
+
 ---
 
 ## X. Cross-cutting
 
-### X-1 · Tests — 🟡 P0 · T-03, T-15
+### X-1 · Tests — ✅ done 2026-11-15
 
-- **Backend ✅ exists**: 18 tests (health, RBAC per router prefix, ingress service), 60%
-  coverage. Untested: `dispatch_service` (23%), `auth_service` (22%), all Celery tasks
-  (0%), approval replay, the Kardex running balance, mutation-endpoint RBAC.
-- **Frontend 🟡**: vitest + eslint harness and 13 tests exist on the local branch
-  `task/T-03-frontend-test-harness`, **never pushed**. `main` has none.
-- Concurrency (A-7, D-5) cannot be tested on the current fixtures — every session shares
-  one transaction. T-15 adds a two-connection fixture.
+401 pytest tests against an isolated `stocklisto_test` database (dispatch, approval
+replay, locking and concurrency through `two_sessions`, tasks, migrations, list paging)
+and 156 vitest tests. A scale seed (`app.devtools.seed_scale`) backs volume checks. Still
+unenforced in CI — see X-6.
 
 ### X-2 · mypy contract — ✅ / 🟡 drifted · T-15
 
@@ -572,17 +581,9 @@ no queue (`routers/products.py:41, 65`); decide whether that is intended.
 
 ## Suggested order
 
-This is what `plan.md`'s waves encode.
+Every item above is done except what only the owner can unblock:
 
-1. **X-6** re-enable CI (human), **T-03** land the frontend harness, **T-15** pin the
-   toolchain, mount tests, add the concurrency fixture.
-2. **A-1 / A-7 / A-8** dispatch correctness, **C-1 / C-5** working tasks + policy,
-   **A-5 / X-7 / X-8** API hygiene.
-3. **D-3 / D-5 / B-4** atomic, single, re-validated approval; **G-1** animations;
-   **G-6 / G-7 / B-5** session and money on the client.
-4. **C-1** policy into services, **G-2 / G-5 / E-7** DataTable and honest pages, **C-3**
-   operator visibility, **A-3 / A-9** dispatch UI.
-5. **E-1** dashboard, **C-2 / C-6 / C-7 / C-8** alert quality, **E-4…E-8** reports and
-   Kardex paging.
-6. Then the schema work the roadmap keeps working around: **A-4** `despachos` and **D-1**
-   `solicitudes_pendientes`, which unblock A-2, B-1, D-2, D-4, F-1 and F-3.
+1. **Email notifications** — the owner configures SMTP; hooks are the `AUTOAPROBACION`
+   alert and the request alerts, and the hidden `alertas*Pendiente` switches then become
+   "notify on new request".
+2. **X-6 CI** — re-enable GitHub Actions once the software is in use; `ci.yml` is ready.
