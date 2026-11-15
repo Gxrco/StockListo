@@ -318,8 +318,15 @@ async def test_raw_legacy_rows_convert_all_37_requests(uow, operator_user, admin
     assert len(expected) == 37
 
 
-def _signature(table):
+# Columns added to these tables by migrations after 0010. Each later migration that adds a
+# column to a 0010 table must list it here, so this test keeps checking exactly what 0010
+# itself creates.
+ADDED_AFTER_0010 = {"solicitudes": {"autoaprobada"}}  # 0011_autoaprobacion
+
+
+def _signature(table, *, as_of_0010=False):
     dialect = postgresql.dialect()
+    skip = ADDED_AFTER_0010.get(table.name, set()) if as_of_0010 else set()
     return {
         "columns": [
             (
@@ -334,6 +341,7 @@ def _signature(table):
                 sorted(fk.target_fullname for fk in c.foreign_keys),
             )
             for c in table.c
+            if c.name not in skip
         ],
         "unique": sorted(
             tuple(c.name for c in con.columns)
@@ -350,7 +358,7 @@ def test_migration_and_models_define_identical_new_objects():
     for call in operations.create_table.call_args_list:
         name, *elements = call.args
         table = sa.Table(name, sa.MetaData(), *elements)
-        assert _signature(table) == _signature(Base.metadata.tables[name])
+        assert _signature(table) == _signature(Base.metadata.tables[name], as_of_0010=True)
         created[name] = table
     assert set(created) == {"solicitudes", "solicitud_versiones", "solicitud_lineas"}
     indexes = {

@@ -19,7 +19,7 @@ export default function DespachoDetalle() {
   const { id } = useParams();
   const role = useAuthStore(s => s.user?.rol);
   const writer = role === "ADMIN" || role === "OPERATOR";
-  const query = useQuery({ queryKey: ["despachos", id], queryFn: () => api.get<{ data: DespachoHeader & { lineas: DespachoLinea[] } }>(`/despachos/${id}`) });
+  const query = useQuery({ queryKey: ["despachos", id], queryFn: () => api.get<{ data: DespachoHeader & { autoaprobada: boolean; lineas: DespachoLinea[] } }>(`/despachos/${id}`) });
   if (query.isLoading) return <Skeleton className="h-64" />;
   if (query.error) return <div role="alert"><p>{query.error instanceof ApiError ? query.error.problem.detail : "No se pudo cargar el despacho."}</p><Button onClick={() => void query.refetch()}>Reintentar</Button></div>;
   const note = query.data?.data;
@@ -50,7 +50,7 @@ export default function DespachoDetalle() {
     <h1 className="text-xl font-bold">Nota de despacho #{note.numero}</h1>
     </div>
     <dl className="grid grid-cols-2 gap-3 text-sm">
-      <div><dt>Estado</dt><dd><StatusChip {...despachoEstados[note.estado]} /></dd></div>
+      <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</dd></div>
       <div><dt>Fecha de solicitud</dt><dd>{new Date(note.createdAt).toLocaleString("es-GT")}</dd></div>
       <div><dt>Solicitante</dt><dd>{note.solicitante}</dd></div>
       <div><dt>Autorizó</dt><dd>{note.estado === "PENDIENTE" ? "Pendiente de autorización" : note.estado === "RECHAZADO" ? `Rechazado${note.autorizo ? ` por ${note.autorizo}` : ""}` : note.autorizo ?? "Ejecución directa (sin autorización requerida)"}</dd></div>

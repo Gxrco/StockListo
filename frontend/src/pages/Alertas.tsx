@@ -4,6 +4,7 @@ import { AlertTriangle, Clock, CheckCircle, RefreshCw, Check, X } from "lucide-r
 import * as Tabs from "@radix-ui/react-tabs";
 import { api, ApiError } from "@/lib/api";
 import { useAlertStore } from "@/stores/alertStore";
+import { useAuthStore } from "@/stores/authStore";
 import { currency, formatDateTime } from "@/lib/formatters";
 import { toast } from "@/components/ui/Toast";
 
@@ -15,6 +16,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 
 type Alert = {
   id: string; tipo: string; estado: string; severidad: string; archivada: boolean;
+  autoaprobada: boolean;
   requiereAccion: boolean; leida: boolean; productoNombre: string | null;
   solicitanteNombre: string | null; detalle: string; createdAt: string; motivoResolucion: string | null;
 };
@@ -22,7 +24,7 @@ type AlertPage = { data: Alert[]; meta: { unreadCount: number } };
 type PreviewLot = { loteId: string; cantidad: number; costoUnitario: string };
 type Detail = {
   lineas: { lineId: string; productoNombre: string; presentacion: string; cantidadPresentacion: number; cantidad: number; costoUnitario: string; totalCosto: string; bajoMinimo: boolean }[];
-  solicitante: { nombre: string | null }; createdAt: string; esperaSegundos: number; totalCosto: string;
+  solicitante: { id: string; nombre: string | null }; createdAt: string; esperaSegundos: number; totalCosto: string;
   motivo?: string | null; detalle?: string | null;
   previewDisponible: boolean;
   preview: { lines: { lineId: string; productoNombre: string; cambio: boolean; faltante: number; lotesOriginales: PreviewLot[]; lotesActuales: PreviewLot[] }[]; ejecutable: boolean; totalCosto: string } | null;
@@ -54,6 +56,7 @@ const TIPO_OPTIONS = [
   { value: "INGRESO_PENDIENTE", label: "Ingresos" },
   { value: "DESPACHO_PENDIENTE", label: "Despachos" },
   { value: "AJUSTE_PENDIENTE", label: "Ajustes y devoluciones" },
+  { value: "AUTOAPROBACION", label: "Autoaprobaciones" },
 ];
 
 const AUTH_TIPOS = new Set(["INGRESO_PENDIENTE", "DESPACHO_PENDIENTE", "AJUSTE_PENDIENTE"]);
@@ -65,6 +68,7 @@ function SeverityIcon({ severidad }: { severidad: string }) {
 }
 
 function TipoChip({ tipo }: { tipo: string }) {
+  if (tipo === "AUTOAPROBACION") return <StatusChip variant="selfApproval" label="Autoaprobación" />;
   if (["AJUSTE", "DEVOLUCION", "AJUSTE_PENDIENTE"].includes(tipo)) return tipoMovimientoChip(tipo);
   const styles: Record<string, string> = {
     STOCK_MINIMO: "bg-orange-50 text-orange-700",
@@ -126,7 +130,7 @@ function AlertRow({
   const requiresAction = Boolean(a.requiereAccion);
 
   return (
-    <div className={`flex items-start gap-3 px-5 py-4 transition-colors ${isArchived ? "opacity-60" : "hover:bg-gray-50"}`}>
+    <div className={`flex items-start gap-3 px-5 py-4 transition-colors ${isArchived ? "bg-gray-50" : "hover:bg-gray-50"}`}>
       <SeverityIcon severidad={a.severidad} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
@@ -134,6 +138,7 @@ function AlertRow({
             {a.productoNombre ?? "Sistema"}
           </p>
           <TipoChip tipo={a.tipo} />
+          {a.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}
           {a.solicitanteNombre && (
             <span className="text-[10px] text-gray-400">por {a.solicitanteNombre}</span>
           )}
@@ -179,6 +184,7 @@ function AlertRow({
 
 export default function Alertas() {
   const qc = useQueryClient();
+  const userId = useAuthStore(s => s.user?.id);
   const { setUnreadCount } = useAlertStore();
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [approveId, setApproveId] = useState<string | null>(null);
@@ -264,7 +270,7 @@ export default function Alertas() {
         <ModalFooter><button onClick={() => setRejectId(null)}>Volver</button><button disabled={!reason.trim() || rejectMut.isPending} onClick={() => rejectId && rejectMut.mutate(rejectId)}>Confirmar rechazo</button></ModalFooter>
       </Modal>
       <Modal open={!!approveId} onClose={() => setApproveId(null)}>
-        <ModalHeader><Dialog.Title>Aprobar solicitud</Dialog.Title><Dialog.Description>Revisa los cambios antes de ejecutar la operación. La disponibilidad se valida nuevamente al aprobar.</Dialog.Description></ModalHeader>
+        <ModalHeader><Dialog.Title>Aprobar solicitud</Dialog.Title><Dialog.Description>Revisa los cambios antes de ejecutar la operación. La disponibilidad se valida nuevamente al aprobar.{userId && approvalPreview.data?.data.solicitante.id === userId && <span className="mt-2 block font-medium text-amber-900">Estás aprobando tu propia solicitud; quedará marcada como autoaprobada.</span>}</Dialog.Description></ModalHeader>
         <ModalBody>{approveId && <RequestDetail id={approveId} />}</ModalBody>
         <ModalFooter><button onClick={() => setApproveId(null)}>Volver</button><button disabled={approvalPreview.isPending || !!approvalPreview.error || approvalPreview.data?.data.previewDisponible === false || approvalPreview.data?.data.preview?.ejecutable === false || approveMut.isPending} onClick={() => approveId && approveMut.mutate(approveId)}>Confirmar aprobación</button></ModalFooter>
       </Modal>

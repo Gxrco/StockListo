@@ -129,6 +129,13 @@ class DespachoRepository:
             "id": str(row.id),
             "numero": row.numero,
             "estado": row.estado,
+            "autoaprobada": bool(
+                await self.session.scalar(
+                    select(Solicitud.autoaprobada).where(
+                        Solicitud.id_despacho == row.id, Solicitud.tipo == "DESPACHO"
+                    )
+                )
+            ),
             "usuarioId": str(row.id_usuario),
             "solicitante": requester.nombre if requester else None,
             "usuarioAutorizaId": str(row.id_usuario_autoriza) if row.id_usuario_autoriza else None,

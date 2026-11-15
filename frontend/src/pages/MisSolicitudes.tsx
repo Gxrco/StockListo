@@ -13,6 +13,7 @@ type Solicitud = {
   id: string;
   tipo: "INGRESO_PENDIENTE" | "DESPACHO_PENDIENTE" | "AJUSTE_PENDIENTE";
   estado: "PENDIENTE" | "APROBADA" | "RECHAZADA" | "CANCELADA" | "VENCIDA";
+  autoaprobada: boolean;
   createdAt: string;
   productoNombre: string | null;
   detalle: string;
@@ -69,7 +70,7 @@ export default function MisSolicitudes() {
           { id: "detalle", header: "Productos y detalle", cell: r => <><p>{r.productoNombre ?? "Sin resumen de productos"}</p><p className="text-xs">{r.detalle}</p></> },
           { id: "unidades", header: "Unidades", cell: r => r.totalUnidades ?? "—" },
           { id: "costo", header: "Costo total", cell: r => r.totalCosto !== null ? currency(r.totalCosto) : "—" },
-          { id: "estado", header: "Estado", cell: r => <StatusChip {...estados[r.estado]} /> },
+          { id: "estado", header: "Estado", cell: r => <div className="flex flex-wrap gap-2"><StatusChip {...estados[r.estado]} />{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> },
           { id: "resolucion", header: "Resolución", cell: r => <><p>{r.resolutorNombre ?? "—"}</p>{r.fechaResolucion && <p>{formatDateTime(r.fechaResolucion)}</p>}{r.motivoResolucion && <p>Motivo: {r.motivoResolucion}</p>}</> },
           { id: "acciones", header: "Acciones", cell: r => r.estado === "PENDIENTE" ? <button onClick={() => setCancelId(r.id)}>Cancelar</button> : "—" },
         ]} />

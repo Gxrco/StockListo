@@ -74,7 +74,13 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
         result = await self.session.execute(
             stmt.order_by(ledger.c.fecha_movimiento, ledger.c.id).limit(limit)
         )
-        return [dict(row) for row in result.mappings()]
+        return [
+            {
+                **row,
+                "autoaprobada": row["id_usuario"] == row["id_usuario_autoriza"],
+            }
+            for row in result.mappings()
+        ]
 
     async def list_recent(
         self,

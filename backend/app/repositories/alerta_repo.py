@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import selectinload
@@ -147,6 +147,24 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
     ) -> bool:
         return await SolicitudRepository(self.session).claim_for_resolution(
             alert_id, estado, resolver_id, motivo
+        )
+
+    async def create_self_approval_alert(
+        self, request: Solicitud, approver_name: str
+    ) -> AlertaSistema:
+        # A system inbox entry, not another authorization request. NULL product
+        # keeps separate approvals outside both daily product/lot dedup indexes.
+        return await self.add(
+            AlertaSistema(
+                tipo="AUTOAPROBACION",
+                severidad="WARNING",
+                detalle=f"SOL-{request.numero} autoaprobada por {approver_name}",
+                id_producto=None,
+                id_solicitud=request.id,
+                estado="PENDIENTE",
+                leida=False,
+                fecha_evaluacion_dia=datetime.now(UTC).date(),
+            )
         )
 
     async def list_expired_requests(self, before: datetime) -> list[AlertaSistema]:
