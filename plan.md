@@ -154,7 +154,10 @@ From `backend/tests/conftest.py` (full table in `CLAUDE.md` § Testing):
 | T-25 | Responsive, accessible, clean | ✅ merged — mobile nav drawer, focus rings, ConfirmDialog, lazy routes (largest chunk 386 kB), 12 unused deps removed, axe clean on Login/Inventario/Despacho/Alertas |
 | T-28 | Adjustments, write-offs, returns | ✅ merged — `AJUSTE`/`DEVOLUCION` Kardex rows, `AJUSTE_PENDIENTE` requests, migration `0009_devoluciones` |
 | T-29 | Requests as tables | ✅ merged — migration `0010_solicitudes` converted 37/37 legacy requests losslessly; `/solicitudes` endpoints; stock locks are `FOR NO KEY UPDATE` taken before any insert |
-| — | **wave 11 next** — self-approval flag, hide inert switches, send back for correction, requests report page | |
+| T-30 | Self-approval, always flagged | ✅ merged — migration `0011_autoaprobacion`, `AUTOAPROBACION` alert, amber chips |
+| T-31 | Hide notification switches | ✅ merged |
+| T-33 | Requests report page | ✅ merged — `/solicitudes` page, drawer with `VersionTimeline`, CSV export; operators keep Mis solicitudes too |
+| — | **wave 12 next** — T-32 send back for correction (also: keep "SOL-n" on one line in the report table) | |
 
 ### Human actions (not cards — repository settings only the owner can change)
 
@@ -1947,7 +1950,7 @@ correction** instead of partial approval or admin-side editing.
 **Wave** 11 · **Priority** P1
 
 ### OWNS
-- `backend/app/api/v1/routers/alerts.py`, `backend/app/repositories/solicitud_repo.py`, `backend/app/repositories/alerta_repo.py`, `backend/app/models/solicitud.py`
+- `backend/app/api/v1/routers/alerts.py`, `backend/app/repositories/solicitud_repo.py`, `backend/app/repositories/alerta_repo.py`, `backend/app/models/solicitud.py`, `backend/app/repositories/despacho_repo.py`, `backend/app/repositories/kardex_repo.py` *(granted: add `autoaprobada` only)*
 - `backend/alembic/versions/0011_autoaprobacion.py` *(new)*
 - `frontend/src/pages/Alertas.tsx`, `frontend/src/pages/MisSolicitudes.tsx`, `frontend/src/pages/Kardex.tsx`, `frontend/src/pages/DespachoDetalle.tsx`, `frontend/src/components/ui/StatusChip.tsx`
 - tests: `backend/tests/api/test_self_approval.py`, `frontend/src/pages/Alertas.test.tsx`
