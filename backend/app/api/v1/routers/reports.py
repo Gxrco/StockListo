@@ -15,8 +15,9 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
+from app.core.policy import load_policy
 from app.core.problems import validation_error
-from app.core.security import CurrentUser, require_role
+from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.repositories.report_repo import ReportRepository
 
@@ -113,6 +114,21 @@ async def report_valuation(_: AdminOnly, limit: Limit = None, cursor: str | None
 async def report_dashboard(_: AdminOnly) -> dict:
     async with AsyncUnitOfWork() as uow:
         return {"data": await ReportRepository(uow.session).dashboard()}
+
+
+@router.get("/my-dashboard")
+async def report_my_dashboard(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> dict:
+    async with AsyncUnitOfWork() as uow:
+        policy = await load_policy(uow)
+        data = await ReportRepository(uow.session).my_dashboard(
+            uuid.UUID(user.id), user.role, policy.dias_anticipacion_vencimiento
+        )
+    for key in ("productosStockBajo", "lotesPorVencer", "ultimasSolicitudes"):
+        if key in data:
+            data[key] = [wire(row) for row in data[key]]
+    return {"data": data}
 
 
 _HEADERS = {

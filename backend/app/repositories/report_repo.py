@@ -18,6 +18,7 @@ from app.models.despacho import Despacho
 from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex as Movimiento
 from app.models.producto import Producto
+from app.repositories.producto_repo import low_stock_condition
 
 
 def encode_cursor(value: str, row_id: str) -> str:
@@ -208,3 +209,80 @@ class ReportRepository:
             "productosStockBajo": result.bajo,
             "chartData": list(chart.values()),
         }
+
+    async def my_dashboard(self, user_id: uuid.UUID, role: str, within_days: int) -> dict:
+        """UTC calendar week; request history is always scoped to its requester."""
+        now = datetime.now(UTC)
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start = today - timedelta(days=today.weekday())
+        low = await self.session.execute(
+            select(
+                Producto.id,
+                Producto.codigo,
+                Producto.nombre,
+                Producto.stock_actual.label("stockActual"),
+                Producto.stock_minimo.label("stockMinimo"),
+            )
+            .where(low_stock_condition())
+            .order_by(Producto.nombre, Producto.id)
+        )
+        expiry = await self.session.execute(
+            select(
+                Lote.id.label("loteId"),
+                Producto.id.label("productoId"),
+                Producto.nombre.label("productoNombre"),
+                Lote.cantidad_actual.label("cantidadActual"),
+                Lote.fecha_vencimiento.label("fechaVencimiento"),
+            )
+            .join(Producto, Lote.id_producto == Producto.id)
+            .where(
+                Producto.activo.is_(True),
+                Lote.activo.is_(True),
+                Lote.cantidad_actual > 0,
+                Lote.fecha_vencimiento <= today.date() + timedelta(days=within_days),
+            )
+            .order_by(Lote.fecha_vencimiento, Lote.id)
+        )
+        data = {
+            "productosStockBajo": [dict(row) for row in low.mappings()],
+            "lotesPorVencer": [dict(row) for row in expiry.mappings()],
+            "diasAnticipacionVencimiento": within_days,
+        }
+        if role == "VIEWER":
+            return data
+        data["movimientosHoy"] = await self.session.scalar(
+            select(func.count())
+            .select_from(Movimiento)
+            .where(
+                Movimiento.fecha_movimiento >= today,
+                Movimiento.fecha_movimiento < today + timedelta(days=1),
+            )
+        )
+        own_requests = (
+            AlertaSistema.id_usuario_solicitante == user_id,
+            AlertaSistema.tipo.in_(["INGRESO_PENDIENTE", "DESPACHO_PENDIENTE"]),
+        )
+        counts = await self.session.execute(
+            select(AlertaSistema.estado, func.count().label("total"))
+            .where(
+                *own_requests,
+                AlertaSistema.created_at >= week_start,
+                AlertaSistema.created_at < week_start + timedelta(days=7),
+            )
+            .group_by(AlertaSistema.estado)
+        )
+        data["solicitudesSemana"] = {row.estado: row.total for row in counts}
+        latest = await self.session.execute(
+            select(
+                AlertaSistema.id,
+                AlertaSistema.tipo,
+                AlertaSistema.estado,
+                AlertaSistema.detalle,
+                AlertaSistema.created_at.label("fecha"),
+            )
+            .where(*own_requests)
+            .order_by(AlertaSistema.created_at.desc(), AlertaSistema.id.desc())
+            .limit(5)
+        )
+        data["ultimasSolicitudes"] = [dict(row) for row in latest.mappings()]
+        return data
