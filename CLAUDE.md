@@ -518,6 +518,12 @@ authorized each movement. Reportes downloads its exports from the backend; Karde
 over `meta.nextCursor`. Use
 `<DataTable>`, `<EmptyState>`, `<Skeleton>`, `<Select>` and `<ConfirmDialog>` (title,
 description, confirmLabel, destructive, loading — focuses Cancel first) for anything new.
+Dialogs use `<ModalHeader>` with `<ModalTitle>` / `<ModalDescription>` and put actions in
+`<ModalFooter>` as `<Button>` (outline for back/cancel, primary to confirm, destructive for
+reject/cancel/deactivate); multi-line fields use `<Textarea>` (same look as `<Input>`, live
+"n/500" counter with `maxLength`). `src/test/dialogConventions.test.ts` fails on a raw
+`<button>` inside `ModalFooter`, a raw `Dialog.Title`/`Dialog.Description`, or a raw
+`<textarea>` outside `components/ui`.
 The only Radix packages are `react-dialog` and `react-tabs`; unused dependencies were
 removed (2026-11-14), so check `package.json` before importing one.
 
