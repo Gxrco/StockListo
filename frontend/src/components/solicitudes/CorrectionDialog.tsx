@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import * as Dialog from "@radix-ui/react-dialog";
 import { api, ApiError } from "@/lib/api";
-import { Modal, ModalHeader, ModalBody } from "@/components/ui/Modal";
+import { Modal, ModalHeader, ModalBody, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { IngressWizardDialog } from "@/components/ingress/IngressWizardDialog";
@@ -27,7 +26,7 @@ export function CorrectionDialog({ id, onClose }: { id: string; onClose: () => v
           <AdjustmentForm lot={lot} writeOff={false} onClose={onClose} intro={<><p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {request.comentarioDevolucion}</p><p className="break-words">{line.productoNombre} · Lote {line.loteNombre ?? line.loteId}</p></>} correction={{ solicitudId: id, tipo: request.tipo === "DEVOLUCION" ? "DEVOLUCION" : "AJUSTE", cantidad: line.cantidad, motivo: line.motivo ?? "", detalle: line.descripcion ?? "", despachoId: request.despachoId ?? undefined, lineaId: line.despachoLineaId ?? undefined, cantidadRetornable: note.data?.data.lineas.find(l => l.id === line.despachoLineaId)?.cantidadRetornable }} />
   );
   return <Modal open onClose={onClose}>
-    <ModalHeader><Dialog.Title>Corregir solicitud</Dialog.Title><Dialog.Description>Envía una nueva versión para autorización.</Dialog.Description></ModalHeader>
+    <ModalHeader><ModalTitle>Corregir solicitud</ModalTitle><ModalDescription>Envía una nueva versión para autorización.</ModalDescription></ModalHeader>
     <ModalBody className="min-w-0 space-y-4">
       {error ? <div role="alert"><p>{error instanceof ApiError ? error.problem.detail : "No se pudo cargar la solicitud."}</p><Button onClick={() => { void query.refetch(); if (adjustment) void lots.refetch(); if (request?.tipo === "DEVOLUCION") void note.refetch(); }}>Reintentar</Button></div>
         : loading ? <Skeleton className="h-48" />

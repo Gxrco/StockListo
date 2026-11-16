@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import * as Dialog from "@radix-ui/react-dialog";
-import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
@@ -45,7 +44,7 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
     onError: error => toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo enviar la corrección."),
   });
   return <Modal open onClose={onClose} onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
-    <ModalHeader><Dialog.Title>Corregir solicitud de despacho</Dialog.Title><Dialog.Description>Modifica las cantidades y la presentación de cada producto.</Dialog.Description></ModalHeader>
+    <ModalHeader><ModalTitle>Corregir solicitud de despacho</ModalTitle><ModalDescription>Modifica las cantidades y la presentación de cada producto.</ModalDescription></ModalHeader>
     <ModalBody className="min-w-0 space-y-4">
       <p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {request.comentarioDevolucion}</p>
       <p className="text-sm text-gray-700">Los lotes se asignarán por FEFO al aprobar. Se descartan las selecciones manuales anteriores.</p>

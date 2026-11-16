@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+
+const sources = import.meta.glob<string>(
+  ["../pages/**/*.tsx", "../components/**/*.tsx", "!../components/ui/**"],
+  { query: "?raw", import: "default", eager: true },
+);
+
+describe("dialog design system conventions", () => {
+  it("checks the application sources", () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(0);
+  });
+
+  for (const [path, source] of Object.entries(sources)) {
+    it(`${path} uses shared titles, descriptions and footer buttons`, () => {
+      expect(source).not.toMatch(/<Dialog\.(?:Title|Description)\b/);
+      for (const footer of source.matchAll(/<ModalFooter\b[^>]*>([\s\S]*?)<\/ModalFooter\s*>/g)) {
+        expect(footer[1]).not.toMatch(/<button\b/);
+      }
+    });
+  }
+});

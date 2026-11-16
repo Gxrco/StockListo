@@ -1,3 +1,4 @@
+import { ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "react-router-dom";
@@ -134,8 +135,8 @@ export function Sidebar() {
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
           <Dialog.Content className="fixed inset-y-0 left-0 z-50 max-w-[calc(100%-2rem)] overflow-y-auto bg-[hsl(var(--panel))] data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left duration-200 motion-reduce:animate-none">
-            <Dialog.Title className="sr-only">Menú principal</Dialog.Title>
-            <Dialog.Description className="sr-only">Navega por las secciones de StockListo.</Dialog.Description>
+            <ModalTitle className="sr-only">Menú principal</ModalTitle>
+            <ModalDescription className="sr-only">Navega por las secciones de StockListo.</ModalDescription>
             <Dialog.Close asChild><button aria-label="Cerrar menú" type="button" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute right-2 top-2 rounded-btn p-2 bg-white"><X size={18} /></button></Dialog.Close>
             {navigation}
           </Dialog.Content>
