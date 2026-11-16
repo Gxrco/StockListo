@@ -53,6 +53,14 @@ export function ModalHeader({ children, className }: { children: React.ReactNode
   );
 }
 
+export function ModalTitle({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <Dialog.Title className={cn("text-lg font-semibold", className)}>{children}</Dialog.Title>;
+}
+
+export function ModalDescription({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <Dialog.Description className={cn("mt-3 text-sm text-gray-500", className)}>{children}</Dialog.Description>;
+}
+
 export function ModalBody({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8 md:py-10">

@@ -1,8 +1,7 @@
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart, Package, AlertTriangle } from "lucide-react";
-import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalAdd, decimalMul, formatDate } from "@/lib/formatters";
@@ -131,8 +130,8 @@ function ProductDialog({ product, cartId, onClose }: Props) {
             <Package size={18} className="text-[hsl(var(--primary))]" />
           </div>
           <div>
-            <Dialog.Title className="text-base font-semibold text-gray-800">{product.nombre}</Dialog.Title>
-            <Dialog.Description className="text-xs text-gray-400">{product.codigo} · {product.categoria?.nombre}</Dialog.Description>
+            <ModalTitle>{product.nombre}</ModalTitle>
+            <ModalDescription>{product.codigo} · {product.categoria?.nombre}</ModalDescription>
           </div>
         </div>
       </ModalHeader>

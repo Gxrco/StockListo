@@ -1,5 +1,4 @@
 import { AdjustmentForm } from "./AdjustmentForm";
-import * as Dialog from "@radix-ui/react-dialog";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
@@ -7,7 +6,7 @@ import { currency, decimalMul, formatDate, formatDateTime } from "@/lib/formatte
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip } from "@/components/ui/StatusChip";
-import { Modal, ModalBody, ModalHeader, ModalFooter } from "@/components/ui/Modal";
+import { Modal, ModalBody, ModalHeader, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
@@ -47,7 +46,7 @@ export function LotPanel({ product, onClose }: { product: { id: string; nombre: 
   });
   const renderActions = (l: Lot) => <div className="flex flex-wrap gap-3">{admin && <Button type="button" variant="ghost" size="sm" onClick={() => { setAdjusting(null); setEditing(l); }}>Editar lote</Button>}<Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: false }); }}>Ajustar</Button>{l.estadoLote === "VENCIDO" && l.cantidadActual > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: true }); }}>Dar de baja</Button>}</div>;
   return <Modal open onClose={onClose}>
-    <ModalHeader><Dialog.Title className="text-lg font-semibold">Lotes de {product.nombre}</Dialog.Title><Dialog.Description className="text-sm text-gray-500">Historial y estado de los lotes del producto.</Dialog.Description></ModalHeader>
+    <ModalHeader><ModalTitle>Lotes de {product.nombre}</ModalTitle><ModalDescription>Historial y estado de los lotes del producto.</ModalDescription></ModalHeader>
     <ModalBody>
       <DataTable mobileCard={l => <div className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-semibold">{l.proveedorNombre ?? "Sin proveedor"}</h3><StatusChip {...states[l.estadoLote]} /></div>
@@ -86,7 +85,7 @@ export function LotPanel({ product, onClose }: { product: { id: string; nombre: 
         e.preventDefault();
         mutation.mutate({ id: editing.id, data: { fechaVencimiento: editing.fechaVencimiento || null, numeroFactura: editing.numeroFactura || null, descripcion: editing.descripcion || null, activo: editing.activo } });
       }}>
-        <ModalHeader><Dialog.Title>Editar lote</Dialog.Title><Dialog.Description>Actualiza los datos de este lote.</Dialog.Description></ModalHeader>
+        <ModalHeader><ModalTitle>Editar lote</ModalTitle><ModalDescription>Actualiza los datos de este lote.</ModalDescription></ModalHeader>
         <ModalBody className="space-y-4">
         <Input label="Fecha de vencimiento" type="date" value={editing.fechaVencimiento ?? ""} onChange={e => setEditing({ ...editing, fechaVencimiento: e.target.value })} />
         <Input label="Número de factura" maxLength={60} value={editing.numeroFactura ?? ""} onChange={e => setEditing({ ...editing, numeroFactura: e.target.value })} />

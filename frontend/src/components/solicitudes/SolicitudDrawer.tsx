@@ -1,8 +1,7 @@
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Modal, ModalHeader, ModalBody } from "@/components/ui/Modal";
+import { Modal, ModalHeader, ModalBody, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { DataTable } from "@/components/ui/DataTable";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -28,8 +27,8 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
     : userId === detail?.resolutorId ? detail.resolutorNombre ?? authorName(userId) : authorName(userId);
   return <Modal open onClose={onClose} className="inset-y-0 left-auto right-0 w-full md:max-w-5xl">
     <ModalHeader>
-      <Dialog.Title className="text-xl font-bold text-gray-800">{detail?.referencia ?? "Detalle de solicitud"}</Dialog.Title>
-      <Dialog.Description className="text-sm text-gray-600">Consulta los datos y las versiones de la solicitud.</Dialog.Description>
+      <ModalTitle>{detail?.referencia ?? "Detalle de solicitud"}</ModalTitle>
+      <ModalDescription>Consulta los datos y las versiones de la solicitud.</ModalDescription>
     </ModalHeader>
     <ModalBody className="min-w-0 space-y-6 [&_th]:text-gray-600 [&_.text-gray-400]:text-gray-600 [&_.text-gray-500]:text-gray-600">
       {query.isLoading ? <div role="status" aria-label="Cargando solicitud" className="space-y-4"><Skeleton className="h-24" /><Skeleton className="h-48" /></div>

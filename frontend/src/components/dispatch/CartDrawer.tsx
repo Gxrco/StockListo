@@ -1,3 +1,4 @@
+import { ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X, ShoppingCart, AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -37,13 +38,12 @@ function CartLine({ item, cartId, onRemoved, onError }: {
         </div>
         <div className="text-right shrink-0">
           <p className="text-sm font-semibold text-gray-800">{currency(costoLinea)}</p>
-          <button
+          <Button variant="destructive" loading={removeMutation.isPending} size="sm"
             onClick={() => removeMutation.mutate()}
             disabled={removeMutation.isPending}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] text-gray-400 hover:text-red-600 transition-colors mt-0.5"
           >
             Quitar
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -156,7 +156,7 @@ export function CartDrawer({ open, onClose }: Props) {
           <div className="shrink-0 flex flex-wrap items-center justify-between px-5 py-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <ShoppingCart size={16} className="text-[hsl(var(--primary))]" />
-              <Dialog.Title className="text-sm font-semibold text-gray-800">Carrito de despacho</Dialog.Title>
+              <ModalTitle>Carrito de despacho</ModalTitle>
               {items.length > 0 && (
                 <span className="text-[11px] font-bold bg-[hsl(var(--primary))] text-white rounded-full px-1.5 py-0.5 leading-none">
                   {items.length}
@@ -175,7 +175,7 @@ export function CartDrawer({ open, onClose }: Props) {
 
           {/* Items */}
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 space-y-2" data-testid="cart-body">
-          <Dialog.Description className=" text-xs text-gray-500">Revisa las cantidades y los lotes antes de confirmar.</Dialog.Description>
+          <ModalDescription>Revisa las cantidades y los lotes antes de confirmar.</ModalDescription>
           {cartError && <p role="alert" className=" text-sm text-red-600">{cartError instanceof ApiError ? cartError.problem.detail : "No se pudo verificar el carrito."}</p>}
             {items.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-center">
@@ -210,13 +210,12 @@ export function CartDrawer({ open, onClose }: Props) {
               <label className="block text-sm">Observaciones
                 <textarea maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} className="mt-1 block w-full border rounded-btn p-2 text-base md:text-sm pointer-coarse:min-h-11" />
               </label>
-              <button
+              <Button variant="destructive" loading={resetMutation.isPending} className="w-full" size="sm"
                 onClick={() => resetMutation.mutate()}
                 disabled={resetMutation.isPending || checkoutMutation.isPending}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-full text-xs text-gray-400 hover:text-red-600 transition-colors py-1"
               >
                 Vaciar carrito
-              </button>
+              </Button>
             </div>}
           </div>
 

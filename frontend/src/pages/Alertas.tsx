@@ -13,8 +13,7 @@ import { toast } from "@/components/ui/Toast";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
-import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
-import * as Dialog from "@radix-ui/react-dialog";
+import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { ReturnDialog } from "@/components/solicitudes/ReturnDialog";
 
 type Alert = {
@@ -284,14 +283,14 @@ export default function Alertas() {
     <div className="space-y-4">
       {returnId && <ReturnDialog alertId={returnId} onClose={() => setReturnId(null)} />}
       <Modal open={!!rejectId} onClose={() => setRejectId(null)} onSubmit={event => { event.preventDefault(); if (rejectId && reason.trim()) rejectMut.mutate(rejectId); }}>
-        <ModalHeader><Dialog.Title>Rechazar solicitud</Dialog.Title><Dialog.Description>Indica el motivo para el solicitante.</Dialog.Description></ModalHeader>
+        <ModalHeader><ModalTitle>Rechazar solicitud</ModalTitle><ModalDescription>Indica el motivo para el solicitante.</ModalDescription></ModalHeader>
         <ModalBody><label htmlFor="reject-reason">Motivo obligatorio</label><textarea id="reject-reason" maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm block w-full border p-3" /></ModalBody>
-        <ModalFooter><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" type="button" onClick={() => setRejectId(null)}>Volver</button><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" type="submit" disabled={!reason.trim() || rejectMut.isPending}>Confirmar rechazo</button></ModalFooter>
+        <ModalFooter><Button variant="outline" type="button" onClick={() => setRejectId(null)}>Volver</Button><Button variant="destructive" loading={rejectMut.isPending} type="submit" disabled={!reason.trim() || rejectMut.isPending}>Confirmar rechazo</Button></ModalFooter>
       </Modal>
       <Modal open={!!approveId} onClose={() => setApproveId(null)}>
-        <ModalHeader><Dialog.Title>Aprobar solicitud</Dialog.Title><Dialog.Description>Revisa los cambios antes de ejecutar la operación. La disponibilidad se valida nuevamente al aprobar.{userId && approvalPreview.data?.data.solicitante.id === userId && <span className="mt-2 block font-medium text-amber-900">Estás aprobando tu propia solicitud; quedará marcada como autoaprobada.</span>}</Dialog.Description></ModalHeader>
+        <ModalHeader><ModalTitle>Aprobar solicitud</ModalTitle><ModalDescription>Revisa los cambios antes de ejecutar la operación. La disponibilidad se valida nuevamente al aprobar.{userId && approvalPreview.data?.data.solicitante.id === userId && <span className="mt-2 block font-medium text-amber-900">Estás aprobando tu propia solicitud; quedará marcada como autoaprobada.</span>}</ModalDescription></ModalHeader>
         <ModalBody>{approveId && <RequestDetail id={approveId} />}</ModalBody>
-        <ModalFooter><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setApproveId(null)}>Volver</button><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={approvalPreview.isPending || !!approvalPreview.error || approvalPreview.data?.data.previewDisponible === false || approvalPreview.data?.data.preview?.ejecutable === false || approveMut.isPending} onClick={() => approveId && approveMut.mutate(approveId)}>Confirmar aprobación</button></ModalFooter>
+        <ModalFooter><Button variant="outline" onClick={() => setApproveId(null)}>Volver</Button><Button variant="primary" loading={approveMut.isPending} disabled={approvalPreview.isPending || !!approvalPreview.error || approvalPreview.data?.data.previewDisponible === false || approvalPreview.data?.data.preview?.ejecutable === false || approveMut.isPending} onClick={() => approveId && approveMut.mutate(approveId)}>Confirmar aprobación</Button></ModalFooter>
       </Modal>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -1,4 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import { Button } from "@/components/ui/Button";
 import { LotPanel } from "@/components/inventory/LotPanel";
 import { useAuthStore } from "@/stores/authStore";
 import { Select } from "@/components/ui/Select";
@@ -14,7 +14,7 @@ import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import { currency } from "@/lib/formatters";
 import { toast } from "@/components/ui/Toast";
-import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { IngressWizardDialog } from "@/components/ingress/IngressWizardDialog";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 const STATUS_OPTIONS = [
@@ -174,9 +174,9 @@ export default function Inventario() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setShowCreate(true)}>Crear el primero</button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <>
+        <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <>
                   <div className="flex flex-wrap items-center gap-1 justify-end">
-                    <button onClick={() => setLotProduct(p)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-[hsl(var(--primary))] px-2">Lotes</button>
+                    <Button variant="outline" size="sm" onClick={() => setLotProduct(p)}>Lotes</Button>
                     <button onClick={() => navigate(`/kardex/${p.id}`)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-[hsl(var(--primary))] hover:underline font-medium px-2">
                       Kardex
                     </button>
@@ -193,8 +193,8 @@ export default function Inventario() {
       {/* Create modal */}
       <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }} onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
         <ModalHeader>
-          <Dialog.Title className="text-base font-semibold text-gray-800">Nuevo producto</Dialog.Title>
-          <Dialog.Description className="text-xs text-gray-400 mt-0.5">Define las características del producto</Dialog.Description>
+          <ModalTitle>Nuevo producto</ModalTitle>
+          <ModalDescription>Define las características del producto</ModalDescription>
         </ModalHeader>
         <ModalBody>
             <div className="space-y-4">
@@ -221,12 +221,12 @@ export default function Inventario() {
             </div>
           </ModalBody>
           <ModalFooter>
-            <button type="button" onClick={() => { setShowCreate(false); createForm.reset(); }} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
+            <Button variant="outline" type="button" onClick={() => { setShowCreate(false); createForm.reset(); }}>
               Cancelar
-            </button>
-            <button type="submit" disabled={createMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
+            </Button>
+            <Button variant="primary" loading={createMut.isPending} type="submit" disabled={createMut.isPending}>
               {createMut.isPending ? "Creando..." : "Crear producto"}
-            </button>
+            </Button>
           </ModalFooter>
 
       </Modal>
@@ -234,8 +234,8 @@ export default function Inventario() {
       {/* Edit modal */}
       <Modal open={!!editing} onClose={() => setEditing(null)} onSubmit={editForm.handleSubmit((d) => editMut.mutate({ id: editing.id, data: d }))}>
         <ModalHeader>
-          <Dialog.Title className="text-base font-semibold text-gray-800">Editar: {editing?.nombre ?? ""}</Dialog.Title>
-          <Dialog.Description className="text-xs text-gray-400 mt-0.5 font-mono">{editing?.codigo}</Dialog.Description>
+          <ModalTitle>Editar: {editing?.nombre ?? ""}</ModalTitle>
+          <ModalDescription className="font-mono">{editing?.codigo}</ModalDescription>
         </ModalHeader>
         <ModalBody>
             <div className="space-y-4">
@@ -259,12 +259,12 @@ export default function Inventario() {
             </div>
           </ModalBody>
           <ModalFooter>
-            <button type="button" onClick={() => setEditing(null)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-btn transition-colors">
+            <Button variant="outline" type="button" onClick={() => setEditing(null)}>
               Cancelar
-            </button>
-            <button type="submit" disabled={editMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium bg-[hsl(var(--primary))] hover:bg-[hsl(var(--primary)/0.9)] text-white rounded-btn transition-colors disabled:opacity-50">
+            </Button>
+            <Button variant="primary" loading={editMut.isPending} type="submit" disabled={editMut.isPending}>
               {editMut.isPending ? "Guardando..." : "Guardar cambios"}
-            </button>
+            </Button>
           </ModalFooter>
 
       </Modal>

@@ -1,5 +1,4 @@
-import * as Dialog from "@radix-ui/react-dialog";
-import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
+import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
@@ -42,7 +41,7 @@ export function AdjustmentForm({ lot, writeOff, onClose, correction, intro }: { 
     onError: e => { setConfirm(false); toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo registrar el ajuste"); },
   });
   return <Modal open onClose={onClose} onSubmit={e => { e.preventDefault(); if (cantidad !== 0) setConfirm(true); }}>
-    <ModalHeader><Dialog.Title className="font-semibold">{returning ? "Corregir devolución" : writeOff ? "Dar de baja lote vencido" : "Ajustar lote"}</Dialog.Title><Dialog.Description>Revisa la cantidad y el motivo antes de confirmar.</Dialog.Description></ModalHeader>
+    <ModalHeader><ModalTitle>{returning ? "Corregir devolución" : writeOff ? "Dar de baja lote vencido" : "Ajustar lote"}</ModalTitle><ModalDescription>Revisa la cantidad y el motivo antes de confirmar.</ModalDescription></ModalHeader>
     <ModalBody className="space-y-4">
     {intro}
     <p>Actual: {lot.cantidadActual} unidades. Resultado: {lot.cantidadActual + cantidad} unidades.</p>
