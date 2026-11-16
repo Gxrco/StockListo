@@ -5,6 +5,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Sidebar } from "./Sidebar";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps the desktop sidebar at viewport height with scrollable navigation", () => {
+  render(<MemoryRouter><Sidebar /></MemoryRouter>);
+  const nav = screen.getByRole("navigation", { name: "Navegación principal" });
+  const aside = nav.closest("aside");
+  expect(aside).toHaveClass("sticky", "top-0", "h-screen", "supports-[height:100dvh]:h-dvh");
+  expect(aside).not.toHaveClass("min-h-screen");
+  expect(nav).toHaveClass("flex-1", "min-h-0", "overflow-y-auto");
+  expect(aside?.firstElementChild).toHaveClass("shrink-0");
+});
+
 it("uses lg for persistent navigation and traps focus in the drawer, closing on navigation", async () => {
   render(<MemoryRouter><Sidebar /></MemoryRouter>);
   const navs = screen.getAllByRole("navigation", { name: "Navegación principal" });
@@ -13,6 +24,8 @@ it("uses lg for persistent navigation and traps focus in the drawer, closing on 
   expect(trigger.closest("header")).toHaveClass("lg:hidden");
   await userEvent.click(trigger);
   const drawer = screen.getByRole("dialog", { name: "Menú principal" });
+  expect(drawer).toHaveClass("inset-y-0", "overflow-y-auto");
+  expect(within(drawer).getByRole("navigation")).toHaveClass("min-h-0", "overflow-y-auto");
   const close = within(drawer).getByRole("button", { name: "Cerrar menú" });
   expect(close).toHaveFocus();
   await userEvent.tab({ shift: true });

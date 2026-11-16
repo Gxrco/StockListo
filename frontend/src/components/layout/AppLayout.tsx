@@ -38,7 +38,7 @@ export function AppLayout() {
   return (
     <div className="flex flex-col lg:flex-row min-h-screen bg-white">
       <Sidebar />
-      <main className="min-w-0 flex-1 overflow-auto bg-white">
+      <main className="min-w-0 flex-1 bg-white">
         <div className="mx-auto max-w-[1280px] p-5 lg:p-6">
           <Outlet />
         </div>
