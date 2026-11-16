@@ -1,3 +1,4 @@
+import { Textarea } from "@/components/ui/Textarea";
 import { ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -207,9 +208,7 @@ export function CartDrawer({ open, onClose }: Props) {
               <label className="block text-sm">Destino (obligatorio)
                 <input required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} className="mt-1 block w-full border rounded-btn p-2 text-base md:text-sm pointer-coarse:min-h-11" />
               </label>
-              <label className="block text-sm">Observaciones
-                <textarea maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} className="mt-1 block w-full border rounded-btn p-2 text-base md:text-sm pointer-coarse:min-h-11" />
-              </label>
+              <Textarea label="Observaciones" maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} />
               <Button variant="destructive" loading={resetMutation.isPending} className="w-full" size="sm"
                 onClick={() => resetMutation.mutate()}
                 disabled={resetMutation.isPending || checkoutMutation.isPending}

@@ -1,3 +1,4 @@
+import { Textarea } from "@/components/ui/Textarea";
 import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -51,7 +52,7 @@ export function AdjustmentForm({ lot, writeOff, onClose, correction, intro }: { 
       { value: "CONTEO", label: "Conteo físico" }, { value: "DANO", label: "Daño" }, { value: "PERDIDA", label: "Pérdida" }, { value: "VENCIMIENTO", label: "Vencimiento" }, { value: "OTRO", label: "Otro" },
     ]} />}
     </div>
-    {!returning && <label className="block">Detalle<textarea className="block w-full border rounded p-2 text-base md:text-sm pointer-coarse:min-h-11" maxLength={400} value={detalle} onChange={e => setDetalle(e.target.value)} /></label>}
+    {!returning && <Textarea label="Detalle" maxLength={400} value={detalle} onChange={e => setDetalle(e.target.value)} />}
     {correction && <Input label="Comentario de la corrección (opcional)" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
     </ModalBody>
     <ModalFooter><Button type="submit" disabled={!cantidad || mutation.isPending}>{correction ? "Enviar corrección" : "Registrar ajuste"}</Button>

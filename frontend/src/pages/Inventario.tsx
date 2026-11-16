@@ -1,3 +1,4 @@
+import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
 import { LotPanel } from "@/components/inventory/LotPanel";
 import { useAuthStore } from "@/stores/authStore";
@@ -215,9 +216,7 @@ export default function Inventario() {
               <FieldRow label="Stock mínimo (alerta)" error={createForm.formState.errors.stockMinimo?.message}>
                 <input {...createForm.register("stockMinimo", { valueAsNumber: true })} type="number" inputMode="numeric" min="0" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
               </FieldRow>
-              <FieldRow label="Descripción (opcional)">
-                <textarea {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full px-3 py-2 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)] resize-none"/>
-              </FieldRow>
+              <Textarea label="Descripción (opcional)" {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." />
             </div>
           </ModalBody>
           <ModalFooter>
@@ -253,9 +252,7 @@ export default function Inventario() {
                   <input {...editForm.register("stockMinimo", { valueAsNumber: true })} type="number" inputMode="numeric" min="0" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
                 </FieldRow>
               </div>
-              <FieldRow label="Descripción">
-                <textarea {...editForm.register("descripcion")} rows={2} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full px-3 py-2 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)] resize-none"/>
-              </FieldRow>
+              <Textarea label="Descripción" {...editForm.register("descripcion")} rows={2} />
             </div>
           </ModalBody>
           <ModalFooter>

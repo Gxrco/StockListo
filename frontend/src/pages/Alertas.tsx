@@ -1,3 +1,4 @@
+import { Textarea } from "@/components/ui/Textarea";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button } from "@/components/ui/Button";
 import { useState, useEffect } from "react";
@@ -284,7 +285,7 @@ export default function Alertas() {
       {returnId && <ReturnDialog alertId={returnId} onClose={() => setReturnId(null)} />}
       <Modal open={!!rejectId} onClose={() => setRejectId(null)} onSubmit={event => { event.preventDefault(); if (rejectId && reason.trim()) rejectMut.mutate(rejectId); }}>
         <ModalHeader><ModalTitle>Rechazar solicitud</ModalTitle><ModalDescription>Indica el motivo para el solicitante.</ModalDescription></ModalHeader>
-        <ModalBody><label htmlFor="reject-reason">Motivo obligatorio</label><textarea id="reject-reason" maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm block w-full border p-3" /></ModalBody>
+        <ModalBody><Textarea label="Motivo obligatorio" id="reject-reason" maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} /></ModalBody>
         <ModalFooter><Button variant="outline" type="button" onClick={() => setRejectId(null)}>Volver</Button><Button variant="destructive" loading={rejectMut.isPending} type="submit" disabled={!reason.trim() || rejectMut.isPending}>Confirmar rechazo</Button></ModalFooter>
       </Modal>
       <Modal open={!!approveId} onClose={() => setApproveId(null)}>

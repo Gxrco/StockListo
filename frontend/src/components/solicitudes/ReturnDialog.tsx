@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { Textarea } from "@/components/ui/Textarea";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -7,7 +8,6 @@ import { toast } from "@/components/ui/Toast";
 
 export function ReturnDialog({ alertId, onClose }: { alertId: string; onClose: () => void }) {
   const [comentario, setComentario] = useState("");
-  const inputId = useId();
   const qc = useQueryClient();
   const mutation = useMutation({
     mutationFn: () => api.post(`/alerts/${alertId}/return`, { comentario: comentario.trim() }),
@@ -20,9 +20,7 @@ export function ReturnDialog({ alertId, onClose }: { alertId: string; onClose: (
   return <Modal open onClose={() => { if (!mutation.isPending) onClose(); }} onSubmit={event => { event.preventDefault(); if (comentario.trim()) mutation.mutate(); }}>
     <ModalHeader><ModalTitle>Devolver para corrección</ModalTitle><ModalDescription>Indica qué debe corregir el solicitante antes de volver a enviarla.</ModalDescription></ModalHeader>
     <ModalBody className="space-y-4">
-        <label htmlFor={inputId} className="block text-sm font-medium text-gray-800">Comentario obligatorio</label>
-        <textarea id={inputId} required maxLength={500} rows={5} value={comentario} onChange={e => setComentario(e.target.value)} className="block w-full rounded-btn border p-3 text-base md:text-sm pointer-coarse:min-h-11" />
-        <p className="text-xs text-gray-600">{comentario.length}/500 caracteres</p>
+        <Textarea label="Comentario obligatorio" required maxLength={500} rows={5} value={comentario} onChange={e => setComentario(e.target.value)} />
     </ModalBody>
     <ModalFooter><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button><Button type="submit" loading={mutation.isPending} disabled={!comentario.trim()}>Confirmar devolución</Button></ModalFooter>
   </Modal>;

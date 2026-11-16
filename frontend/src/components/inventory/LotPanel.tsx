@@ -1,3 +1,4 @@
+import { Textarea } from "@/components/ui/Textarea";
 import { AdjustmentForm } from "./AdjustmentForm";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -89,7 +90,7 @@ export function LotPanel({ product, onClose }: { product: { id: string; nombre: 
         <ModalBody className="space-y-4">
         <Input label="Fecha de vencimiento" type="date" value={editing.fechaVencimiento ?? ""} onChange={e => setEditing({ ...editing, fechaVencimiento: e.target.value })} />
         <Input label="Número de factura" maxLength={60} value={editing.numeroFactura ?? ""} onChange={e => setEditing({ ...editing, numeroFactura: e.target.value })} />
-        <label className="block">Descripción<textarea className="block w-full border rounded p-2 text-base md:text-sm pointer-coarse:min-h-11" maxLength={255} value={editing.descripcion ?? ""} onChange={e => setEditing({ ...editing, descripcion: e.target.value })} /></label>
+        <Textarea label="Descripción" maxLength={255} value={editing.descripcion ?? ""} onChange={e => setEditing({ ...editing, descripcion: e.target.value })} />
         <label className="flex items-center gap-2 pointer-coarse:min-h-11"><input type="checkbox" className="pointer-coarse:h-6 pointer-coarse:w-6" checked={editing.activo} onChange={e => setEditing({ ...editing, activo: e.target.checked })} /> Lote activo</label>
         <p className="text-sm text-gray-500">Desmarca para desactivar; marca para reactivar el lote.</p>
         </ModalBody>
