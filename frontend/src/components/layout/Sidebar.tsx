@@ -56,9 +56,9 @@ export function Sidebar() {
     return () => media?.removeEventListener("change", closeOnDesktop);
   }, []);
   const navigation = (
-    <aside className="flex flex-col w-60 min-h-screen shrink-0 bg-[hsl(var(--panel))] border-r border-[hsl(var(--border))] py-5 px-3">
+    <aside className="sticky top-0 flex flex-col w-60 h-screen supports-[height:100dvh]:h-dvh shrink-0 bg-[hsl(var(--panel))] border-r border-[hsl(var(--border))] py-5 px-3">
       {/* Logo */}
-      <div className="px-3 mb-7 flex items-center gap-2">
+      <div className="px-3 mb-7 flex shrink-0 items-center gap-2">
         <div className="grid h-8 w-8 place-items-center rounded-[0.65rem] bg-[hsl(var(--primary))] text-white">
           <ShieldCheck size={17} />
         </div>
@@ -66,7 +66,7 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav aria-label="Navegación principal" className="flex-1 space-y-6">
+      <nav aria-label="Navegación principal" className="flex-1 min-h-0 overflow-y-auto space-y-6">
         {NAV_SECTIONS.map((section) => ({ ...section,
           items: section.items.filter((item) => !item.roles || (user && item.roles.includes(user.rol))),
         })).filter((section) => section.items.length > 0).map((section) => (
@@ -109,7 +109,7 @@ export function Sidebar() {
 
       {/* User + Logout */}
       {user && (
-        <div className="border-t border-[hsl(var(--border))] pt-4 px-2">
+        <div className="shrink-0 border-t border-[hsl(var(--border))] pt-4 px-2">
           <div className="rounded-card bg-white border border-[hsl(var(--border))] p-3 shadow-[0_8px_24px_rgba(15,23,42,0.05)]">
           <p className="text-xs font-semibold text-gray-800 truncate">{user.nombre}</p>
           <p className="text-[11px] text-gray-400 truncate">{user.email}</p>
