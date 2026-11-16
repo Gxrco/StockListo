@@ -11,7 +11,8 @@ describe("dialog design system conventions", () => {
   });
 
   for (const [path, source] of Object.entries(sources)) {
-    it(`${path} uses shared titles, descriptions and footer buttons`, () => {
+    it(`${path} uses shared titles, descriptions, footer buttons and textareas`, () => {
+      expect(source).not.toMatch(/<textarea\b/);
       expect(source).not.toMatch(/<Dialog\.(?:Title|Description)\b/);
       for (const footer of source.matchAll(/<ModalFooter\b[^>]*>([\s\S]*?)<\/ModalFooter\s*>/g)) {
         expect(footer[1]).not.toMatch(/<button\b/);

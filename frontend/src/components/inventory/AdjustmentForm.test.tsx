@@ -20,7 +20,7 @@ it("confirms write-off using all current units and expiry reason", async () => {
   expect(screen.getByLabelText("Motivo")).toHaveValue("VENCIMIENTO");
   fireEvent.click(screen.getByRole("button", { name: "Registrar ajuste" }));
   expect(api.post).not.toHaveBeenCalled();
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar ajuste" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Confirmar ajuste" })).getByRole("button", { name: "Confirmar ajuste" }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/ajustes", { loteId: "lot", cantidad: -5, motivo: "VENCIMIENTO", detalle: null }));
   await waitFor(() => expect(close).toHaveBeenCalled());
 });
@@ -31,7 +31,7 @@ it("shows operator request feedback", async () => {
   fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "CONTEO" } });
   fireEvent.change(screen.getByLabelText("Detalle"), { target: { value: "Conteo nuevo" } });
   fireEvent.click(screen.getByRole("button", { name: "Registrar ajuste" }));
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar ajuste" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Confirmar ajuste" })).getByRole("button", { name: "Confirmar ajuste" }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Solicitud enviada"));
   expect(api.post).toHaveBeenCalledWith("/ajustes", { loteId: "lot", cantidad: 2, motivo: "CONTEO", detalle: "Conteo nuevo" });
 });

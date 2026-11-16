@@ -31,7 +31,12 @@ it("expands detail and requires a rejection reason", async () => {
   fireEvent.click(screen.getByText("Rechazar"));
   const confirm = screen.getByText("Confirmar rechazo");
   expect(confirm).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Motivo obligatorio"), { target: { value: "  Revisar destino  " } });
+  const reason = screen.getByLabelText("Motivo obligatorio");
+  expect(reason).toBeRequired();
+  expect(reason).toHaveAttribute("maxlength", "500");
+  expect(screen.getByText("0/500")).toHaveAttribute("aria-live", "polite");
+  fireEvent.change(reason, { target: { value: "  Revisar destino  " } });
+  expect(screen.getByText("19/500")).toBeInTheDocument();
   fireEvent.click(confirm);
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/alerts/request/reject", { motivo: "Revisar destino" }));
 });
