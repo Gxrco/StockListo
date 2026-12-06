@@ -10,7 +10,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Search, Plus, Pencil, PackageMinus, ArrowDownToLine } from "lucide-react";
+import { Search, Plus, Pencil, PackageMinus, PackagePlus, ArrowDownToLine } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import { currency } from "@/lib/formatters";
@@ -21,6 +21,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 const STATUS_OPTIONS = [
     { value: "", label: "Todos" },
     { value: "active", label: "Activos" },
+    { value: "inactive", label: "Inactivos" },
     { value: "low", label: "Bajo stock" },
     { value: "out", label: "Sin stock" },
 ];
@@ -127,6 +128,14 @@ export default function Inventario() {
         },
         onError: (e) => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo desactivar"),
     });
+    const reactivateMut = useMutation({
+        mutationFn: (id: string) => api.patch(`/products/${id}`, { activo: true }),
+        onSuccess: () => {
+            qc.invalidateQueries({ queryKey: ["products"] });
+            toast.success("Producto reactivado");
+        },
+        onError: (e) => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo reactivar"),
+    });
     function openEdit(p: any) {
         setEditing(p);
         editForm.reset({
@@ -186,6 +195,9 @@ export default function Inventario() {
                     </button>}
                     {rol === "ADMIN" && p.stockActual === 0 && p.activo && (<button onClick={() => deactivateMut.mutate(p.id)} disabled={deactivateMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors" title="Desactivar">
                         <PackageMinus size={13}/>
+                      </button>)}
+                    {rol === "ADMIN" && !p.activo && (<button onClick={() => reactivateMut.mutate(p.id)} disabled={reactivateMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-[hsl(var(--primary))] rounded hover:bg-gray-100 transition-colors" title="Reactivar" aria-label="Reactivar">
+                        <PackagePlus size={13}/>
                       </button>)}
                   </div>
                 </> }]}/>

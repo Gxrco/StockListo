@@ -582,7 +582,8 @@ container installs `node_modules` at image build time.
 | `/alertas`, `/reportes`, `/usuarios`, `/configuracion` | ✅ | ❌ | ❌ |
 
 Inside open pages, controls follow the backend guards: Inventario hides create, edit and
-ingress for VIEWER and deactivate for non-ADMIN; Ingreso shows the movement history to
+ingress for VIEWER and deactivate / reactivate (filter "Inactivos", `status=inactive`) for
+non-ADMIN; Ingreso shows the movement history to
 ADMIN only and points operators to `/mis-solicitudes`, where they follow their own
 requests (`GET /alerts/mine`).
 
@@ -653,7 +654,7 @@ the guards), an inactive account is logged out.
 
 ## Backend — pytest (`backend/tests/`)
 
-396 tests (2026-11-15) in `api/` (one file per router area, RBAC matrix, list paging),
+402 tests (2026-12-06) in `api/` (one file per router area, RBAC matrix, list paging),
 `services/` (ingress, dispatch, lot selection, approval, adjustments, lock order),
 `repositories/`, `core/` (policy), `tasks/` (alert evaluations, expiry), `migrations/`
 (the `0010` JSON → tables conversion) and `test_harness.py`. No markers, no skips.
