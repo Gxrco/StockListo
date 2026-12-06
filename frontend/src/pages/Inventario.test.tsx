@@ -33,3 +33,23 @@ it("keeps phone stock and actions visible, pages and resets for filters", async 
   expect(screen.getByRole("button", { name: "Crear producto" }).closest("form")).toContainElement(screen.getByRole("spinbutton"));
   expect(screen.getByRole("spinbutton")).toHaveAttribute("inputmode", "numeric");
 });
+it.each(["ADMIN", "OPERATOR"] as const)("only lets ADMIN reactivate an inactive product (%s)", async rol => {
+  vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  useAuthStore.setState({ user: { id: "user", nombre: "Ana", email: "ana@test.dev", rol } });
+  const get = vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : {
+    data: [{ id: "inactive", nombre: "Producto inactivo", codigo: "P-1", activo: false, stockActual: 0, stockMinimo: 1 }], meta: { total: 1 },
+  });
+  const patch = vi.spyOn(api, "patch").mockResolvedValue({ data: { id: "inactive", activo: true } });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><Inventario /></MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText("Producto inactivo")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Inactivos" }));
+  await waitFor(() => expect(get).toHaveBeenCalledWith("/products?q=&page=1&perPage=50&status=inactive"));
+  expect(await screen.findByText("Producto inactivo")).toBeInTheDocument();
+  if (rol === "ADMIN") {
+    fireEvent.click(screen.getByRole("button", { name: "Reactivar" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith("/products/inactive", { activo: true }));
+  } else {
+    expect(screen.queryByRole("button", { name: "Reactivar" })).not.toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+  }
+});

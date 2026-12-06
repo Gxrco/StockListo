@@ -48,6 +48,8 @@ class ProductoRepository(BaseRepository[Producto]):
             stmt = stmt.where(Producto.id_categoria == categoria_id)
         if status == "active":
             stmt = stmt.where(Producto.activo.is_(True))
+        elif status == "inactive":
+            stmt = stmt.where(Producto.activo.is_(False))
         elif status == "available":
             stmt = stmt.where(Producto.activo.is_(True), Producto.stock_actual > 0)
         elif status == "low":

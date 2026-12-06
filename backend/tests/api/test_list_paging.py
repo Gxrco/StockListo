@@ -296,6 +296,19 @@ async def test_catalogue_search_limit_and_product_code_or_name(client, uow, as_u
         assert {row["id"] for row in found["data"]} == {str(by_code.id), str(by_name.id)}
 
 
+async def test_products_inactive_status_filter(client, uow, as_user, admin_user):
+    _, inactive = await products(uow, 2)
+    inactive.activo = False
+    await uow.commit()
+    as_user(admin_user)
+    response = await client.get("/api/v1/products", params={"status": "inactive"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [row["id"] for row in body["data"]] == [str(inactive.id)]
+    assert all(row["activo"] is False for row in body["data"])
+    assert body["meta"]["total"] == 1
+
+
 async def test_request_lists_skip_history_lines_and_details_keep_all_versions(
     client, uow, as_user, admin_user, operator_user
 ):
