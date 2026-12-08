@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -30,6 +30,14 @@ it("shows requested boxes separately from resolved units and lot packaging", asy
   fireEvent.click(details);
   expect(screen.queryByText(/Fact\. FAC-001/)).not.toBeInTheDocument();
 });
+it.each([1, 3])("uses singular or plural requested units for quantity %s", async cantidad => {
+  const line = { ...item, cantidad };
+  useCartStore.setState({ cartId: "cart", items: [line] });
+  vi.mocked(api.get).mockResolvedValue({ data: { items: [line] } });
+  render(<CartDrawer open onClose={vi.fn()} />, { wrapper });
+  expect(await screen.findByText(cantidad === 1 ? "1 unidad solicitada" : "3 unidades solicitadas")).toBeInTheDocument();
+});
+
 it("deletes reservations before creating a replacement on Vaciar", async () => {
   useCartStore.setState({ cartId: "cart", items: [item] });
   vi.mocked(api.delete).mockResolvedValue(undefined);
@@ -200,6 +208,13 @@ it.each([true, false])("offers Revisar after checkout (queued=%s)", async queued
   fireEvent.change(screen.getByLabelText("Observaciones"), { target: { value: " Entrega " } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar despacho" }));
   expect(await screen.findByRole("heading", { name: "¿Deseas revisar la constancia de despacho?" })).toBeInTheDocument();
+  const prompt = screen.getByRole("dialog", { name: "¿Deseas revisar la constancia de despacho?" });
+  expect(prompt).toHaveClass("max-w-md", "top-1/2");
+  expect(prompt).toHaveAccessibleDescription(queued ? "El despacho fue enviado para autorización." : "El despacho se confirmó exitosamente.");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: "Carrito de despacho" })).not.toBeInTheDocument();
+  expect(screen.queryByText("El carrito está vacío")).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Ver más tarde" })).toHaveFocus());
   expect(api.post).toHaveBeenCalledWith("/dispatch-carts/cart/checkout", { destino: "Clínica", observaciones: "Entrega" });
   expect(close).toHaveBeenCalledOnce();
   expect(useCartStore.getState().items).toEqual([]);
@@ -215,9 +230,16 @@ it.each([true, false])("shows where to find the record when reviewing later (que
   expect(screen.getByText("*", { selector: "span" })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Destino"), { target: { value: "Bodega" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar despacho" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Ver más tarde" }));
+  const later = await screen.findByRole("button", { name: "Ver más tarde" });
+  expect(screen.queryByText("El carrito está vacío")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Carrito de despacho" })).not.toBeInTheDocument();
+  fireEvent.click(later);
   expect(screen.getByText(queued ? "Puedes consultarla en Solicitudes" : "Puedes consultarla en Notas de despacho")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Revisar" })).not.toBeInTheDocument();
+  const reminder = screen.getByRole("dialog", { name: "Constancia de despacho" });
+  expect(reminder).toHaveClass("max-w-md", "top-1/2");
+  expect(within(reminder).getAllByRole("button")).toHaveLength(1);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Entendido" })).toHaveFocus());
   fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
   expect(screen.queryByText("Constancia de despacho")).not.toBeInTheDocument();
   expect(screen.getByTestId("location")).toHaveTextContent("/");
