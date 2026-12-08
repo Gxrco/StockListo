@@ -13,6 +13,7 @@ import { SolicitudDrawer } from "@/components/solicitudes/SolicitudDrawer";
 import { RequestActions } from "@/components/solicitudes/RequestActions";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ExportMenu } from "@/components/ui/ExportMenu";
+import { Switch } from "@/components/ui/Switch";
 import { DateCell } from "@/components/ui/DateCell";
 import { Eye } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
@@ -66,16 +67,19 @@ export default function Solicitudes() {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-xl font-bold text-gray-800">Solicitudes</h1>
         <p className="mt-1 text-sm text-gray-600">{isAdmin ? "Reporte de todas las solicitudes de autorización." : "Reporte de tus solicitudes de autorización."}</p></div>
-      {isAdmin && <ExportMenu formats={[{ id: "csv", label: "CSV" }, { id: "xlsx", label: "Excel" }]} loading={exporting} onExport={exportReport} />}
+      {isAdmin && <div className="ml-auto flex flex-col items-end gap-2">
+        <ExportMenu formats={[{ id: "csv", label: "CSV" }, { id: "xlsx", label: "Excel" }]} loading={exporting} onExport={exportReport} />
+        <Switch label="Mis solicitudes" checked={mine} onCheckedChange={checked => { setSearchParams(current => { const next = new URLSearchParams(current); if (checked) next.set("vista", "mias"); else next.delete("vista"); return next; }); setPage(1); }} />
+      </div>}
     </div>
-    {isAdmin && <SegmentedControl aria-label="Vista de solicitudes" value={mine ? "mias" : "todas"} options={[{ value: "mias", label: "Mías" }, { value: "todas", label: "Todas" }]} onChange={value => { setSearchParams(current => { const next = new URLSearchParams(current); if (value === "mias") next.set("vista", "mias"); else next.delete("vista"); return next; }); setPage(1); }} />}
     <form aria-label="Filtros de solicitudes" className="space-y-4 rounded-card border border-gray-200 p-4" onSubmit={event => {
       event.preventDefault();
       if (draft.desde && draft.hasta && draft.desde > draft.hasta) { setDateError("Desde debe ser anterior o igual a Hasta."); return; }
       setDateError(""); setFilters({ ...draft, solicitante: isAdmin ? draft.solicitante : "" }); setPage(1);
     }}>
-      <SegmentedControl aria-label="Modo de filtros" value={advanced} onChange={setAdvanced} options={[{ value: "basic", label: "Básico" }, { value: "advanced", label: "Avanzado" }]} />
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="justify-self-end xl:col-start-2 xl:row-start-1"><SegmentedControl aria-label="Modo de filtros" value={advanced} onChange={setAdvanced} options={[{ value: "basic", label: "Básico" }, { value: "advanced", label: "Avanzado" }]} /></div>
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:col-start-1 xl:row-start-1">
         <Select label="Tipo" value={draft.tipo} onChange={e => change("tipo", e.target.value)} options={[{ value: "", label: "Todos los tipos" }, ...Object.entries(solicitudTipos).map(([value, label]) => ({ value, label }))]} />
         <Select label="Estado" value={draft.estado} onChange={e => change("estado", e.target.value)} options={[{ value: "", label: "Todos los estados" }, ...Object.entries(solicitudEstados).map(([value, { label }]) => ({ value, label }))]} />
         {advanced === "advanced" && <>
@@ -89,10 +93,10 @@ export default function Solicitudes() {
         <Input label="Hasta" type="date" value={draft.hasta} onChange={e => change("hasta", e.target.value)} />
         </>}
       </div>
+      </div>
       {dateError && <p role="alert" className="text-sm text-red-700">{dateError}</p>}
       {optionError && <div role="alert" className="space-y-2 text-sm text-red-700"><p>No se pudieron cargar algunas opciones de los filtros.</p><Button type="button" variant="outline" onClick={() => { void suppliers.refetch(); }}>Reintentar filtros</Button></div>}
       <div className="flex flex-wrap gap-2"><Button type="submit">Aplicar filtros</Button><Button type="button" variant="outline" onClick={() => { setSelectedProduct(null); setSelectedUser(null); setDraft(emptyFilters); setFilters(emptyFilters); setDateError(""); setPage(1); }}>Limpiar filtros</Button></div>
-      <p className="text-xs text-gray-600">El listado y la exportación usan los filtros aplicados. Las fechas corresponden a la creación ({user?.zonaHoraria ?? "America/Guatemala"}).</p>
     </form>
     <DataTable rows={query.data?.data ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
       empty={<EmptyState title="Sin solicitudes" description="No hay solicitudes para los filtros aplicados." />}

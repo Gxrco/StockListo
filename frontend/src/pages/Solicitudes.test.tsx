@@ -230,17 +230,17 @@ it("exposes ordered timeline selection and a custom diff renderer for T-32", () 
 
 it("defaults admins to Todas, scopes Mías by own id and supports the vista deep link", async () => {
   setup("ADMIN", "/solicitudes?vista=mias");
-  expect(screen.getByRole("radio", { name: "Mías" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("switch", { name: "Mis solicitudes" })).toHaveAttribute("aria-checked", "true");
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?solicitante=admin&page=1&limit=20"));
-  fireEvent.click(screen.getByRole("radio", { name: "Todas" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Mis solicitudes" }));
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?page=1&limit=20"));
-  fireEvent.click(screen.getByRole("radio", { name: "Mías" }));
-  expect(screen.getByRole("radio", { name: "Todas" })).toHaveAttribute("aria-checked", "false");
+  fireEvent.click(screen.getByRole("switch", { name: "Mis solicitudes" }));
+  expect(screen.getByRole("switch", { name: "Mis solicitudes" })).toHaveAttribute("aria-checked", "true");
 });
 
 it("hides the scope toggle for operators and opens the full-screen panel from id", async () => {
   setup("OPERATOR", "/solicitudes?id=request&vista=mias");
-  expect(screen.queryByRole("radiogroup", { name: "Vista de solicitudes" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Mis solicitudes" })).not.toBeInTheDocument();
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByText("Producto corregido")).toBeInTheDocument();
   expect(dialog).toHaveClass("screen-modal", "inset-0");
@@ -252,7 +252,7 @@ it("hides the scope toggle for operators and opens the full-screen panel from id
 it("keeps advanced filters applied in Básico and shows invoice fields only for Ingreso or Todos", async () => {
   setup();
   await screen.findByRole("button", { name: "Revisar SOL-33" });
-  expect(screen.getByRole("radio", { name: "Todas" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("switch", { name: "Mis solicitudes" })).toHaveAttribute("aria-checked", "false");
   expect(screen.queryByLabelText("Factura")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
   fireEvent.change(screen.getByLabelText("Factura"), { target: { value: "F-33" } });
@@ -277,4 +277,18 @@ it("exports Excel through the shared menu with the current request scope", async
   fireEvent.click(await screen.findByRole("menuitem", { name: "Excel" }));
   await waitFor(() => expect(click).toHaveBeenCalledOnce());
   expect(fetch).toHaveBeenCalledWith("/api/v1/solicitudes/export?solicitante=admin&format=xlsx", expect.any(Object));
+});
+
+it("places scope under export and filter mode at the top right, without the applied-filter note", async () => {
+  setup();
+  await screen.findByRole("button", { name: "Revisar SOL-33" });
+  const scope = screen.getByRole("switch", { name: "Mis solicitudes" });
+  expect(scope.parentElement).toContainElement(screen.getByRole("button", { name: "Exportar" }));
+  expect(scope.parentElement).toHaveClass("items-end", "flex-col");
+  const form = screen.getByRole("form", { name: "Filtros de solicitudes" });
+  const mode = within(form).getByRole("radiogroup", { name: "Modo de filtros" });
+  expect(mode.parentElement).toHaveClass("justify-self-end", "xl:col-start-2");
+  expect(mode.compareDocumentPosition(screen.getByLabelText("Tipo")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByText(/El listado y la exportación usan/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Las fechas corresponden a la creación/)).not.toBeInTheDocument();
 });

@@ -1,28 +1,40 @@
 import { useState } from "react";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
 import { usePhoneLayout } from "@/components/ui/usePhoneLayout";
-import { Input } from "@/components/ui/Input";
+import { NumberField } from "@/components/ui/NumberField";
+import { Textarea } from "@/components/ui/Textarea";
+import { DataTable } from "@/components/ui/DataTable";
+import { SidePanel } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { despachoEstados, type DespachoHeader } from "./Despachos";
 
 interface DespachoLinea extends LotLabelData {
-  id: string; productoNombre: string; loteId: string; fechaVencimiento: string | null;
+  id: string; productoId: string; productoNombre: string; productoCodigo?: string; loteId: string; fechaVencimiento: string | null;
   cantidadDevuelta: number; cantidadRetornable: number;
   cantidad: number; unidadPresentacion: string; cantidadPresentacion: number; costoUnitario: string;
 }
 export default function DespachoDetalle() {
   const { id } = useParams();
   const phone = usePhoneLayout();
+  const [returnLine, setReturnLine] = useState<DespachoLinea | null>(null);
   const role = useAuthStore(s => s.user?.rol);
   const writer = role === "ADMIN" || role === "OPERATOR";
   const query = useQuery({ queryKey: ["despachos", id], queryFn: () => api.get<{ data: DespachoHeader & { autoaprobada: boolean; lineas: DespachoLinea[] } }>(`/despachos/${id}`) });
+  const productIds = [...new Set((query.data?.data.lineas ?? []).map(line => line.productoId).filter(Boolean))];
+  const products = useQueries({ queries: productIds.map(productId => ({
+    queryKey: ["products", productId],
+    queryFn: () => api.get<{ data: { codigo: string } }>(`/products/${productId}`),
+    enabled: writer && query.data?.data.estado === "EJECUTADO",
+    staleTime: 60_000,
+  })) });
+  const productCode = (line: DespachoLinea) => line.productoCodigo ?? products[productIds.indexOf(line.productoId)]?.data?.data.codigo;
   if (query.isLoading) return <Skeleton className="h-64" />;
   if (query.error) return <div role="alert"><p>{query.error instanceof ApiError ? query.error.problem.detail : "No se pudo cargar el despacho."}</p><Button onClick={() => void query.refetch()}>Reintentar</Button></div>;
   const note = query.data?.data;
@@ -89,7 +101,15 @@ export default function DespachoDetalle() {
     </div>
     <div className="text-right font-semibold"><p>Total unidades: {note.totalUnidades}</p><p>Costo total: {currency(note.totalCosto)}</p></div>
     </section>
-    {writer && note.estado === "EJECUTADO" && <section aria-label="Devoluciones" className="no-print app-card p-6 space-y-4"><h2 className="font-semibold">Devoluciones</h2>{note.lineas.map(line => <ReturnForm key={line.id} despachoId={note.id} line={line} />)}</section>}
+    {writer && note.estado === "EJECUTADO" && <section aria-label="Devoluciones" className="no-print app-card p-6 space-y-4"><h2 className="font-semibold">Devoluciones</h2><DataTable rows={note.lineas} rowKey={line => line.id} columns={[
+      { id: "producto", header: "Producto", priority: "primary", cell: line => <><p className="font-medium">{line.productoNombre}</p><p>{productCode(line)}</p></> },
+      { id: "lote", header: "Lote", priority: "secondary", cell: line => lotLabel(line) },
+      { id: "despachadas", header: "Despachadas", priority: "secondary", cell: line => line.cantidad },
+      { id: "devueltas", header: "Devueltas", priority: "secondary", cell: line => line.cantidadDevuelta },
+      { id: "pendientes", header: "Pendientes", priority: "secondary", cell: line => <strong>{line.cantidadRetornable}</strong> },
+      { id: "accion", header: "Acción", priority: "secondary", cell: line => <Button variant="outline" size="sm" disabled={line.cantidadRetornable <= 0} title={line.cantidadRetornable <= 0 ? "No hay unidades pendientes de devolución" : undefined} onClick={() => setReturnLine(line)}>Registrar devolución</Button> },
+    ]} />
+    {returnLine && <ReturnPanel key={returnLine.id} despachoId={note.id} line={{ ...(note.lineas.find(line => line.id === returnLine.id) ?? returnLine), productoCodigo: productCode(returnLine) }} isAdmin={role === "ADMIN"} onClose={() => setReturnLine(null)} />}</section>}
     <footer className="signatures hidden print:grid grid-cols-2 gap-12 pt-16 text-sm">
       {["Entregado por", "Recibido por"].map(label => <div key={label} className="space-y-3">
         <p className="border-t border-black pt-2 font-semibold">{label}</p>
@@ -104,9 +124,8 @@ function presentation(line: DespachoLinea) {
   return `${line.cantidadPresentacion} ${line.unidadPresentacion === "caja" ? (line.cantidadPresentacion === 1 ? "caja" : "cajas") : (line.cantidadPresentacion === 1 ? "unidad" : "unidades")}`;
 }
 
-function ReturnForm({ despachoId, line }: { despachoId: string; line: DespachoLinea }) {
-  const [open, setOpen] = useState(false);
-  const [cantidad, setCantidad] = useState(1);
+function ReturnPanel({ despachoId, line, isAdmin, onClose }: { despachoId: string; line: DespachoLinea; isAdmin: boolean; onClose: () => void }) {
+  const [cantidad, setCantidad] = useState<number | null>(1);
   const [motivo, setMotivo] = useState("");
   const qc = useQueryClient();
   const remaining = line.cantidadRetornable;
@@ -115,18 +134,22 @@ function ReturnForm({ despachoId, line }: { despachoId: string; line: DespachoLi
     onSuccess: result => {
       for (const key of ["despachos", "products", "lots", "kardex", "alerts", "reports", "request-detail"]) void qc.invalidateQueries({ queryKey: [key] });
       toast.success(result.data.requiresAuthorization ? "Solicitud enviada" : "Devolución registrada");
-      setOpen(false); setCantidad(1); setMotivo("");
+      onClose();
     },
     onError: e => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo registrar la devolución"),
   });
-  return <div className="border-t pt-3 space-y-2">
-    <p>{line.productoNombre} · {lotLabel(line)} · Devueltas: {line.cantidadDevuelta} · Pendientes de devolución: {remaining}</p>
-    {remaining > 0 && <Button onClick={() => setOpen(!open)} aria-expanded={open}>Registrar devolución</Button>}
-    {open && remaining > 0 && <form className="space-y-3" onSubmit={e => { e.preventDefault(); mutation.mutate(); }}>
-      <Input label="Cantidad a devolver" type="number" inputMode="numeric" required min={1} max={remaining} step="1" value={cantidad} onChange={e => setCantidad(Number(e.target.value))} />
-      <Input label="Motivo (opcional)" maxLength={400} value={motivo} onChange={e => setMotivo(e.target.value)} />
-      <Button type="submit" disabled={mutation.isPending}>Confirmar devolución</Button>
-      <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => setOpen(false)}>Cancelar</Button>
-    </form>}
-  </div>;
+  const valid = cantidad !== null && Number.isSafeInteger(cantidad) && cantidad >= 1 && cantidad <= remaining;
+  return <SidePanel open onClose={onClose} title="Registrar devolución" description="Indica las unidades que regresan al inventario."
+    onSubmit={event => { event.preventDefault(); if (valid && !mutation.isPending) mutation.mutate(); }}
+    footer={<><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button><Button type="submit" disabled={!valid} loading={mutation.isPending}>Confirmar devolución</Button></>}>
+    <div className="space-y-5">
+      <div className="rounded-card border border-gray-200 p-4 text-sm space-y-2 break-words">
+        <p className="font-semibold">{line.productoNombre}</p><p>{line.productoCodigo}</p><p>{lotLabel(line)}</p>
+        <dl className="grid grid-cols-3 gap-2"><div><dt>Despachadas</dt><dd>{line.cantidad}</dd></div><div><dt>Devueltas</dt><dd>{line.cantidadDevuelta}</dd></div><div><dt>Pendientes</dt><dd className="font-bold">{remaining}</dd></div></dl>
+      </div>
+      <NumberField label="Cantidad a devolver" required min={1} max={remaining} value={cantidad} onValueChange={setCantidad} />
+      <Textarea label="Motivo" maxLength={400} value={motivo} onChange={event => setMotivo(event.target.value)} />
+      {!isAdmin && <p className="text-sm text-gray-600">La devolución se enviará como una solicitud para aprobación.</p>}
+    </div>
+  </SidePanel>;
 }

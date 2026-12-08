@@ -153,8 +153,9 @@ export default function Despacho() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-3">
-        <div className="relative min-w-0 flex-1 max-w-xs">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full min-w-0 sm:flex-1 sm:max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             aria-label="Buscar producto"
@@ -168,17 +169,18 @@ export default function Despacho() {
           aria-label="Filtrar por categoría"
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))] bg-white"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-w-full min-w-0 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))] bg-white"
         >
           <option value="">Todas las categorías</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>{c.nombre}</option>
           ))}
         </select>
-        <label className="flex items-center gap-2 text-sm text-gray-700 pointer-coarse:min-h-11">
+        <div className="ml-auto max-w-full"><SegmentedControl aria-label="Vista de productos" value={view} onChange={changeView} options={[{ value: "table", label: "Tabla" }, { value: "cards", label: "Tarjetas" }]} /></div>
+        </div>
+        <label className="flex w-fit items-center gap-2 text-sm text-gray-700 pointer-coarse:min-h-11">
           <input type="checkbox" className="h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6" checked={showWithoutStock} onChange={event => setShowWithoutStock(event.target.checked)} />Mostrar sin stock
         </label>
-        <SegmentedControl aria-label="Vista de productos" value={view} onChange={changeView} options={[{ value: "table", label: "Tabla" }, { value: "cards", label: "Tarjetas" }]} />
       </div>
 
       {error && (view === "cards" || products.length > 0) && <div role="alert" className="text-sm text-red-700">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar los productos."}<Button variant="outline" onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Reintentar</Button></div>}

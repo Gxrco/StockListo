@@ -20,7 +20,7 @@ export function ReturnDialog({ alertId, onClose }: { alertId: string; onClose: (
   return <Modal open onClose={() => { if (!mutation.isPending) onClose(); }} onSubmit={event => { event.preventDefault(); if (comentario.trim()) mutation.mutate(); }}>
     <ModalHeader><ModalTitle>Devolver para corrección</ModalTitle><ModalDescription>Indica qué debe corregir el solicitante antes de volver a enviarla.</ModalDescription></ModalHeader>
     <ModalBody className="space-y-4">
-        <Textarea label="Comentario obligatorio" required maxLength={500} rows={5} value={comentario} onChange={e => setComentario(e.target.value)} />
+        <Textarea label="Comentario" required maxLength={500} rows={5} value={comentario} onChange={e => setComentario(e.target.value)} />
     </ModalBody>
     <ModalFooter><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button><Button type="submit" loading={mutation.isPending} disabled={!comentario.trim()}>Confirmar devolución</Button></ModalFooter>
   </Modal>;
