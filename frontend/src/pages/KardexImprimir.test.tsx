@@ -4,10 +4,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
-import { setDisplayTimeZone } from "@/lib/formatters";
+import { formatDate, formatTime, lotLabel, setDisplayTimeZone } from "@/lib/formatters";
 import KardexImprimir from "./KardexImprimir";
 
 const product = { codigo: "P-1", nombre: "Producto de prueba", unidadBase: "unidad", categoria: { nombre: "Medicinas" }, costoPromedioPonderado: "2.1234" };
+const lot = { id: "lote-1", numeroFactura: "FAC-12", fechaIngreso: "2026-10-01T01:00:00Z", fechaVencimiento: "2027-01-13" };
 const movement = { id: "1", fecha_movimiento: "2026-11-01T01:00:00Z", tipo: "INGRESO", cantidad: 8, saldo_calculado: 18, costo_unitario: "2.1234", referencia: "Factura 12", usuario_nombre: "Operadora", autorizador_nombre: "Administradora", id_lote: "lote-1" };
 function show() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/kardex/p1/imprimir?from=2026-10-31&to=2026-11-02"]}><Routes><Route path="/kardex/:productoId/imprimir" element={<KardexImprimir />} /><Route path="/kardex/:productId" element={<p>Volvió al Kardex</p>} /></Routes></MemoryRouter></QueryClientProvider>);
@@ -20,6 +21,7 @@ it("loads every cursor page before printing and summarizes the full range in pla
   let finish: (value: unknown) => void = () => {};
   const secondPage = new Promise(resolve => { finish = resolve; });
   const get = vi.spyOn(api, "get").mockImplementation(async path => {
+    if (path.includes("/lots?include=all")) return { data: [lot] };
     if (path.startsWith("/products/")) return { data: product };
     if (path.includes("cursor=next")) return secondPage;
     return { data: [movement], meta: { saldoInicial: 10, nextCursor: "next" } };
@@ -34,18 +36,26 @@ it("loads every cursor page before printing and summarizes the full range in pla
   }
   expect(screen.getByRole("heading", { name: /P-1 · Producto de prueba/ })).toBeInTheDocument();
   expect(screen.getByText("Medicinas")).toBeInTheDocument();
-  expect(screen.getByText(/Por Lectora/)).toBeInTheDocument();
+  expect(screen.getByText(/por Lectora/)).toBeInTheDocument();
   expect(screen.getByText("Factura 12")).toBeInTheDocument();
   expect(screen.getByText("DES-2")).toBeInTheDocument();
   const times = document.querySelectorAll("time");
-  expect(times[0]).toHaveTextContent("31 oct 2026");
+  expect(times[0]).toHaveTextContent(`${formatDate(movement.fecha_movimiento)} ${formatTime(movement.fecha_movimiento)}`);
+  expect(get.mock.calls.filter(([path]) => path === "/products/p1/lots?include=all")).toHaveLength(1);
+  expect(screen.getAllByText(lotLabel({ ...lot, loteId: lot.id }))).toHaveLength(2);
+  expect(screen.queryByText("lote-1")).not.toBeInTheDocument();
+  const bodyRows = screen.getByRole("table").querySelectorAll("tbody tr");
+  expect(bodyRows[0].querySelector(".col-salida")).toBeEmptyDOMElement();
+  expect(bodyRows[1].querySelector(".col-entrada")).toBeEmptyDOMElement();
+  expect(bodyRows[0].querySelector(".col-saldo")).toHaveTextContent("18");
+  expect(bodyRows[0].querySelector(".type-ingreso")).toHaveTextContent("Ingreso");
   fireEvent.click(screen.getByRole("button", { name: "Imprimir / Guardar PDF" }));
   expect(print).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("link", { name: "Volver" }));
   expect(screen.getByText("Volvió al Kardex")).toBeInTheDocument();
 });
 it("keeps the opening balance as the closing balance when the range is empty", async () => {
-  vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/products/") ? { data: product } : { data: [], meta: { saldoInicial: 42, nextCursor: null } });
+  vi.spyOn(api, "get").mockImplementation(async path => path.includes("/lots?include=all") ? { data: [lot] } : path.startsWith("/products/") ? { data: product } : { data: [], meta: { saldoInicial: 42, nextCursor: null } });
   show();
   const totals = await screen.findByLabelText("Resumen del Kardex");
   expect(within(totals).getAllByText("42")).toHaveLength(2);
@@ -55,6 +65,7 @@ it("keeps the opening balance as the closing balance when the range is empty", a
 it("does not print partial rows after a later page fails and allows retry", async () => {
   let fail = true;
   vi.spyOn(api, "get").mockImplementation(async path => {
+    if (path.includes("/lots?include=all")) return { data: [lot] };
     if (path.startsWith("/products/")) return { data: product };
     if (path.includes("cursor=next")) {
       if (fail) throw new Error("offline");
@@ -73,7 +84,7 @@ it("does not print partial rows after a later page fails and allows retry", asyn
 
 it.each([true, false])("prints all rows in a table with repeatable headers with phone layout %s", async phone => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-  vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/products/") ? { data: product } : {
+  vi.spyOn(api, "get").mockImplementation(async path => path.includes("/lots?include=all") ? { data: [lot] } : path.startsWith("/products/") ? { data: product } : {
     data: Array.from({ length: 50 }, (_, i) => ({ ...movement, id: String(i), referencia: i === 49 ? "<img src=x onerror=alert(1)>" : `REF-${i}` })), meta: { saldoInicial: 10, nextCursor: null },
   });
   show();
@@ -90,10 +101,43 @@ it.each([true, false])("prints all rows in a table with repeatable headers with 
   expect(table).toHaveTextContent("<img src=x onerror=alert(1)>");
   expect(table.querySelector("img")).toBeNull();
   expect(document.querySelector("#kardex-report style")).toHaveTextContent("thead { display: table-header-group; }");
-  expect(document.querySelector("#kardex-report style")).toHaveTextContent('counter(page)');
+  const styles = document.querySelector("#kardex-report style");
+  for (const rule of ["size: A4 landscape; margin: 12mm", "print-color-adjust: exact", "background: hsl(var(--primary))", "break-inside: avoid", "font-variant-numeric: tabular-nums", "white-space: nowrap", "tbody tr:nth-child(even)", "counter(page)", "counter(pages)"]) {
+    expect(styles).toHaveTextContent(rule);
+  }
+  expect(screen.getByText("Kardex de producto")).toBeInTheDocument();
+  expect(screen.getByRole("contentinfo")).toHaveTextContent("Generado");
   fireEvent(window, new Event("beforeprint"));
   expect(screen.getByRole("table", { name: "Movimientos del Kardex" })).toBe(table);
   fireEvent(window, new Event("afterprint"));
   expect(screen.getByRole("table", { name: "Movimientos del Kardex" })).toBe(table);
   expect(table.querySelectorAll("tbody tr")).toHaveLength(50);
+});
+
+it("uses ingress and expiry labels for historical lots, short IDs for missing lots and a dash without a lot", async () => {
+  const historical = { id: "old-lot-uuid", fechaIngreso: "2026-10-01T01:00:00Z", fechaVencimiento: null };
+  vi.spyOn(api, "get").mockImplementation(async path => {
+    if (path.includes("/lots?include=all")) return { data: [historical] };
+    if (path.startsWith("/products/")) return { data: product };
+    return { data: [historical.id, "12345678-abcd-4321-abcd-123456789012", null].map((id_lote, i) => ({ ...movement, id: String(i), id_lote, cantidad: 0 })), meta: { saldoInicial: 18, nextCursor: null } };
+  });
+  show();
+  expect(await screen.findByText(lotLabel({ ...historical, loteId: historical.id }))).toBeInTheDocument();
+  const rows = screen.getByRole("table").querySelectorAll("tbody tr");
+  expect(rows[1].querySelector(".col-lote")).toHaveTextContent("12345678");
+  expect(rows[2].querySelector(".col-lote")).toHaveTextContent("—");
+  for (const row of rows) {
+    expect(row.querySelector(".col-entrada")).toBeEmptyDOMElement();
+    expect(row.querySelector(".col-salida")).toBeEmptyDOMElement();
+  }
+});
+
+it("keeps printing disabled if the historical lots cannot be loaded", async () => {
+  vi.spyOn(api, "get").mockImplementation(async path => {
+    if (path.includes("/lots?include=all")) throw new Error("offline");
+    return { data: product };
+  });
+  show();
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Imprimir / Guardar PDF" })).toBeDisabled();
 });

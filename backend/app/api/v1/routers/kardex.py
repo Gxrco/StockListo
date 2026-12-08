@@ -121,13 +121,14 @@ async def export_kardex(
         "fecha",
         "tipo",
         "referencia",
-        "lote",
+        "Lote",
         "usuario",
         "autorizo",
         "entrada",
         "salida",
         "saldo",
         "costoUnitario",
+        "Lote ID",
     ]
 
     async def rows() -> AsyncIterator[list]:
@@ -135,17 +136,36 @@ async def export_kardex(
         async with AsyncUnitOfWork() as uow:
             async for row in uow.kardex.export_with_running_balance(product_id, start, end):
                 quantity = row["cantidad"]
+                lot_id = str(row["id_lote"] or "")
+                invoice = (row["lote_numero_factura"] or "").strip()
+                ingress = row["lote_fecha_ingreso"]
+                expiry = row["lote_fecha_vencimiento"]
+                lot_label = ""
+                if lot_id:
+                    identity = (
+                        f"Fact. {invoice}"
+                        if invoice
+                        else f"Ingreso {ingress.astimezone(tz):%d/%m/%Y}"
+                        if ingress
+                        else lot_id[:8]
+                    )
+                    lot_label = (
+                        f"{identity} · vence {expiry:%d/%m/%Y}"
+                        if expiry
+                        else f"{identity} · sin vencimiento"
+                    )
                 yield [
                     export_timestamp(row["fecha_movimiento"], tz),
                     row["tipo"],
                     row["referencia"] or "",
-                    str(row["id_lote"] or ""),
+                    lot_label,
                     row["usuario_nombre"] or "",
                     row["autorizador_nombre"] or "",
                     max(quantity, 0),
                     max(-quantity, 0),
                     row["saldo_calculado"],
                     str(row["costo_unitario"]),
+                    lot_id,
                 ]
 
     attachment = {"Content-Disposition": f'attachment; filename="kardex-{product_id}.{format_}"'}

@@ -10,6 +10,7 @@ from sqlalchemy import func, literal, select, tuple_
 from sqlalchemy.orm import aliased, selectinload
 from sqlalchemy.sql import Select, Subquery
 
+from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex
 from app.models.usuario import Usuario
 from app.repositories.base_repo import BaseRepository
@@ -71,6 +72,11 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
         self, producto_id: uuid.UUID, from_dt: datetime, to_dt: datetime
     ) -> AsyncIterator[dict]:
         ledger, stmt = self._ledger_query(producto_id, from_dt, to_dt)
+        stmt = stmt.add_columns(
+            Lote.numero_factura.label("lote_numero_factura"),
+            Lote.fecha_ingreso.label("lote_fecha_ingreso"),
+            Lote.fecha_vencimiento.label("lote_fecha_vencimiento"),
+        ).outerjoin(Lote, ledger.c.id_lote == Lote.id)
         result = await self.session.stream(
             stmt.order_by(ledger.c.fecha_movimiento, ledger.c.id).execution_options(yield_per=1000)
         )

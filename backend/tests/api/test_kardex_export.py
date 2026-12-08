@@ -6,7 +6,7 @@ import csv
 import io
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -46,6 +46,9 @@ async def test_kardex_export_complete_range_and_roles(
     lot = await uow.lotes.add(
         Lote(
             id_producto=product.id,
+            numero_factura="FAC-2026-12",
+            fecha_vencimiento=date(2027, 1, 13),
+            activo=False,
             cantidad_inicial=1000,
             cantidad_actual=1000,
             unidades_por_caja=1,
@@ -105,7 +108,9 @@ async def test_kardex_export_complete_range_and_roles(
     assert rows[0]["fecha"] == "2026-12-01T00:00:00-06:00"
     assert rows[0]["usuario"] == operator_user.nombre
     assert rows[0]["autorizo"] == admin_user.nombre
-    assert rows[0]["lote"] == str(lot.id)
+    assert rows[0]["Lote"] == "Fact. FAC-2026-12 · vence 13/01/2027"
+    assert rows[0]["Lote ID"] == str(lot.id)
+    assert list(rows[0])[-1] == "Lote ID"
     assert rows[0]["costoUnitario"] == "2.1234"
     assert int(rows[0]["entrada"]) == 2
     assert int(rows[1]["salida"]) == 1
