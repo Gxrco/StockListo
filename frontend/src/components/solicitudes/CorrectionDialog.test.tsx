@@ -113,12 +113,12 @@ it.each(["AJUSTE", "DEVOLUCION"])("prefills and corrects %s through the adjustme
   mockRequest(request);
   show(<CorrectionDialog id="request" onClose={vi.fn()} />);
   const input = await screen.findByLabelText(tipo === "AJUSTE" ? "Cantidad (positiva o negativa)" : "Cantidad a devolver");
-  expect(input).toHaveValue(tipo === "AJUSTE" ? -4 : 2);
+  expect(input).toHaveValue(tipo === "AJUSTE" ? "-4" : "2");
   if (tipo === "AJUSTE") {
     expect(screen.getByLabelText("Motivo")).toHaveValue("DANO");
     expect(screen.getByLabelText("Detalle")).toHaveValue("Lote corregible");
   } else {
-    expect(screen.getByLabelText("Motivo (opcional)")).toHaveValue("Sobrante");
+    expect(screen.getByLabelText("Motivo")).toHaveValue("Sobrante");
     expect(input).toHaveAttribute("max", "3");
   }
   fireEvent.change(input, { target: { value: tipo === "AJUSTE" ? "-3" : "3" } });
