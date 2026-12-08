@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Awaitable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import cast
 
 import redis.asyncio as aioredis
 from sqlalchemy import delete
 
+from app.core.clock import business_today, business_tz
 from app.core.config import settings
 from app.core.policy import load_policy, needs_authorization
 from app.core.problems import (
@@ -186,6 +187,7 @@ class DispatchService:
         producto = await self._validate_request_item(producto_id, cantidad, unit)
         if permitir_vencido and usuario_role != "ADMIN":
             raise forbidden("Solo ADMIN puede permitir lotes vencidos.")
+        today = business_today(business_tz(await load_policy(self.uow)))
         picks = lotes
         if picks is not None:
             if (
@@ -208,7 +210,7 @@ class DispatchService:
                     or not row.activo
                     or (
                         row.fecha_vencimiento
-                        and row.fecha_vencimiento < date.today()
+                        and row.fecha_vencimiento < today
                         and not permitir_vencido
                     )
                 ):
@@ -480,6 +482,7 @@ class DispatchService:
         self, payload: dict, *, lock: bool = False
     ) -> tuple[list[dict], dict, dict[str, Lote], dict[uuid.UUID, Producto]]:
         """Resolve in base units; lot locks precede product locks on execution."""
+        today = business_today(business_tz(await load_policy(self.uow)))
         candidates = {}
         for product_id in sorted({item["productoId"] for item in payload["items"]}):
             candidates[product_id] = await self.uow.lotes.list_active_for_product(
@@ -532,7 +535,7 @@ class DispatchService:
                 and product.activo
                 and row.activo
                 and str(row.id_producto) == item["productoId"]
-                and (row.fecha_vencimiento is None or row.fecha_vencimiento >= date.today())
+                and (row.fecha_vencimiento is None or row.fecha_vencimiento >= today)
             }
             covered = sum(entry["cantidad"] for entry in original) == needed and all(
                 entry["loteId"] in eligible_ids and available[entry["loteId"]] >= entry["cantidad"]
@@ -747,7 +750,7 @@ class DispatchService:
                 await self.uow.kardex.append_movement(mov)
                 movimientos_ids.append(str(mov.id))
 
-        today = date.today()
+        today = business_today(business_tz(await load_policy(self.uow)))
         for producto in touched_products.values():
             if not producto.activo or producto.stock_actual > producto.stock_minimo:
                 continue

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime, time
+from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import day_bounds, load_business_tz
 from app.models.despacho import Despacho, DespachoLinea
 from app.models.lote import Lote
 from app.models.producto import Producto
@@ -100,10 +101,11 @@ class DespachoRepository:
             filters.append(Despacho.id_usuario == owner)
         if estado:
             filters.append(Despacho.estado == estado)
+        tz = await load_business_tz(self.session)
         if desde:
-            filters.append(Despacho.created_at >= datetime.combine(desde, time.min, UTC))
+            filters.append(Despacho.created_at >= day_bounds(desde, tz)[0])
         if hasta:
-            filters.append(Despacho.created_at <= datetime.combine(hasta, time.max, UTC))
+            filters.append(Despacho.created_at < day_bounds(hasta, tz)[1])
         total = await self.session.scalar(
             select(func.count()).select_from(Despacho).where(*filters)
         )

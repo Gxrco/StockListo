@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import ConfigDict, Field, ValidationError
 
+from app.core.clock import export_timestamp, load_business_tz
 from app.core.problems import conflict, forbidden, not_found, validation_error
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
@@ -173,6 +174,7 @@ async def export_requests(
             ]
         )
         async with AsyncUnitOfWork() as uow:
+            tz = await load_business_tz(uow.session)
             page = 1
             while True:
                 rows, total = await uow.solicitudes.page(
@@ -204,8 +206,9 @@ async def export_requests(
                             safe_text(header["numeroFactura"]),
                             header["totalUnidades"],
                             header["totalCosto"],
-                            header["createdAt"],
-                            header["fechaResolucion"],
+                            export_timestamp(row.created_at, tz),
+                            export_timestamp(row.fecha_resolucion, tz)
+                            if row.fecha_resolucion else None,
                             safe_text(header["resolutorNombre"]),
                             safe_text(
                                 header.get("comentarioDevolucion")

@@ -76,9 +76,9 @@ export default function Reportes() {
     const [stockCategory, setStockCategory] = useState("");
     const movParams = new URLSearchParams();
     if (movFrom)
-        movParams.set("from", new Date(movFrom + "T00:00:00").toISOString());
+        movParams.set("from", movFrom);
     if (movTo)
-        movParams.set("to", new Date(movTo + "T23:59:59").toISOString());
+        movParams.set("to", movTo);
     const { data: categoriesData } = useQuery({
         queryKey: ["categories"],
         queryFn: () => api.get<{

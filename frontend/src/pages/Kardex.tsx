@@ -29,9 +29,9 @@ export default function Kardex() {
     });
     const params = new URLSearchParams({ limit: "50" });
     if (from)
-        params.set("from", new Date(from + "T00:00:00").toISOString());
+        params.set("from", from);
     if (to)
-        params.set("to", new Date(to + "T23:59:59").toISOString());
+        params.set("to", to);
     const { data, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
         queryKey: ["kardex", productId, from, to],
         initialPageParam: "",

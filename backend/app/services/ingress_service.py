@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.core.clock import business_today, business_tz
 from app.core.policy import load_policy, needs_authorization
 from app.core.problems import invalid_credentials, not_found, validation_error
 from app.db.uow import AsyncUnitOfWork
@@ -34,7 +35,7 @@ class IngressService:
         numero_factura: str | None,
         descripcion: str | None,
     ) -> dict:
-        self._validate_ingress(
+        await self._validate_ingress(
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
         )
 
@@ -100,7 +101,7 @@ class IngressService:
         ):
             raise not_found("Proveedor")
         for line in body.lineas:
-            self._validate_ingress(
+            await self._validate_ingress(
                 line.cantidad_cajas,
                 line.unidades_por_caja,
                 line.costo_total,
@@ -206,8 +207,8 @@ class IngressService:
             "costoTotal": str(sum((Decimal(line["costoTotal"]) for line in results), Decimal("0"))),
         }
 
-    @staticmethod
-    def _validate_ingress(
+    async def _validate_ingress(
+        self,
         cantidad_cajas: int,
         unidades_por_caja: int,
         costo_total: Decimal | None,
@@ -225,7 +226,7 @@ class IngressService:
         for cost in (costo_total, costo_unitario):
             if cost is not None and (not cost.is_finite() or cost <= 0):
                 raise validation_error("El costo debe ser mayor a 0.")
-        if fecha_vencimiento and fecha_vencimiento <= date.today():
+        if fecha_vencimiento and fecha_vencimiento <= business_today(business_tz(await load_policy(self.uow))):
             raise validation_error("fecha_vencimiento debe ser posterior a hoy.")
 
     async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
@@ -269,7 +270,7 @@ class IngressService:
         fecha: date | None = None,
         locked_product: Producto | None = None,
     ) -> dict:
-        self._validate_ingress(
+        await self._validate_ingress(
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
         )
         cantidad_unidades, ct, cu = self._ingress_totals(

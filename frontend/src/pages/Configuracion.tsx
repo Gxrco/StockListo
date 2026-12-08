@@ -2,10 +2,12 @@ import { useEffect, useState, useId, cloneElement, isValidElement } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
-  Bell, Shield, Tag, Truck,
+  Bell, Shield, Tag, Truck, Globe,
   Plus, Pencil, Trash2, Check, X,
 } from "lucide-react";
-import { compareDecimal } from "@/lib/formatters";
+import { useAuthStore } from "@/stores/authStore";
+import { Select } from "@/components/ui/Select";
+import { compareDecimal, setDisplayTimeZone } from "@/lib/formatters";
 import { api, ApiError } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/Button";
@@ -104,6 +106,7 @@ function SettingRow({
 
 // ── System config (Alertas + Autorizaciones tabs) ─────────────────────────────
 interface SysConfig {
+  zonaHoraria: string;
   alertasStockActivas: boolean;
   alertasVencimientoActivas: boolean;
   alertasIngresoPendiente: boolean;
@@ -714,6 +717,16 @@ function ProveedoresSection() {
   );
 }
 
+const TIME_ZONES = [
+  "America/Guatemala", "America/Belize", "America/Costa_Rica", "America/El_Salvador",
+  "America/Tegucigalpa", "America/Managua", "America/Panama", "America/Mexico_City",
+  "America/Bogota", "America/Lima", "America/Caracas", "America/La_Paz",
+  "America/Santiago", "America/Argentina/Buenos_Aires", "America/Sao_Paulo",
+  "America/Santo_Domingo", "America/Puerto_Rico", "America/Havana",
+  "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+  "America/Anchorage", "America/Toronto", "America/Vancouver", "UTC",
+];
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 const TAB_TRIGGER =
   "px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors " +
@@ -747,6 +760,10 @@ export default function Configuracion() {
     },
     onSuccess: (res) => {
       qc.setQueryData(["config"], res);
+      setDisplayTimeZone(res.data.zonaHoraria);
+      const session = useAuthStore.getState();
+      if (session.user) session.setUser({ ...session.user, zonaHoraria: res.data.zonaHoraria });
+      void qc.invalidateQueries({ predicate: query => query.queryKey[0] !== "config" });
       toast.success("Configuración guardada");
     },
   });
@@ -759,6 +776,17 @@ export default function Configuracion() {
         <h1 className="text-xl font-bold text-gray-800">Configuración</h1>
         <p className="text-xs text-gray-500 mt-0.5">Administra alertas, autorizaciones, categorías y proveedores</p>
       </div>
+
+      {config && <Section icon={Globe} title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
+        <div className="px-5 py-4">
+          <Select label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
+            onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
+            className="max-w-full sm:max-w-sm" options={[
+              ...TIME_ZONES.map(value => ({ value, label: value })),
+              ...(config.zonaHoraria && !TIME_ZONES.includes(config.zonaHoraria) ? [{ value: config.zonaHoraria, label: config.zonaHoraria }] : []),
+            ]} />
+        </div>
+      </Section>}
 
       <Tabs.Root defaultValue="alertas">
         <div className="bg-white rounded-card shadow-sm border border-[hsl(var(--border))] mb-5">

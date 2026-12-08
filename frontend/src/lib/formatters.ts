@@ -57,19 +57,43 @@ export function currency(value: string | number, symbol = CURRENCY_SYMBOL): stri
   }
 }
 
+let displayTimeZone = "America/Guatemala";
+
+export function setDisplayTimeZone(tz: string): void {
+  // Validate before replacing the last usable zone (also protects persisted sessions).
+  try {
+    new Intl.DateTimeFormat("es-GT", { timeZone: tz }).format();
+    displayTimeZone = tz;
+  } catch { /* Keep the configured default when an old session has an invalid zone. */ }
+}
+
+export function todayIso(): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: displayTimeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find(p => p.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("es-GT", {
+    timeZone: displayTimeZone, hour: "2-digit", minute: "2-digit",
+  });
+}
+
 export function formatDate(iso: string): string {
   // A bare "YYYY-MM-DD" (expiry dates, document dates) is a calendar date, not an instant:
   // `new Date("2027-01-13")` is UTC midnight, which renders as Jan 12 west of UTC.
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   const date = dateOnly
-    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    ? new Date(Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])))
     : new Date(iso);
-  return date.toLocaleDateString("es-GT", { day: "2-digit", month: "short", year: "numeric" });
+  return date.toLocaleDateString("es-GT", { day: "2-digit", month: "short", year: "numeric", timeZone: dateOnly ? "UTC" : displayTimeZone });
 }
 
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString("es-GT", {
-    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZone: displayTimeZone, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
 

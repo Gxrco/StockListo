@@ -14,6 +14,7 @@ POLICY_CACHE_TTL = 60
 
 @dataclass(frozen=True)
 class SystemPolicy:
+    zona_horaria: str = "America/Guatemala"
     alertas_stock_activas: bool = True
     alertas_vencimiento_activas: bool = True
     alertas_ingreso_pendiente: bool = True

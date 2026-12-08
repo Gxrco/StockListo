@@ -1,6 +1,7 @@
 import { useCartStore } from "./cartStore";
 import { useAlertStore } from "./alertStore";
 import { queryClient } from "@/lib/queryClient";
+import { setDisplayTimeZone } from "@/lib/formatters";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -10,6 +11,7 @@ export interface User {
   email: string;
   rol: string;
   activo?: boolean;
+  zonaHoraria?: string;
 }
 
 interface Tokens {
@@ -31,9 +33,15 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       user: null,
       tokens: null,
-      login: (user, tokens) => set({ user, tokens }),
+      login: (user, tokens) => {
+        setDisplayTimeZone(user.zonaHoraria ?? "America/Guatemala");
+        set({ user, tokens });
+      },
       setTokens: (tokens) => set({ tokens }),
-      setUser: (user) => set({ user }),
+      setUser: (user) => {
+        setDisplayTimeZone(user.zonaHoraria ?? "America/Guatemala");
+        set({ user });
+      },
       logout: () => {
         const refreshToken = useAuthStore.getState().tokens?.refreshToken;
         if (refreshToken) {
@@ -43,12 +51,15 @@ export const useAuthStore = create<AuthState>()(
             body: JSON.stringify({ refreshToken }),
           }).catch(() => undefined);
         }
+        setDisplayTimeZone("America/Guatemala");
         set({ user: null, tokens: null });
         useCartStore.getState().clearCart();
         useAlertStore.getState().setUnreadCount(0);
         queryClient.clear();
       },
     }),
-    { name: "stocklisto-auth" },
+    { name: "stocklisto-auth", onRehydrateStorage: () => state => {
+      setDisplayTimeZone(state?.user?.zonaHoraria ?? "America/Guatemala");
+    } },
   ),
 );

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 from sqlalchemy import Select, and_, case, func, or_, select, update
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.clock import business_today, load_business_tz
 from app.models.alerta_sistema import AlertaSistema
 from app.models.solicitud import Solicitud, SolicitudVersion
 from app.repositories.base_repo import BaseRepository
@@ -208,7 +209,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
                 id_solicitud=request.id,
                 estado="PENDIENTE",
                 leida=False,
-                fecha_evaluacion_dia=datetime.now(UTC).date(),
+                fecha_evaluacion_dia=business_today(await load_business_tz(self.session)),
             )
         )
 
