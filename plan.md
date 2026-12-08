@@ -2314,7 +2314,10 @@ sandbox has no network): `@radix-ui/react-dropdown-menu` and `@radix-ui/react-po
    popover with `children` on click/tap and focus; Escape closes.
 8. **`SearchSelect`** — (a) **taps must select on touch.** Today the wrapper's `onBlur`
    closes the list when the input loses focus to a non-focusable `<li>`
-   (`relatedTarget` null), and on touch that can happen before `click`. Make selection
+   (`relatedTarget` null), and on touch that can happen before `click`. **Reproduced
+   2026-12-08** with Playwright WebKit (iPhone 13) on `/kardex`: tapping an option closes
+   the list and leaves the value empty; Chromium selects fine — WebKit does not cancel the
+   focus change on `pointerdown.preventDefault()`. The orchestrator re-runs that check. Make selection
    robust on touch (e.g. options `tabIndex={-1}` so focus stays inside, select on
    `pointerup` for touch, or ignore the blur while a pointer is down) and add a test with
    touch pointer events. Native `<Select>` must also stay tappable inside `Modal`.
