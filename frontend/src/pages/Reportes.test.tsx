@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
@@ -20,10 +21,12 @@ it("downloads CSV and XLSX with bearer auth and the server filename, retrying a 
     });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { expect(this.download).toBe("servidor.csv"); });
     render(<QueryClientProvider client={new QueryClient()}><Reportes/></QueryClientProvider>);
-    fireEvent.click(screen.getByText("Exportar CSV"));
+    await userEvent.click(screen.getByRole("button", {name:"Exportar"}));
+    await userEvent.click(screen.getByRole("menuitem", {name:"CSV"}));
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v1/reports/stock/export?format=csv", { headers: { Authorization: "Bearer new" } });
-    fireEvent.click(screen.getByText("Exportar XLSX"));
+    await userEvent.click(screen.getByRole("button", {name:"Exportar"}));
+    await userEvent.click(screen.getByRole("menuitem", {name:"Excel"}));
     await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
     expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/reports/stock/export?format=xlsx", { headers: { Authorization: "Bearer new" } });
 });
@@ -78,4 +81,40 @@ it("retains the full inventory total when valuation continuation fails", async (
     expect(screen.getByText("Q 123,456.79")).toBeInTheDocument();
     expect(screen.getByText("Producto cargado")).toBeInTheDocument();
     expect(screen.getByText(/Lista parcial: 1 de 100/)).toBeInTheDocument();
+});
+
+it.each(["Stock", "Movimientos", "Vencimientos", "Valorización"])("offers one CSV/Excel menu on %s", async tab => {
+    vi.spyOn(api, "get").mockImplementation(async path => ({data:path.startsWith("/reports/valuation") ? {detalle:[], productos:0, totalValuacion:"0"} : [], meta:{total:0, nextCursor:null}}));
+    render(<QueryClientProvider client={new QueryClient()}><Reportes /></QueryClientProvider>);
+    fireEvent.mouseDown(screen.getByRole("tab", {name:tab}), {button:0, ctrlKey:false});
+    expect(screen.getAllByRole("button", {name:"Exportar"})).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", {name:"Exportar"}));
+    expect(screen.getByRole("menuitem", {name:"CSV"})).toBeVisible();
+    expect(screen.getByRole("menuitem", {name:"Excel"})).toBeVisible();
+});
+
+it("places a full-width valuation KPI before the table", async () => {
+    vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/reports/valuation")
+        ? {data:{detalle:[{id:"p", nombre:"Producto", stockActual:2, valorTotal:"3.00"}], productos:1, totalValuacion:"3.00"}, meta:{total:1}}
+        : {data:[]});
+    render(<QueryClientProvider client={new QueryClient()}><Reportes /></QueryClientProvider>);
+    fireEvent.mouseDown(screen.getByRole("tab", {name:"Valorización"}), {button:0, ctrlKey:false});
+    const kpi = (await screen.findByText("Valor total inventario")).parentElement!;
+    expect(kpi).toHaveClass("w-full");
+    expect(kpi.parentElement).toHaveClass("space-y-4");
+    expect(kpi.nextElementSibling).toContainElement(screen.getByRole("table"));
+});
+
+it("renders movement timestamps as DateCell with platform date and full detail", async () => {
+    vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/reports/movements")
+        ? {data:[{id:"m", fecha:"2026-12-08T02:30:00Z", tipo:"INGRESO", productoId:"p", cantidad:1, saldo:1}], meta:{total:1}}
+        : {data:[]});
+    const {container} = render(<QueryClientProvider client={new QueryClient()}><Reportes /></QueryClientProvider>);
+    fireEvent.mouseDown(screen.getByRole("tab", {name:"Movimientos"}), {button:0, ctrlKey:false});
+    const time = await waitFor(() => { const node = container.querySelector("time"); expect(node).not.toBeNull(); return node!; });
+    expect(time).toHaveAttribute("datetime", "2026-12-08T02:30:00Z");
+    expect(time).toHaveAttribute("tabindex", "0");
+    expect(time.textContent).toContain("07");
+    fireEvent.focus(time);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(time.title);
 });

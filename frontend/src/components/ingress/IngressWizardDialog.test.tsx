@@ -24,6 +24,13 @@ async function pickProduct() {
   fireEvent.click(await screen.findByRole("option", {name:/Arroz/}));
   fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
 }
+async function openCreate() {
+  const picker = screen.getByRole("combobox", {name:"Producto"});
+  fireEvent.focus(picker);
+  fireEvent.change(picker, {target:{value:"Nuevo"}});
+  expect(await screen.findByText("¿No encuentras el producto?")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name:"Crear nuevo producto"}));
+}
 async function addLine(cost: string) {
   await pickProduct();
   fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"2"}});
@@ -38,7 +45,7 @@ beforeEach(() => {
   vi.mocked(api.get).mockImplementation(async (path) => {
     if (path === "/categories") return {data:[{id:"cat-1", nombre:"Alimentos"}]};
     if (path === "/suppliers") return {data:[{id:"supplier-1", nombre:"Proveedor"}]};
-    return {data:[product], meta:{total:1}};
+    return path.includes("search=Nuevo") ? {data:[], meta:{total:0}} : {data:[product], meta:{total:1}};
   });
   vi.mocked(api.post).mockResolvedValue({data:{}});
 });
@@ -49,8 +56,9 @@ describe("batch ingress wizard", () => {
     await pickProduct();
     fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"3"}});
     fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
-    fireEvent.click(await screen.findByRole("button", {name:"Revisar"}));
-    expect(await screen.findByText("Ingresa un costo válido mayor a 0")).toBeVisible();
+    const emptyCost = await screen.findByLabelText("Costo total del lote (Q)");
+    expect(emptyCost).toBeRequired();
+    expect(emptyCost).toBeInvalid();
     if (mode === "unitario") fireEvent.click(screen.getByRole("button", {name:"Costo unitario"}));
     const label = mode === "total" ? "Costo total del lote (Q)" : "Costo por unidad (Q)";
     fireEvent.change(screen.getByLabelText(label), {target:{value:"2.1250"}});
@@ -73,7 +81,9 @@ describe("batch ingress wizard", () => {
     await addLine("0.20");
     expect(screen.getByText(/Total factura:/)).toHaveTextContent("0.30");
     fireEvent.click(screen.getAllByRole("button", {name:"Editar"})[0]);
-    await pickProduct();
+    expect(screen.getByRole("combobox", {name:"Producto"})).toHaveValue("Arroz · A");
+    expect(screen.queryByRole("button", {name:"Crear producto"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
     fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
     fireEvent.change(await screen.findByLabelText("Costo total del lote (Q)"), {target:{value:"0.40"}});
     fireEvent.click(screen.getByRole("button", {name:"Revisar"}));
@@ -97,8 +107,8 @@ describe("batch ingress wizard", () => {
     await addLine("2.20");
     fireEvent.click(screen.getByRole("button", {name:"Agregar línea"}));
     vi.mocked(api.get).mockImplementation(async (path) =>
-      ({data: path === "/categories" ? [{id:"cat-1", nombre:"Alimentos"}] : []}));
-    fireEvent.click(await screen.findByRole("button", {name:"Crear producto"}));
+      ({data: path === "/categories" ? [{id:"cat-1", nombre:"Alimentos"}] : [], meta:{total:0}}));
+    await openCreate();
     fireEvent.change(screen.getByLabelText("Código"), {target:{value:"N"}});
     fireEvent.change(screen.getByLabelText("Nombre"), {target:{value:"Nuevo"}});
     fireEvent.change(await screen.findByLabelText("Categoría"), {target:{value:"cat-1"}});
@@ -118,12 +128,12 @@ describe("batch ingress wizard", () => {
 
   it("creates and selects a product and surfaces RFC 7807 details", async () => {
     vi.mocked(api.get).mockImplementation(async (path) =>
-      ({data: path === "/categories" ? [{id:"cat-1", nombre:"Alimentos"}] : []}));
+      ({data: path === "/categories" ? [{id:"cat-1", nombre:"Alimentos"}] : [], meta:{total:0}}));
     vi.mocked(api.post).mockRejectedValueOnce(new ApiError({
       type:"rate_limited", status:429, title:"Límite", detail:"Intenta más tarde",
     })).mockResolvedValueOnce({data:product});
     setup();
-    fireEvent.click(await screen.findByRole("button", {name:"Crear producto"}));
+    await openCreate();
     fireEvent.change(screen.getByLabelText("Código"), {target:{value:"A"}});
     fireEvent.change(screen.getByLabelText("Nombre"), {target:{value:"Arroz"}});
     fireEvent.change(await screen.findByLabelText("Categoría"), {target:{value:"cat-1"}});
@@ -147,7 +157,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("pins every wizard step and inline product creation outside its scrolling body", async () => {
   setup();
   expectPinned(screen.getByRole("button", {name:"Continuar"}));
-  fireEvent.click(screen.getByRole("button", {name:"Crear producto"}));
+  await openCreate();
   const create = screen.getByRole("button", {name:"Crear y seleccionar"});
   expectPinned(create);
   expect(create).toHaveAttribute("form", "inline-product");
@@ -202,4 +212,33 @@ it("shows 100 invoice cards with presentation, expiry, costs and pinned confirma
   expect(last).toHaveTextContent("1.25");
   expectPinned(screen.getByRole("button", {name:"Enviar corrección"}));
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
+});
+
+it("allows clearing and retyping both lot counters and decimal costs", async () => {
+  setup();
+  await pickProduct();
+  for (const label of [/Cantidad/, /Unidades por/]) {
+    const field = screen.getByLabelText(label);
+    expect(field).toBeRequired();
+    fireEvent.change(field, {target:{value:""}});
+    expect(field).toHaveValue("");
+    expect(field).toBeInvalid();
+    fireEvent.change(field, {target:{value:"4"}});
+    expect(field).toHaveValue("4");
+  }
+  fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
+  for (const mode of ["total", "unitario"]) {
+    if (mode === "unitario") fireEvent.click(screen.getByRole("button", {name:"Costo unitario"}));
+    const cost = await screen.findByLabelText(mode === "total" ? "Costo total del lote (Q)" : "Costo por unidad (Q)");
+    fireEvent.change(cost, {target:{value:"1.2500"}});
+    fireEvent.change(cost, {target:{value:""}});
+    expect(cost).toHaveValue(null);
+    expect(cost).toBeInvalid();
+    fireEvent.change(cost, {target:{value:"0.1250"}});
+  }
+  fireEvent.click(screen.getByRole("button", {name:"Revisar"}));
+  fireEvent.click(await screen.findByRole("button", {name:"Confirmar ingreso"}));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/stock-ingress/batch", expect.objectContaining({
+    lineas:[expect.objectContaining({cantidadCajas:4, unidadesPorCaja:4, costoUnitario:"0.1250"})],
+  })));
 });

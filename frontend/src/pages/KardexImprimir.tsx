@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { currency, formatDate, formatDateTime } from "@/lib/formatters";
 import { useAuthStore } from "@/stores/authStore";
 import { Button } from "@/components/ui/Button";
-import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { DateCell } from "@/components/ui/DateCell";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { KardexMovement, KardexPage } from "./Kardex";
@@ -16,17 +14,17 @@ interface Producto {
   costoPromedioPonderado: string;
 }
 
-const movementColumns: DataTableColumn<KardexMovement>[] = [
-  { id: "fecha", header: "Fecha", priority: "primary", cell: row => <DateCell iso={row.fecha_movimiento} full /> },
-  { id: "tipo", header: "Tipo", priority: "secondary", cell: row => ({ INGRESO: "Ingreso", DESPACHO: "Despacho", AJUSTE: "Ajuste", DEVOLUCION: "Devolución" })[row.tipo] ?? row.tipo },
-  { id: "referencia", header: "Referencia", priority: "detail", cell: row => row.referencia ?? "—" },
-  { id: "lote", header: "Lote", priority: "detail", cell: row => row.id_lote ?? "—" },
-  { id: "usuario", header: "Usuario", priority: "detail", cell: row => row.usuario_nombre ?? "—" },
-  { id: "autorizo", header: "Autorizó", priority: "detail", cell: row => row.autorizador_nombre ?? "—" },
-  { id: "entrada", header: "Entrada", priority: "secondary", cell: row => Math.max(row.cantidad, 0) },
-  { id: "salida", header: "Salida", priority: "secondary", cell: row => Math.max(-row.cantidad, 0) },
-  { id: "saldo", header: "Saldo", priority: "secondary", cell: row => row.saldo_calculado },
-  { id: "costo", header: "Costo unit.", priority: "detail", cell: row => row.costo_unitario === null ? "—" : currency(row.costo_unitario) },
+const movementColumns: { id: string; header: string; cell: (row: KardexMovement) => ReactNode }[] = [
+  { id: "fecha", header: "Fecha", cell: row => <DateCell iso={row.fecha_movimiento} full /> },
+  { id: "tipo", header: "Tipo", cell: row => ({ INGRESO: "Ingreso", DESPACHO: "Despacho", AJUSTE: "Ajuste", DEVOLUCION: "Devolución" })[row.tipo] ?? row.tipo },
+  { id: "referencia", header: "Referencia", cell: row => row.referencia ?? "—" },
+  { id: "lote", header: "Lote", cell: row => row.id_lote ?? "—" },
+  { id: "usuario", header: "Usuario", cell: row => row.usuario_nombre ?? "—" },
+  { id: "autorizo", header: "Autorizó", cell: row => row.autorizador_nombre ?? "—" },
+  { id: "entrada", header: "Entrada", cell: row => Math.max(row.cantidad, 0) },
+  { id: "salida", header: "Salida", cell: row => Math.max(-row.cantidad, 0) },
+  { id: "saldo", header: "Saldo", cell: row => row.saldo_calculado },
+  { id: "costo", header: "Costo unit.", cell: row => row.costo_unitario === null ? "—" : currency(row.costo_unitario) },
 ];
 
 export default function KardexImprimir() {
@@ -63,20 +61,6 @@ export default function KardexImprimir() {
     },
   });
   const report = query.data;
-  const printTable = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // DataTable uses its desktop server snapshot here, so printing from a phone
-    // still gets a real table with repeated headers rather than responsive cards.
-    const prepare = () => {
-      if (printTable.current && report && !query.error) printTable.current.innerHTML = renderToStaticMarkup(
-        <DataTable rows={report.rows} rowKey={row => row.id} columns={movementColumns} empty={<EmptyState title="Sin movimientos en el rango seleccionado" />} />,
-      );
-    };
-    const clear = () => { if (printTable.current) printTable.current.innerHTML = ""; };
-    window.addEventListener("beforeprint", prepare);
-    window.addEventListener("afterprint", clear);
-    return () => { window.removeEventListener("beforeprint", prepare); window.removeEventListener("afterprint", clear); };
-  }, [report, query.error]);
   const rows = report?.rows ?? [];
   const entradas = rows.reduce((total, row) => total + Math.max(row.cantidad, 0), 0);
   const salidas = rows.reduce((total, row) => total + Math.max(-row.cantidad, 0), 0);
@@ -96,7 +80,7 @@ export default function KardexImprimir() {
       #kardex-report .report-header, #kardex-report .report-summary { break-inside: avoid; padding: 0; border: 0; }
       #kardex-report .report-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
       #kardex-report .report-movements, #kardex-report .report-movements div { overflow: visible !important; border: 0; }
-      #kardex-report table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
+      #kardex-report table { display: table; width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
       #kardex-report thead { display: table-header-group; }
       #kardex-report tr { break-inside: avoid; }
       #kardex-report th, #kardex-report td { padding: 5px 3px; font-size: 8pt; overflow-wrap: anywhere; border-bottom: 1px solid #ccc; }
@@ -122,10 +106,14 @@ export default function KardexImprimir() {
       <dl aria-label="Resumen del Kardex" className="report-summary grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4 rounded-card border p-5 text-sm">
         {[["Saldo inicial", report.opening], ["Entradas", entradas], ["Salidas", salidas], ["Saldo final", closing], ["Costo promedio actual", currency(report.product.costoPromedioPonderado)]].map(([label, value]) => <div key={label} className="min-w-0 break-words"><dt className="font-semibold">{label}</dt><dd>{value}</dd></div>)}
       </dl>
-      <section className="report-movements no-print [&_table]:table-fixed [&_td]:break-words [&_th]:break-words [&_th]:text-gray-700" aria-label="Movimientos del Kardex">
-        <DataTable rows={rows} rowKey={row => row.id} empty={<EmptyState title="Sin movimientos en el rango seleccionado" />} columns={movementColumns} />
+      <section className="report-movements overflow-x-auto rounded-card border" aria-label="Movimientos del Kardex" tabIndex={0}>
+        <table className="w-full min-w-[600px] md:min-w-0 table-fixed border-collapse print:table" aria-label="Movimientos del Kardex">
+          <thead><tr className="border-b bg-gray-50">{movementColumns.map(column => <th key={column.id} scope="col" className="px-4 py-3 text-left text-[11px] uppercase tracking-wide font-medium text-gray-700 break-words">{column.header}</th>)}</tr></thead>
+          <tbody>{rows.length ? rows.map(row => <tr key={row.id} className="border-b">
+            {movementColumns.map(column => <td key={column.id} className="px-4 py-3 text-xs text-gray-600 break-words">{column.cell(row)}</td>)}
+          </tr>) : <tr><td colSpan={movementColumns.length}><EmptyState title="Sin movimientos en el rango seleccionado" /></td></tr>}</tbody>
+        </table>
       </section>
-      <div ref={printTable} className="report-movements hidden print:block" data-print-table />
     </>}
   </article>;
 }

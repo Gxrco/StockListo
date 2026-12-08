@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useAuthStore } from "@/stores/authStore";
+import { DateCell } from "@/components/ui/DateCell";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
@@ -7,7 +8,7 @@ import { Plus, ArrowDownToLine } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { IngressWizardDialog } from "@/components/ingress/IngressWizardDialog";
 import { useCursorList } from "@/lib/useCursorList";
-import { compareDecimal, currency, formatDateTime } from "@/lib/formatters";
+import { compareDecimal, currency } from "@/lib/formatters";
 interface Movimiento {
     id: string;
     fecha: string;
@@ -41,7 +42,7 @@ export default function Ingreso() {
         </div>
         {isAdmin ? <DataTable {...history.tableProps} rowKey={m => m.id} mobileCard={m => <>
           <dl className="space-y-3">
-            <div><dt className="text-xs text-gray-600">Fecha</dt><dd className="font-semibold">{formatDateTime(m.fecha)}</dd></div>
+            <div><dt className="text-xs text-gray-600">Fecha</dt><dd className="font-semibold"><DateCell iso={m.fecha} /></dd></div>
             <div><dt className="text-xs text-gray-600">Producto</dt><dd className="font-semibold">{m.productoNombre ?? "Producto sin nombre"}</dd></div>
             <div><dt className="text-xs text-gray-600">Tipo</dt><dd>{m.tipo}</dd></div>
             <div><dt className="text-xs text-gray-600">Cantidad (uds)</dt><dd>{m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}</dd></div>
@@ -51,7 +52,7 @@ export default function Ingreso() {
             <div><dt className="text-xs text-gray-600">Costo unit.</dt><dd>{currency(m.costoUnitario ?? "0")}</dd></div>
             <div><dt className="text-xs text-gray-600">Referencia</dt><dd>{m.referencia ?? "—"}</dd></div>
           </dl></details>
-        </>} empty={<EmptyState title="Sin ingresos registrados aún."/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (m) => <>{formatDateTime(m.fecha)}</> }, { id: "c1", header: "Producto", priority: "primary", cell: (m) => <>{m.productoNombre ?? "Producto sin nombre"}</> }, { id: "c2", header: "Cantidad (uds)", priority: "secondary", cell: (m) => <>{m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}</> }, { id: "c3", header: "Costo unit.", priority: "detail", cell: (m) => <>{currency(m.costoUnitario ?? "0")}</>, compare: (a, b) => compareDecimal(a.costoUnitario ?? "0", b.costoUnitario ?? "0") }, { id: "c4", header: "Referencia", priority: "detail", cell: (m) => <>{m.referencia ?? "—"}</> }]}/> : <EmptyState title="Tus ingresos requieren autorización" description="Consulta el estado de tus solicitudes." action={<Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/mis-solicitudes">Ver mis solicitudes</Link>}/>}
+        </>} empty={<EmptyState title="Sin ingresos registrados aún."/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (m) => <><DateCell iso={m.fecha} /></> }, { id: "c1", header: "Producto", priority: "primary", cell: (m) => <>{m.productoNombre ?? "Producto sin nombre"}</> }, { id: "c2", header: "Cantidad (uds)", priority: "secondary", cell: (m) => <>{m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}</> }, { id: "c3", header: "Costo unit.", priority: "detail", cell: (m) => <>{currency(m.costoUnitario ?? "0")}</>, compare: (a, b) => compareDecimal(a.costoUnitario ?? "0", b.costoUnitario ?? "0") }, { id: "c4", header: "Referencia", priority: "detail", cell: (m) => <>{m.referencia ?? "—"}</> }]}/> : <EmptyState title="Tus ingresos requieren autorización" description="Consulta el estado de tus solicitudes." action={<Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/mis-solicitudes">Ver mis solicitudes</Link>}/>}
       </div>
 
       <IngressWizardDialog open={open} onClose={() => setOpen(false)}/>

@@ -510,6 +510,7 @@ class SolicitudRepository:
         page: int,
         limit: int,
         tz: ZoneInfo | None = None,
+        numero_factura: str | None = None,
     ) -> tuple[list[Solicitud], int]:
         tz = tz or ZoneInfo(DEFAULT_TIME_ZONE)
         filters = []
@@ -522,6 +523,8 @@ class SolicitudRepository:
         ):
             if value is not None:
                 filters.append(column == value)
+        if numero_factura:
+            filters.append(Solicitud.numero_factura.contains(numero_factura, autoescape=True))
         if producto:
             filters.append(
                 select(SolicitudLinea.id)

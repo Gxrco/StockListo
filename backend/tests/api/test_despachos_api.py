@@ -31,6 +31,9 @@ async def test_operator_sees_only_own_notes(client, uow, as_user, operator_user,
     detail = await client.get(f"/api/v1/despachos/{own.id}")
     assert detail.status_code == 200
     assert detail.json()["data"]["lineas"] == []
+    assert detail.json()["data"]["solicitudId"] is None
+    assert detail.json()["data"]["solicitudReferencia"] is None
+    assert response.json()["data"][0]["solicitudId"] is None
     assert Decimal(detail.json()["data"]["totalCosto"]) == Decimal("3.5")
     assert (await client.get(f"/api/v1/despachos/{other.id}")).status_code == 404
     assert (await client.get(f"/api/v1/despachos/{uuid.uuid4()}")).status_code == 404
@@ -105,6 +108,13 @@ async def test_checkout_and_approval_share_persistent_note(
     note_id = result["despachoId"]
     detail = (await client.get(f"/api/v1/despachos/{note_id}")).json()["data"]
     assert detail["estado"] == "PENDIENTE"
+    request = await uow.solicitudes.for_alert(uuid.UUID(result["alertaId"]))
+    assert detail["solicitudId"] == str(request.id)
+    assert detail["solicitudReferencia"] == f"SOL-{request.numero}"
+    listing = (await client.get("/api/v1/despachos")).json()["data"]
+    listed = next(row for row in listing if row["id"] == note_id)
+    assert listed["solicitudId"] == detail["solicitudId"]
+    assert listed["solicitudReferencia"] == detail["solicitudReferencia"]
     assert detail["destino"] == "Sala 1"
     assert detail["observaciones"] == "Entrega"
     assert detail["lineas"][0]["loteId"] == str(lot.id)
@@ -114,6 +124,7 @@ async def test_checkout_and_approval_share_persistent_note(
     assert approved.json()["data"]["despachoId"] == note_id
     detail = (await client.get(f"/api/v1/despachos/{note_id}")).json()["data"]
     assert detail["estado"] == "EJECUTADO"
+    assert detail["solicitudId"] == str(request.id)
     assert detail["usuarioAutorizaId"] == str(admin_user.id)
     assert detail["fechaEjecucion"] is not None
     await uow.session.refresh(product)

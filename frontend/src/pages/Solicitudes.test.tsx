@@ -41,10 +41,10 @@ function mockRequests(path: string): Promise<unknown> {
   return Promise.resolve({ data: [detail], meta: { total: 41 } });
 }
 
-function setup(role: "ADMIN" | "OPERATOR" = "ADMIN") {
+function setup(role: "ADMIN" | "OPERATOR" = "ADMIN", path = "/solicitudes") {
   useAuthStore.setState({ user: { id: role === "ADMIN" ? "admin" : "operator", nombre: role === "ADMIN" ? "Luis" : "Ana", email: "user@test.dev", rol: role } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter><Solicitudes /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><Solicitudes /></MemoryRouter></QueryClientProvider>);
 }
 
 beforeEach(() => {
@@ -55,12 +55,13 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("applies every filter, pages on the server and resets pagination when filters change", async () => {
   setup();
-  expect(await screen.findByRole("button", { name: "SOL-33" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Revisar SOL-33" })).toBeInTheDocument();
   expect(screen.getByText("Q 9,007,199,254,740,993.12")).toBeInTheDocument();
   expect(await screen.findByText("Proveedor local", { selector: "p" })).toBeInTheDocument();
   expect(screen.getByText("Autoaprobada")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?page=2&limit=20"));
+  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
   for (const [label, value] of [["Tipo", "INGRESO"], ["Estado", "APROBADA"], ["Proveedor", "supplier"]]) {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
@@ -80,7 +81,7 @@ it("applies every filter, pages on the server and resets pagination when filters
 
 it("limits operator controls to own requests without fetching users or offering export", async () => {
   setup("OPERATOR");
-  await screen.findByRole("button", { name: "SOL-33" });
+  await screen.findByRole("button", { name: "Revisar SOL-33" });
   expect(screen.getByText("Reporte de tus solicitudes de autorización.")).toBeInTheDocument();
   expect(screen.queryByLabelText("Solicitante")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Exportar CSV" })).not.toBeInTheDocument();
@@ -90,7 +91,7 @@ it("limits operator controls to own requests without fetching users or offering 
 it("selects version lines, shows authors and comments, and closes with Escape restoring focus", async () => {
   const user = userEvent.setup();
   setup();
-  await user.click(await screen.findByRole("button", { name: "SOL-33" }));
+  await user.click(await screen.findByRole("button", { name: "Revisar SOL-33" }));
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByText("Producto corregido")).toBeInTheDocument();
   expect(within(dialog).getByText("Cantidad corregida")).toBeInTheDocument();
@@ -103,7 +104,7 @@ it("selects version lines, shows authors and comments, and closes with Escape re
   expect(within(dialog).getAllByText("Ana").length).toBeGreaterThan(0);
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole("button", { name: "SOL-33" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Revisar SOL-33" })).toHaveFocus());
 });
 
 it("distinguishes empty, loading and list errors, retries, and validates the date range", async () => {
@@ -118,6 +119,7 @@ it("distinguishes empty, loading and list errors, retries, and validates the dat
   fail = false;
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   expect(await screen.findByText("Sin solicitudes")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
   const calls = vi.mocked(api.get).mock.calls.length;
   fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-14" } });
   fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2026-11-01" } });
@@ -131,7 +133,7 @@ it("retries detail failures without displaying stale version lines", async () =>
   vi.mocked(api.get).mockImplementation(path => path === "/solicitudes/request" && fail
     ? Promise.reject(new ApiError({ type: "not_found", title: "Error", status: 404, detail: "Solicitud no encontrada" })) : mockRequests(path));
   setup();
-  fireEvent.click(await screen.findByRole("button", { name: "SOL-33" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar SOL-33" }));
   expect(await screen.findByText("Solicitud no encontrada")).toBeInTheDocument();
   fail = false;
   fireEvent.click(screen.getByRole("button", { name: "Reintentar detalle" }));
@@ -142,8 +144,9 @@ it("searches products remotely and loads later options only on demand", async ()
   vi.mocked(api.get).mockImplementation(path => path.startsWith("/products")
     ? Promise.resolve({ data: [{ id: path.includes("page=2") ? "second" : "first", nombre: path.includes("page=2") ? "Último producto" : "Primer producto", codigo: "P" }], meta: { total: 2 } }) : mockRequests(path));
   setup();
-  await screen.findByRole("button", { name: "SOL-33" });
+  await screen.findByRole("button", { name: "Revisar SOL-33" });
   expect(vi.mocked(api.get).mock.calls.some(([path]) => path.startsWith("/products"))).toBe(false);
+  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
   const picker = screen.getByRole("combobox", { name: "Producto" });
   fireEvent.focus(picker);
   expect(await screen.findByRole("option", { name: "Primer producto (P)" })).toBeInTheDocument();
@@ -172,11 +175,12 @@ it("exports applied filters with authentication, excluding pagination and unsave
   const { fetch, click } = mockDownload();
   useAuthStore.setState({ tokens: { accessToken: "access", refreshToken: "refresh" } });
   setup();
-  await screen.findByRole("button", { name: "SOL-33" });
+  await screen.findByRole("button", { name: "Revisar SOL-33" });
   fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "AJUSTE" } });
   fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "DESPACHO" } });
-  fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Exportar" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
   await waitFor(() => expect(click).toHaveBeenCalledOnce());
   expect(fetch).toHaveBeenCalledWith("/api/v1/solicitudes/export?tipo=AJUSTE&format=csv", { headers: { Authorization: "Bearer access" } });
   await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:report"));
@@ -195,7 +199,8 @@ it("refreshes a CSV token once and reports export errors", async () => {
   expect(fetch).toHaveBeenLastCalledWith("/api/v1/solicitudes/export?estado=APROBADA&format=csv", { headers: { Authorization: "Bearer new" } });
   fetch.mockResolvedValue({ ok: false, status: 403, json: () => Promise.resolve({ type: "forbidden", detail: "Exportación denegada" }) });
   setup();
-  fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Exportar" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Exportación denegada"));
 });
 
@@ -221,4 +226,55 @@ it("exposes ordered timeline selection and a custom diff renderer for T-32", () 
   expect(select).toHaveBeenCalledWith(1);
   expect(changes).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ tipo: "modificada", campos: ["cantidad"] })]), detail.versiones[0], detail.versiones[1]);
   expect(screen.getByText("Cambios personalizados")).toBeInTheDocument();
+});
+
+it("defaults admins to Todas, scopes Mías by own id and supports the vista deep link", async () => {
+  setup("ADMIN", "/solicitudes?vista=mias");
+  expect(screen.getByRole("radio", { name: "Mías" })).toHaveAttribute("aria-checked", "true");
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?solicitante=admin&page=1&limit=20"));
+  fireEvent.click(screen.getByRole("radio", { name: "Todas" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?page=1&limit=20"));
+  fireEvent.click(screen.getByRole("radio", { name: "Mías" }));
+  expect(screen.getByRole("radio", { name: "Todas" })).toHaveAttribute("aria-checked", "false");
+});
+
+it("hides the scope toggle for operators and opens the full-screen panel from id", async () => {
+  setup("OPERATOR", "/solicitudes?id=request&vista=mias");
+  expect(screen.queryByRole("radiogroup", { name: "Vista de solicitudes" })).not.toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByText("Producto corregido")).toBeInTheDocument();
+  expect(dialog).toHaveClass("screen-modal", "inset-0");
+  expect(dialog).not.toHaveClass("right-0", "md:max-w-5xl");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cerrar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it("keeps advanced filters applied in Básico and shows invoice fields only for Ingreso or Todos", async () => {
+  setup();
+  await screen.findByRole("button", { name: "Revisar SOL-33" });
+  expect(screen.getByRole("radio", { name: "Todas" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.queryByLabelText("Factura")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
+  fireEvent.change(screen.getByLabelText("Factura"), { target: { value: "F-33" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?numeroFactura=F-33&page=1&limit=20"));
+  fireEvent.click(screen.getByRole("radio", { name: "Básico" }));
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  expect(screen.queryByLabelText("Factura")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
+  expect(screen.getByLabelText("Factura")).toHaveValue("F-33");
+  fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "DESPACHO" } });
+  expect(screen.queryByLabelText("Factura")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Proveedor")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "INGRESO" } });
+  expect(screen.getByLabelText("Factura")).toHaveValue("F-33");
+});
+
+it("exports Excel through the shared menu with the current request scope", async () => {
+  const { fetch, click } = mockDownload();
+  setup("ADMIN", "/solicitudes?vista=mias");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Exportar" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Excel" }));
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledWith("/api/v1/solicitudes/export?solicitante=admin&format=xlsx", expect.any(Object));
 });

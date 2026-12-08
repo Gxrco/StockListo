@@ -1,3 +1,6 @@
+import { Input } from "@/components/ui/Input";
+import { NumberField } from "@/components/ui/NumberField";
+import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
 import { LotPanel } from "@/components/inventory/LotPanel";
@@ -7,7 +10,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Search, Plus, Pencil, PackageMinus, PackagePlus, ArrowDownToLine } from "lucide-react";
@@ -40,21 +43,10 @@ function StatusChip({ stock, minimo }: {
     minimo: number;
 }) {
     if (stock === 0)
-        return <span className="bg-red-100 text-red-800 text-[11px] font-semibold px-2 py-0.5 rounded-full">Sin stock</span>;
+        return <span className="bg-red-100 text-red-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Sin stock</span>;
     if (stock <= minimo)
-        return <span className="bg-yellow-100 text-yellow-800 text-[11px] font-semibold px-2 py-0.5 rounded-full">Bajo stock</span>;
-    return <span className="bg-green-100 text-green-800 text-[11px] font-semibold px-2 py-0.5 rounded-full">Normal</span>;
-}
-function FieldRow({ label, error, children }: {
-    label: string;
-    error?: string;
-    children: React.ReactNode;
-}) {
-    return (<div>
-      <label className="block text-xs font-medium text-gray-700 mb-1">{label}</label>
-      {children}
-      {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
-    </div>);
+        return <span className="bg-yellow-100 text-yellow-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Bajo stock</span>;
+    return <span className="bg-green-100 text-green-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Normal</span>;
 }
 export default function Inventario() {
     const rol = useAuthStore(state => state.user?.rol);
@@ -136,6 +128,7 @@ export default function Inventario() {
         },
         onError: (e) => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo reactivar"),
     });
+    // Let the menu release its focus trap before opening a dialog.
     function openEdit(p: any) {
         setEditing(p);
         editForm.reset({
@@ -184,23 +177,13 @@ export default function Inventario() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <>
-                  <div className="flex flex-wrap items-center gap-1 justify-end">
-                    <Button variant="outline" size="sm" onClick={() => setLotProduct(p)}>Lotes</Button>
-                    <button onClick={() => navigate(`/kardex/${p.id}`)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-[hsl(var(--primary))] hover:underline font-medium px-2">
-                      Kardex
-                    </button>
-                    {canWrite && <button onClick={() => openEdit(p)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-[hsl(var(--primary))] rounded hover:bg-gray-100 transition-colors" title="Editar">
-                      <Pencil size={13}/>
-                    </button>}
-                    {rol === "ADMIN" && p.stockActual === 0 && p.activo && (<button onClick={() => deactivateMut.mutate(p.id)} disabled={deactivateMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors" title="Desactivar">
-                        <PackageMinus size={13}/>
-                      </button>)}
-                    {rol === "ADMIN" && !p.activo && (<button onClick={() => reactivateMut.mutate(p.id)} disabled={reactivateMut.isPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-[hsl(var(--primary))] rounded hover:bg-gray-100 transition-colors" title="Reactivar" aria-label="Reactivar">
-                        <PackagePlus size={13}/>
-                      </button>)}
-                  </div>
-                </> }]}/>
+        <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <ActionMenu label={`Acciones de ${p.nombre}`} items={[
+                    { label: "Ver lotes", onSelect: () => { setTimeout(() => setLotProduct(p), 0); } },
+                    { label: "Kardex", onSelect: () => navigate(`/kardex/${p.id}`) },
+                    ...(canWrite ? [{ label: "Editar", icon: <Pencil size={13}/>, onSelect: () => { setTimeout(() => openEdit(p), 0); } }] : []),
+                    ...(rol === "ADMIN" && p.stockActual === 0 && p.activo ? [{ label: "Desactivar", icon: <PackageMinus size={13}/>, destructive: true, disabled: deactivateMut.isPending, onSelect: () => deactivateMut.mutate(p.id) }] : []),
+                    ...(rol === "ADMIN" && !p.activo ? [{ label: "Reactivar", icon: <PackagePlus size={13}/>, disabled: reactivateMut.isPending, onSelect: () => reactivateMut.mutate(p.id) }] : []),
+                  ]} /> }]}/>
       </div>
 
       {/* Create modal */}
@@ -212,23 +195,13 @@ export default function Inventario() {
         <ModalBody>
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FieldRow label="Código" error={createForm.formState.errors.codigo?.message}>
-                  <input {...createForm.register("codigo")} placeholder="ej. PROD-001" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
-                </FieldRow>
-                <FieldRow label="Unidad base" error={createForm.formState.errors.unidadBase?.message}>
-                  <Select {...createForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
-                </FieldRow>
+                <Input required label="Código" error={createForm.formState.errors.codigo?.message} {...createForm.register("codigo")} placeholder="ej. PROD-001" />
+                <Select required label="Unidad base" error={createForm.formState.errors.unidadBase?.message} {...createForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
               </div>
-              <FieldRow label="Nombre del producto" error={createForm.formState.errors.nombre?.message}>
-                <input {...createForm.register("nombre")} placeholder="ej. Agua pura 500ml" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
-              </FieldRow>
-              <FieldRow label="Categoría" error={createForm.formState.errors.idCategoria?.message}>
-                <Select {...createForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
-              </FieldRow>
-              <FieldRow label="Stock mínimo (alerta)" error={createForm.formState.errors.stockMinimo?.message}>
-                <input {...createForm.register("stockMinimo", { valueAsNumber: true })} type="number" inputMode="numeric" min="0" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
-              </FieldRow>
-              <Textarea label="Descripción (opcional)" {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." />
+              <Input required label="Nombre del producto" error={createForm.formState.errors.nombre?.message} {...createForm.register("nombre")} placeholder="ej. Agua pura 500ml" />
+              <Select required label="Categoría" error={createForm.formState.errors.idCategoria?.message} {...createForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
+              <Controller name="stockMinimo" control={createForm.control} render={({ field }) => <NumberField required label="Stock mínimo (alerta)" min={0} error={createForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
+              <Textarea label="Descripción" {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." />
             </div>
           </ModalBody>
           <ModalFooter>
@@ -250,19 +223,11 @@ export default function Inventario() {
         </ModalHeader>
         <ModalBody>
             <div className="space-y-4">
-              <FieldRow label="Nombre" error={editForm.formState.errors.nombre?.message}>
-                <input {...editForm.register("nombre")} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
-              </FieldRow>
-              <FieldRow label="Categoría" error={editForm.formState.errors.idCategoria?.message}>
-                <Select {...editForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
-              </FieldRow>
+              <Input required label="Nombre" error={editForm.formState.errors.nombre?.message} {...editForm.register("nombre")} />
+              <Select required label="Categoría" error={editForm.formState.errors.idCategoria?.message} {...editForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FieldRow label="Unidad base">
-                  <Select {...editForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
-                </FieldRow>
-                <FieldRow label="Stock mínimo">
-                  <input {...editForm.register("stockMinimo", { valueAsNumber: true })} type="number" inputMode="numeric" min="0" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn"/>
-                </FieldRow>
+                <Select required label="Unidad base" error={editForm.formState.errors.unidadBase?.message} {...editForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
+                <Controller name="stockMinimo" control={editForm.control} render={({ field }) => <NumberField required label="Stock mínimo" min={0} error={editForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
               </div>
               <Textarea label="Descripción" {...editForm.register("descripcion")} rows={2} />
             </div>

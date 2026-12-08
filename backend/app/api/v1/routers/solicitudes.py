@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
+from openpyxl import Workbook
 from pydantic import ConfigDict, Field, ValidationError
 
 from app.core.clock import export_timestamp, load_business_tz
@@ -98,6 +99,7 @@ async def list_requests(
     solicitante: uuid.UUID | None = None,
     proveedor: uuid.UUID | None = None,
     producto: uuid.UUID | None = None,
+    numero_factura: str | None = Query(default=None, alias="numeroFactura", max_length=160),
     desde: date | None = None,
     hasta: date | None = None,
     page: int = Query(default=1, ge=1),
@@ -113,6 +115,7 @@ async def list_requests(
             solicitante=solicitante,
             proveedor=proveedor,
             producto=producto,
+            numero_factura=numero_factura,
             desde=desde,
             hasta=hasta,
             page=page,
@@ -128,13 +131,14 @@ async def list_requests(
 @router.get("/export")
 async def export_requests(
     _: Annotated[CurrentUser, Depends(require_role("ADMIN"))],
-    format: Literal["csv"] = "csv",
+    format: Literal["csv", "xlsx"] = "csv",
     tipo: Literal["INGRESO", "DESPACHO", "AJUSTE", "DEVOLUCION"] | None = None,
     estado: Literal["PENDIENTE", "DEVUELTA", "APROBADA", "RECHAZADA", "CANCELADA", "VENCIDA"]
     | None = None,
     solicitante: uuid.UUID | None = None,
     proveedor: uuid.UUID | None = None,
     producto: uuid.UUID | None = None,
+    numero_factura: str | None = Query(default=None, alias="numeroFactura", max_length=160),
     desde: date | None = None,
     hasta: date | None = None,
 ) -> StreamingResponse:
@@ -155,25 +159,24 @@ async def export_requests(
         )
         return "'" + text if unsafe else text
 
-    async def content() -> AsyncIterator[str]:
-        yield "\ufeff" + csv_row(
-            [
-                "Solicitud",
-                "Tipo",
-                "Estado",
-                "Solicitante",
-                "Proveedor",
-                "Factura",
-                "Unidades",
-                "Costo total",
-                "Creada",
-                "Resuelta",
-                "Resolutor",
-                "Motivo de resolución / comentario de devolución",
-                "Versión",
-                "Autoaprobada",
-            ]
-        )
+    columns = [
+        "Solicitud",
+        "Tipo",
+        "Estado",
+        "Solicitante",
+        "Proveedor",
+        "Factura",
+        "Unidades",
+        "Costo total",
+        "Creada",
+        "Resuelta",
+        "Resolutor",
+        "Motivo de resolución / comentario de devolución",
+        "Versión",
+        "Autoaprobada",
+    ]
+
+    async def export_rows() -> AsyncIterator[list]:
         async with AsyncUnitOfWork() as uow:
             tz = await load_business_tz(uow.session)
             page = 1
@@ -185,6 +188,7 @@ async def export_requests(
                     solicitante=solicitante,
                     proveedor=proveedor,
                     producto=producto,
+                    numero_factura=numero_factura,
                     desde=desde,
                     hasta=hasta,
                     page=page,
@@ -198,7 +202,7 @@ async def export_requests(
                         if row.id_proveedor
                         else None
                     )
-                    yield csv_row(
+                    yield (
                         [
                             safe_text(header[key])
                             for key in ("referencia", "tipo", "estado", "solicitanteNombre")
@@ -224,6 +228,26 @@ async def export_requests(
                 if not rows or page * 200 >= total:
                     break
                 page += 1
+
+    if format == "xlsx":
+        workbook = Workbook(write_only=True)
+        sheet = workbook.create_sheet("Solicitudes")
+        sheet.append(columns)
+        async for values in export_rows():
+            sheet.append(values)
+        output = io.BytesIO()
+        workbook.save(output)
+        output.seek(0)
+        return StreamingResponse(
+            output,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="solicitudes.xlsx"'},
+        )
+
+    async def content() -> AsyncIterator[str]:
+        yield "\ufeff" + csv_row(columns)
+        async for values in export_rows():
+            yield csv_row(values)
 
     return StreamingResponse(
         content(),

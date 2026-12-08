@@ -8,8 +8,9 @@ import { ReturnDialog } from "./ReturnDialog";
 import { VersionTimeline } from "./VersionTimeline";
 import { MemoryRouter } from "react-router-dom";
 import { SolicitudDrawer } from "./SolicitudDrawer";
-import Alertas from "@/pages/Alertas";
-import MisSolicitudes from "@/pages/MisSolicitudes";
+import Solicitudes from "@/pages/Solicitudes";
+import { useAuthStore } from "@/stores/authStore";
+import userEvent from "@testing-library/user-event";
 import type { SolicitudDetail, SolicitudLinea } from "./types";
 
 vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), api: { get: vi.fn(), post: vi.fn() } }));
@@ -57,29 +58,17 @@ it("requires a nonblank return comment, trims it and retains the dialog after a 
   expect(api.post).toHaveBeenLastCalledWith("/alerts/alert/return", { comentario: "Corrige unidades" });
 });
 
-it("opens the return dialog from a pending admin inbox request", async () => {
-  vi.mocked(api.get).mockImplementation(async path => ({ data: path.includes("archived=true") ? [] : [{
-    id: "alert", tipo: "INGRESO_PENDIENTE", estado: "PENDIENTE", severidad: "INFO", archivada: false,
-    requiereAccion: true, leida: false, productoNombre: "Arroz", detalle: "Ingreso", createdAt: "2026-11-14T00:00:00Z",
-  }], meta: { unreadCount: 1 } }));
-  show(<Alertas />);
-  fireEvent.click(await screen.findByRole("button", { name: "Devolver para corrección" }));
-  expect(screen.getByLabelText("Comentario obligatorio")).toBeVisible();
-  expect(api.post).not.toHaveBeenCalled();
-});
-
-it("highlights returned requests in the scoped inbox and opens the correct editor", async () => {
+it("highlights returned requests in the workspace and opens the correct editor", async () => {
   const request = detail("DESPACHO");
+  useAuthStore.setState({ user: { id: "operator", nombre: "Olga", email: "o@test.dev", rol: "OPERATOR" } });
   mockRequest(request);
   const original = vi.mocked(api.get).getMockImplementation()!;
-  vi.mocked(api.get).mockImplementation(async path => path.startsWith("/alerts/mine") ? {
-    data: [{ id: "alert", solicitudId: request.id, tipo: "DESPACHO_PENDIENTE", estado: "DEVUELTA", comentarioDevolucion: request.comentarioDevolucion, detalle: "Despacho", productoNombre: "Arroz", createdAt: request.createdAt, totalCosto: "9.1250", totalUnidades: 4 }], meta: { nextCursor: null },
-  } : original(path));
-  show(<MisSolicitudes />);
-  expect(await screen.findByText("Devuelta para corrección")).toHaveClass("bg-amber-100", "text-amber-900");
-  expect(screen.getByText(/Comentario del administrador: Revisa la cantidad/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Corregir" }));
-  expect(await screen.findByLabelText("Cantidad de Arroz")).toHaveValue(2);
+  vi.mocked(api.get).mockImplementation(async path => path.startsWith("/solicitudes?") ? { data: [request], meta: { total: 1 } } : original(path));
+  show(<MemoryRouter><Solicitudes /></MemoryRouter>);
+  expect(await screen.findByText("Devuelta para corrección", { selector: "span" })).toHaveClass("bg-amber-100", "text-amber-900");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Acciones SOL-32" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Corregir" }));
+  expect(await screen.findByLabelText("Cantidad de Arroz")).toHaveProperty("value", "2");
 });
 
 it("prefills all latest ingress lines at review, including supplier, invoice, costs and date", async () => {
@@ -108,7 +97,7 @@ it("groups dispatch lots, prefills presentation and submits quantities without m
   request.versiones[2].lineas.push({ ...line, id: "second-lot", loteId: "lot2", orden: 1 });
   mockRequest(request);
   show(<CorrectionDialog id="request" onClose={vi.fn()} />);
-  expect(await screen.findByLabelText("Cantidad de Arroz")).toHaveValue(2);
+  expect(await screen.findByLabelText("Cantidad de Arroz")).toHaveProperty("value", "2");
   expect(screen.getByLabelText("Presentación de Arroz")).toHaveValue("caja");
   expect(screen.getByLabelText("Destino")).toHaveValue("Clínica");
   expect(screen.getByLabelText("Observaciones (opcional)")).toHaveValue("Frágil");

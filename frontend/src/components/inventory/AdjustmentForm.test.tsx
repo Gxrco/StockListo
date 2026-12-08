@@ -16,7 +16,7 @@ function show(writeOff: boolean) {
 it("confirms write-off using all current units and expiry reason", async () => {
   const close = show(true);
   vi.mocked(api.post).mockResolvedValue({ data: {} });
-  expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveValue(-5);
+  expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveValue("-5");
   expect(screen.getByLabelText("Motivo")).toHaveValue("VENCIMIENTO");
   fireEvent.click(screen.getByRole("button", { name: "Registrar ajuste" }));
   expect(api.post).not.toHaveBeenCalled();
@@ -43,4 +43,20 @@ it("keeps adjustment actions outside the scroll area and uses integer keyboard i
   expect(submit.closest(".overflow-y-auto")).toBeNull();
   expect(submit.closest("form")).toContainElement(screen.getByLabelText("Cantidad (positiva o negativa)"));
   expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveAttribute("inputmode", "numeric");
+});
+
+it.each([false, true])("keeps a cleared adjustment or return empty before retyping (return: %s)", async returning => {
+  render(<QueryClientProvider client={new QueryClient()}><AdjustmentForm lot={lot} writeOff={false} onClose={vi.fn()}
+    correction={returning ? {solicitudId:"request", tipo:"DEVOLUCION", cantidad:2, motivo:"", detalle:"", despachoId:"note", lineaId:"line", cantidadRetornable:3} : undefined} /></QueryClientProvider>);
+  const field = screen.getByLabelText(returning ? "Cantidad a devolver" : "Cantidad (positiva o negativa)");
+  expect(field).toBeRequired();
+  fireEvent.change(field, {target:{value:""}});
+  expect(field).toHaveValue("");
+  expect(field).toBeInvalid();
+  expect(screen.getByRole("button", {name:returning ? "Enviar corrección" : "Registrar ajuste"})).toBeDisabled();
+  fireEvent.change(field, {target:{value:"2"}});
+  expect(field).toHaveValue("2");
+  fireEvent.change(field, {target:{value: returning ? "4" : "6"}});
+  expect(field).toBeInvalid();
+  expect(api.post).not.toHaveBeenCalled();
 });
