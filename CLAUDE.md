@@ -5,7 +5,7 @@
 Guidance for Claude Code (claude.ai/code) when working in this repository.
 
 > **Companion docs.** This file describes what exists **today** (last verified against
-> the code on **2026-11-14**, `main` @ `f72f18a`). If you find a discrepancy between this
+> the code on **2026-12-08**, after waves 15–16). If you find a discrepancy between this
 > file and the code, the code wins — fix this file.
 >
 > | Doc | Role |
@@ -132,7 +132,7 @@ dcl exec api alembic downgrade -1
 
 Chain: `0001` → `0002` → `0003` (update_admin_email) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` → `0008_despachos` →
-`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion`. Filenames and revision ids agree. Next free number is `0012`. `alembic/env.py` honours
+`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria`. Filenames and revision ids agree. Next free number is `0013`. `alembic/env.py` honours
 an override URL (`ALEMBIC_DATABASE_URL` / a programmatically set `sqlalchemy.url`) so the
 test harness can migrate the test database; the `migrate` service and CLI still use
 `settings.DATABASE_URL`.
@@ -402,9 +402,12 @@ totals, requester, waiting time, lines that would go under minimum, and the prev
 The daily `request_expiry` task closes requests older than `REQUEST_EXPIRY_DAYS`
 (default 7) as `VENCIDA` (resolver NULL, motivo "Vencida automáticamente"). Cancel and
 expiry use the same conditional claim and turn a linked `PENDIENTE` dispatch note
-`RECHAZADO`. Resolved requests are archived and not counted as unread. The Alertas page
-expands each request to its detail, requires a reason to reject, and shows the preview's
-changes before approving. If the requester was deactivated meanwhile, the Kardex row is
+`RECHAZADO`. Resolved requests are archived and not counted as unread. Requests are
+reviewed in **Solicitudes**: a request alert in Alertas only offers "Revisar solicitud",
+which opens `/solicitudes?id=<solicitudId>`; that full-screen panel shows the detail and,
+for an ADMIN on a `PENDIENTE` request, Aprobar (after the preview's changes), Rechazar
+(reason required) and Devolver para corrección. Cancel and Corregir are there too, for the
+requester. If the requester was deactivated meanwhile, the Kardex row is
 attributed to the approver.
 
 ### Alerts — Celery Beat (`app/worker.py`)
@@ -441,7 +444,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | Prefix | Endpoints | Guard |
 |---|---|---|
 | — | `GET /health`, `GET /api/v1/health` | public |
-| `/api/v1/auth` | `POST /login`, `/refresh`, `/logout`; `GET /me` | public; `/me` any role |
+| `/api/v1/auth` | `POST /login`, `/refresh`, `/logout`; `GET /me` (adds `zonaHoraria`) | public; `/me` any role |
 | `/api/v1/users` | `GET` takes `page`, `limit` (50, max 200), `search` (nombre/email), `rol`, `activo`, returns `meta.total`; CRUD (delete is soft); `rol` validated, duplicate email `conflict`, no self-demotion/deactivation, last active ADMIN protected; `PATCH` takes an optional `password` (≥ 10, not blank) that resets it and revokes all that user's refresh tokens | ADMIN |
 | `/api/v1/categories`, `/suppliers` | `GET` (optional `search`, `limit`; default all active rows) | any role |
 | | `POST`, `PATCH /{id}`, `DELETE /{id}` | ADMIN |
@@ -450,14 +453,14 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | | `PATCH /{id}/lots/{lote_id}` — metadata only (`fechaVencimiento`, `numeroFactura`, `descripcion`, `activo`); quantities/costs → 422; deactivating a lot with live reservations → `conflict` | ADMIN |
 | | `DELETE /{id}` (soft, 409 if stock > 0) | ADMIN |
 | `/api/v1/stock-ingress` | `POST`, `POST /batch` | ADMIN + OPERATOR |
-| `/api/v1/despachos` | `GET` (filters estado, desde, hasta; paginated), `GET /{id}` (lines carry `cantidadDevuelta`, `cantidadRetornable`) | ADMIN all, OPERATOR own |
+| `/api/v1/despachos` | `GET` (filters estado, desde, hasta; paginated), `GET /{id}` (lines carry `cantidadDevuelta`, `cantidadRetornable`); both carry `solicitudId`, `solicitudReferencia` (null for direct dispatches) | ADMIN all, OPERATOR own |
 | `/api/v1/ajustes` | `POST {loteId, cantidad (signed ≠ 0), motivo, detalle?}` | ADMIN executes, OPERATOR queues `AJUSTE_PENDIENTE`, VIEWER 403 |
 | `/api/v1/devoluciones` | `POST {despachoId, lineaId, cantidad > 0, motivo?}` | same |
-| `/api/v1/solicitudes` | `GET` (filters `tipo`, `estado`, `solicitante`, `proveedor`, `producto`, `desde`, `hasta`; paginated), `GET /{id}` (header, versions, lines) | ADMIN all, OPERATOR own, VIEWER 403 |
-| | `GET /export?format=csv` (same filters, every row) | ADMIN |
+| `/api/v1/solicitudes` | `GET` (filters `tipo`, `estado`, `solicitante`, `proveedor`, `producto`, `factura`, `desde`, `hasta`; paginated), `GET /{id}` (header, versions, lines) | ADMIN all, OPERATOR own, VIEWER 403 |
+| | `GET /export?format=csv\|xlsx` (same filters, every row) | ADMIN |
 | | `POST /{id}/versiones` — corrected version of a `DEVUELTA` request | the requester |
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
-| `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`) | any role |
+| `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`), `GET /products/{id}/export?format=csv\|xlsx[&from&to]` (every row, readable Lote + trailing Lote ID) | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults keep the old page sizes — 500, valuation 1,000 — but `meta.nextCursor` is **always** present, null when complete; valuation's `totalValuacion` is aggregated over the whole matching set, not the page), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
 | | `GET /my-dashboard` — low stock and expiring lots for everyone; today's movements and the caller's request counts and latest five for ADMIN/OPERATOR | any role |
 | `/api/v1/alerts` | `GET /mine` — the caller's own requests, cursor-paginated | any role |
@@ -465,7 +468,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | | `POST /{id}/return {comentario}` (send back for correction) | ADMIN |
 | | `POST /{id}/cancel` | the requester, while pending |
 | | `GET`, `POST /{id}/read`, `/mark-all-read`, `/{id}/approve`, `/{id}/reject`, `/evaluate`, `/run-evaluation` | ADMIN |
-| `/api/v1/config` | `GET`, `PATCH` | ADMIN |
+| `/api/v1/config` | `GET`, `PATCH` (incl. `zonaHoraria`, IANA-validated) | ADMIN |
 
 `GET /alerts` filters: `status=unread` only, a single `tipo`, `severidad`, `archived`,
 `limit ≤ 200`, `cursor` (keyset on `created_at desc, id desc`); `meta` carries
@@ -481,8 +484,9 @@ frontend/src/
 │                   catch-all → "/"
 ├── routes/         RequireAuth, RequireRole
 ├── pages/          Login, Dashboard, Inventario, Ingreso, Despacho, Kardex,
-│                   Alertas, Reportes, Usuarios, Configuracion, MisSolicitudes,
-│                   Despachos, DespachoDetalle (printable), Solicitudes (report + drawer)
+│                   Alertas, Reportes, Usuarios, Configuracion, Despachos,
+│                   DespachoDetalle (printable), Solicitudes (Mías/Todas + full-screen
+│                   review panel), KardexImprimir (printable report)
 ├── components/
 │   ├── ingress/    IngressWizardDialog (lines: producto → lote → costos, then a review
 │   │               step for the whole invoice; inline product creation)
@@ -513,18 +517,29 @@ first column is primary, the next two secondary; `mobileCard(row)` replaces the 
 Remote pickers use `<SearchSelect>` (ARIA combobox, debounced `fetchPage(search, page) →
 {items, total}`, "Cargar más", "N de M"). `<Modal onSubmit>` makes the whole modal a form
 while keeping the body scrolling and the footer pinned. Inventario, Ingreso, Kardex and
-Reportes, Dashboard, Usuarios, Despachos and MisSolicitudes use it. Kardex shows who
+Reportes, Dashboard, Usuarios, Despachos, Solicitudes and Despacho (Tabla view) use it. Kardex shows who
 authorized each movement. Reportes downloads its exports from the backend; Kardex pages with "Cargar más"
 over `meta.nextCursor`. Use
 `<DataTable>`, `<EmptyState>`, `<Skeleton>`, `<Select>` and `<ConfirmDialog>` (title,
-description, confirmLabel, destructive, loading — focuses Cancel first) for anything new.
+description, confirmLabel, cancelLabel, hideCancel, destructive, loading — focuses Cancel
+first) for anything new. Since 2026-12-08 also: `<NumberField>` for integer quantities
+(holds the raw text so the field can be emptied; emits `number | null`; **never for money** —
+costs stay decimal-string `<Input inputMode="decimal">`), `<ExportMenu>` (one "Exportar"
+button, formats inside), `<ActionMenu>` ("⋯" row actions), `<DateCell>` (day, full
+date-time on hover/focus), `<SegmentedControl>` (Tabla/Tarjetas, Mías/Todas,
+Básico/Avanzado, Automático/Manual) and `<InfoTip>`. Passing `required` to `Input`,
+`Select`, `Textarea`, `SearchSelect` or `NumberField` draws the red asterisk; labels never
+say "(opcional)" or "obligatorio". `SearchSelect` takes `emptyContent` for the no-results
+state and selects on touch in WebKit.
 Dialogs use `<ModalHeader>` with `<ModalTitle>` / `<ModalDescription>` and put actions in
 `<ModalFooter>` as `<Button>` (outline for back/cancel, primary to confirm, destructive for
 reject/cancel/deactivate); multi-line fields use `<Textarea>` (same look as `<Input>`, live
 "n/500" counter with `maxLength`). `src/test/dialogConventions.test.ts` fails on a raw
 `<button>` inside `ModalFooter`, a raw `Dialog.Title`/`Dialog.Description`, or a raw
 `<textarea>` outside `components/ui`.
-The only Radix packages are `react-dialog` and `react-tabs`; unused dependencies were
+The only Radix packages are `react-dialog`, `react-tabs`, `react-dropdown-menu` and
+`react-popover` (the last two since 2026-12-08, for `ActionMenu`/`ExportMenu`/`InfoTip`/
+`DateCell`); unused dependencies were
 removed (2026-11-14), so check `package.json` before importing one.
 
 **Responsive and accessible.** Below `lg` (so tablets too) the sidebar becomes a top bar
@@ -578,13 +593,14 @@ container installs `node_modules` at image build time.
 |---|---|---|---|
 | `/` Dashboard | ✅ admin dashboard | ✅ scoped (stock, expiry, today's movements, own requests, quick actions) | ✅ stock and expiry only |
 | `/inventario`, `/kardex` | ✅ | ✅ | ✅ |
-| `/ingreso`, `/despacho`, `/mis-solicitudes`, `/solicitudes`, `/despachos`, `/despachos/:id` | ✅ | ✅ | ❌ |
+| `/ingreso`, `/despacho`, `/solicitudes`, `/despachos`, `/despachos/:id` | ✅ | ✅ | ❌ |
 | `/alertas`, `/reportes`, `/usuarios`, `/configuracion` | ✅ | ❌ | ❌ |
 
 Inside open pages, controls follow the backend guards: Inventario hides create, edit and
 ingress for VIEWER and deactivate / reactivate (filter "Inactivos", `status=inactive`) for
 non-ADMIN; Ingreso shows the movement history to
-ADMIN only and points operators to `/mis-solicitudes`, where they follow their own
+ADMIN only and points operators to `/solicitudes` (`/mis-solicitudes` redirects to
+`/solicitudes?vista=mias`; ADMIN toggles Mías / Todas), where they follow their own
 requests (`GET /alerts/mine`).
 
 `RequireRole` reads the persisted Zustand store only — a UX guard, not a security
@@ -640,9 +656,14 @@ the guards), an inactive account is logged out.
   CartDrawer, ProductDispatchDialog and Despacho branch on type; most pages duck-type
   `e?.problem?.detail` or show a generic toast, and almost no query renders its error
   state.
-- **Dates**: `formatDate` treats a bare `YYYY-MM-DD` (expiry, document dates) as a calendar
-  date in local time — never `new Date("2027-01-13")`, which is UTC midnight and shows the
-  previous day west of UTC. Timestamps go through `formatDate`/`formatDateTime` as usual.
+- **Dates**: the business time zone is a platform setting (`configuracion_sistema.zona_horaria`,
+  default `America/Guatemala`). Backend: `core/clock.py` (`business_today`, `day_bounds`,
+  `date_range`) — resolve the zone **once per operation** and pass `today`/`tz` down;
+  repositories never read the config themselves. `desde/hasta` and Kardex/report `from/to`
+  take plain `YYYY-MM-DD` as business days. Frontend: `formatDate`/`formatDateTime` render in
+  the platform zone (`setDisplayTimeZone`, fed from `/auth/me`), `todayIso()` is the business
+  date, and a bare `YYYY-MM-DD` is still a calendar date — never `new Date("2027-01-13")`.
+  Lists show the day with `<DateCell>` (full date-time on hover/focus).
 - **Money is `Decimal`/`Numeric(14,4)` in Python and a string on the wire.** Do not let a
   cost become a JS `number`. `lib/formatters.ts` provides the tools: `currency(value)`
   formats a decimal string without a float, and `decimalAdd`, `decimalMul`,
@@ -654,7 +675,7 @@ the guards), an inactive account is logged out.
 
 ## Backend — pytest (`backend/tests/`)
 
-402 tests (2026-12-06) in `api/` (one file per router area, RBAC matrix, list paging),
+442 tests (2026-12-08) in `api/` (one file per router area, RBAC matrix, list paging),
 `services/` (ingress, dispatch, lot selection, approval, adjustments, lock order),
 `repositories/`, `core/` (policy), `tasks/` (alert evaluations, expiry), `migrations/`
 (the `0010` JSON → tables conversion) and `test_harness.py`. No markers, no skips.
@@ -707,8 +728,8 @@ Consequences:
 `vitest.config.ts` (jsdom, `@` alias, setup file `src/test/setup.ts`), `eslint.config.js`
 (flat config: `@eslint/js` + `typescript-eslint` recommended + `react-hooks/rules-of-hooks`
 and `exhaustive-deps` only). Tests live next to the code as `*.test.ts(x)`. `npm test` is
-`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 22`** —
-the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 22 warnings";
+`vitest run`; `npm run test:watch` for watch mode. Lint runs at **`--max-warnings 15`** —
+the `no-explicit-any` baseline — so "lint passes" means "no errors and ≤ 15 warnings";
 lower the ceiling when you remove `any`s. `vite.config.ts` is infra-owned; vitest config
 stays in its own file.
 

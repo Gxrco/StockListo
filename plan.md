@@ -2272,6 +2272,12 @@ Evidence found in the code (do not re-investigate, fix):
 | **15** | T-40, T-41 | ✅ disjoint files |
 | **16** | T-42, T-43, T-44, T-45 | ✅ disjoint files; all consume T-40/T-41 |
 
+**Status (2026-12-08): waves 15 and 16 are merged** (PRs #64–#68). Grants given during
+the wave: T-42 also owned `solicitud_repo.py` (Factura filter); T-43 added `cancelLabel` /
+`hideCancel` to `ConfirmDialog`; T-44's item 5 was amended — `NumberField` for integer
+quantities only, money stays decimal-string `Input`. `gpt-6.2-sol` is not available on the
+owner's Codex account; the wave ran on `gpt-6.1-sol`.
+
 Rules for every card: domain language Spanish, wire camelCase, money stays decimal
 strings, `<DataTable>` for tables, dialog conventions (`src/test/dialogConventions.test.ts`),
 WCAG AA, ≥ 44 px touch targets on coarse pointers, no horizontal scroll at 375/768 px.
