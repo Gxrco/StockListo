@@ -199,6 +199,7 @@ function AdminDashboard() {
                 <YAxis tick={{ fontSize: 10 }} width={34} axisLine={false} tickLine={false} />
                 <Tooltip
                   contentStyle={{ fontSize: 12, borderRadius: 12, border: "1px solid hsl(210 20% 88%)" }}
+                  itemStyle={{ color: "hsl(215 25% 27%)" }}
                 />
                 <Legend iconSize={10} wrapperStyle={{ fontSize: 12 }} />
                 <Bar
