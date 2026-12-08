@@ -10,6 +10,8 @@ export interface SearchSelectProps<T> {
   value: T | null;
   onChange: (value: T | null) => void;
   renderOption?: (item: T) => ReactNode;
+  emptyContent?: ReactNode;
+  required?: boolean;
   label?: string;
   id?: string;
   placeholder?: string;
@@ -20,7 +22,7 @@ export interface SearchSelectProps<T> {
 }
 
 /** Pages start at 1. The popup keeps DOM focus on the input while navigating options. */
-export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, renderOption,
+export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, renderOption, emptyContent, required,
   label = "Buscar opción", id, placeholder = "Buscar…", clearable = true, disabled = false,
   debounceMs = 300, className }: SearchSelectProps<T>) {
   const generatedId = useId();
@@ -28,6 +30,8 @@ export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, 
   const listId = `${inputId}-list`;
   const hintId = `${inputId}-hint`;
   const input = useRef<HTMLInputElement>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const pointerInside = useRef(false);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, debounceMs);
@@ -39,6 +43,29 @@ export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, 
   const [retry, setRetry] = useState(0);
   const [active, setActive] = useState(-1);
   const waiting = loading || search !== debounced;
+
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) { pointerInside.current = false; setOpen(false); }
+    };
+    const release = () => { pointerInside.current = false; };
+    const cancel = () => {
+      release();
+      if (!wrapper.current?.contains(document.activeElement)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("pointerup", release);
+    document.addEventListener("pointercancel", cancel);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("pointerup", release);
+      document.removeEventListener("pointercancel", cancel);
+    };
+  }, []);
+
+  useEffect(() => {
+    input.current?.setCustomValidity(required && value === null ? "Selecciona una opción." : "");
+  }, [required, value]);
 
   useEffect(() => {
     if (!open || search !== debounced) return;
@@ -78,14 +105,14 @@ export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, 
     setOpen(false);
   }
   const hasOptions = !waiting || page > 1;
-  return <div className={cn("relative min-w-0 space-y-1", className)} onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  return <div ref={wrapper} className={cn("relative min-w-0 space-y-1", className)} onPointerDownCapture={() => { pointerInside.current = true; }} onBlur={event => {
+    if (!pointerInside.current && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
-    <label htmlFor={inputId} className="block text-xs font-medium text-gray-700">{label}</label>
+    <label htmlFor={inputId} className="block text-xs font-medium text-gray-700">{label}{required && <span aria-hidden="true" className="text-[hsl(var(--error))]"> *</span>}</label>
     <div className="relative">
       <input ref={input} id={inputId} role="combobox" aria-autocomplete="list" aria-expanded={open}
         aria-controls={open ? listId : undefined} aria-activedescendant={open && active >= 0 && hasOptions && items[active] ? `${listId}-${active}` : undefined}
-        aria-describedby={open ? hintId : undefined} disabled={disabled} autoComplete="off"
+        aria-describedby={open ? hintId : undefined} aria-required={required} required={required && value === null} disabled={disabled} autoComplete="off"
         placeholder={placeholder} value={open ? search : value === null ? "" : getLabel(value)}
         onFocus={begin} onClick={begin} onChange={event => { setSearch(event.target.value); setPage(1); setItems([]); setActive(-1); setError(false); }}
         onKeyDown={event => {
@@ -107,14 +134,14 @@ export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, 
     </div>
     {open && <div className="absolute top-full left-0 right-0 z-20 mt-1 overflow-hidden rounded-btn border bg-white shadow-lg">
       <ul id={listId} role="listbox" aria-label={label} aria-busy={waiting} className="max-h-60 overflow-y-auto overscroll-contain">
-        {hasOptions && items.map((item, index) => <li role="option" id={`${listId}-${index}`} key={getKey(item)} aria-selected={value !== null && getKey(value) === getKey(item)}
+        {hasOptions && items.map((item, index) => <li role="option" tabIndex={-1} id={`${listId}-${index}`} key={getKey(item)} aria-selected={value !== null && getKey(value) === getKey(item)}
           className={cn("cursor-pointer px-3 py-2 text-sm break-words pointer-coarse:min-h-11", active === index && "bg-[hsl(var(--muted))] outline-2 -outline-offset-2 outline-[hsl(var(--primary))]")}
           onPointerMove={() => setActive(index)} onPointerDown={event => event.preventDefault()} onClick={() => select(item)}>{renderOption ? renderOption(item) : getLabel(item)}</li>)}
       </ul>
       <div className="border-t p-3 space-y-2 text-sm text-gray-600">
         <p id={hintId} role="status" aria-live="polite">{waiting ? "Cargando…" : `${items.length.toLocaleString("es-GT")} de ${total.toLocaleString("es-GT")}`}</p>
         {!waiting && error && <div role="alert"><p>No se pudieron cargar las opciones.</p><button type="button" className="underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => { input.current?.focus(); setRetry(count => count + 1); }}>Reintentar</button></div>}
-        {!waiting && !error && items.length === 0 && <p>Sin resultados</p>}
+        {!waiting && !error && items.length === 0 && (emptyContent ?? <p>Sin resultados</p>)}
         {!waiting && !error && items.length < total && <button type="button" className="rounded-btn border px-3 py-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => { input.current?.focus(); setPage(previous => previous + 1); }}>Cargar más</button>}
       </div>
     </div>}

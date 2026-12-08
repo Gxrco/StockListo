@@ -10,15 +10,15 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
     }>;
     placeholder?: string;
 }
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(({ label, error, options, placeholder, className, id, ...props }, ref) => {
+export const Select = forwardRef<HTMLSelectElement, SelectProps>(({ label, error, options, placeholder, className, id, required, ...props }, ref) => {
     const generatedId = useId();
     const selectId = id ?? generatedId;
     return (<div className="space-y-1">
         {label && (<label htmlFor={selectId} className="block text-xs font-medium text-gray-700">
-            {label}
+            {label}{required && <span aria-hidden="true" className="text-[hsl(var(--error))]"> *</span>}
           </label>)}
         <div className="relative">
-        <select ref={ref} id={selectId} className={cn("w-full h-9 pl-3 pr-9 border rounded-btn text-base md:text-sm pointer-coarse:min-h-11 bg-white transition-colors appearance-none", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:border-transparent", error ? "border-[hsl(var(--error))]" : "border-[hsl(var(--border))]", className)} {...props}>
+        <select ref={ref} id={selectId} required={required} aria-label={label} className={cn("w-full h-9 pl-3 pr-9 border rounded-btn text-base md:text-sm pointer-coarse:min-h-11 bg-white transition-colors appearance-none", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:border-transparent", error ? "border-[hsl(var(--error))]" : "border-[hsl(var(--border))]", className)} {...props}>
           {placeholder && <option value="">{placeholder}</option>}
           {options.map((opt) => (<option key={opt.value} value={opt.value}>
               {opt.label}
