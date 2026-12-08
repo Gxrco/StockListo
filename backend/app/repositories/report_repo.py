@@ -1,4 +1,4 @@
-"""Report queries and stable keyset pagination; calendar days are UTC."""
+"""Report queries and stable keyset pagination; calendar days follow the platform time zone."""
 
 from __future__ import annotations
 
@@ -8,10 +8,12 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Date, Select, cast, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import DEFAULT_TIME_ZONE, business_today, day_bounds
 from app.core.problems import validation_error
 from app.models.alerta_sistema import AlertaSistema
 from app.models.categoria import Categoria
@@ -38,8 +40,9 @@ def decode_cursor(cursor: str) -> tuple[str, uuid.UUID]:
 
 
 class ReportRepository:
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, tz: ZoneInfo | None = None):
         self.session = session
+        self.tz = tz or ZoneInfo(DEFAULT_TIME_ZONE)
 
     def query(
         self,
@@ -96,7 +99,7 @@ class ReportRepository:
             .join(Producto, Lote.id_producto == Producto.id)
             .where(
                 Lote.fecha_vencimiento.is_not(None),
-                Lote.fecha_vencimiento <= datetime.now(UTC).date() + timedelta(days=within_days),
+                Lote.fecha_vencimiento <= business_today(self.tz) + timedelta(days=within_days),
                 Lote.cantidad_actual > 0,
             )
         )
@@ -149,8 +152,10 @@ class ReportRepository:
 
     async def dashboard(self) -> dict:
         now = datetime.now(UTC)
-        start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=29)
-        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        today = business_today(self.tz)
+        start_day = today - timedelta(days=29)
+        start = day_bounds(start_day, self.tz)[0]
+        month_start = day_bounds(today.replace(day=1), self.tz)[0]
         # Scalar subqueries keep every KPI in a single round trip, without join fanout.
         despachos = (
             select(func.count())
@@ -184,8 +189,8 @@ class ReportRepository:
                 ).select_from(Producto)
             )
         ).one()
-        # timezone('UTC', timestamptz) makes the day independent of session timezone.
-        day = cast(func.timezone("UTC", Movimiento.fecha_movimiento), Date)
+        # Group instants by their platform calendar day, independent of the DB session.
+        day = cast(func.timezone(self.tz.key, Movimiento.fecha_movimiento), Date)
         chart_rows = (
             await self.session.execute(
                 select(
@@ -202,8 +207,8 @@ class ReportRepository:
             )
         ).all()
         chart = {
-            (start.date() + timedelta(days=i)).isoformat(): {
-                "fecha": (start.date() + timedelta(days=i)).isoformat(),
+            (start_day + timedelta(days=i)).isoformat(): {
+                "fecha": (start_day + timedelta(days=i)).isoformat(),
                 "ingresos": 0,
                 "despachos": 0,
             }
@@ -223,10 +228,12 @@ class ReportRepository:
         }
 
     async def my_dashboard(self, user_id: uuid.UUID, role: str, within_days: int) -> dict:
-        """UTC calendar week; request history is always scoped to its requester."""
-        now = datetime.now(UTC)
-        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        week_start = today - timedelta(days=today.weekday())
+        """Business calendar week; request history is scoped to its requester."""
+        today_date = business_today(self.tz)
+        today, tomorrow = day_bounds(today_date, self.tz)
+        week_date = today_date - timedelta(days=today_date.weekday())
+        week_start = day_bounds(week_date, self.tz)[0]
+        week_end = day_bounds(week_date + timedelta(days=7), self.tz)[0]
         low = await self.session.execute(
             select(
                 Producto.id,
@@ -251,7 +258,7 @@ class ReportRepository:
                 Producto.activo.is_(True),
                 Lote.activo.is_(True),
                 Lote.cantidad_actual > 0,
-                Lote.fecha_vencimiento <= today.date() + timedelta(days=within_days),
+                Lote.fecha_vencimiento <= today_date + timedelta(days=within_days),
             )
             .order_by(Lote.fecha_vencimiento, Lote.id)
         )
@@ -267,7 +274,7 @@ class ReportRepository:
             .select_from(Movimiento)
             .where(
                 Movimiento.fecha_movimiento >= today,
-                Movimiento.fecha_movimiento < today + timedelta(days=1),
+                Movimiento.fecha_movimiento < tomorrow,
             )
         )
         own_requests = (Solicitud.id_usuario_solicitante == user_id,)
@@ -276,7 +283,7 @@ class ReportRepository:
             .where(
                 *own_requests,
                 Solicitud.created_at >= week_start,
-                Solicitud.created_at < week_start + timedelta(days=7),
+                Solicitud.created_at < week_end,
             )
             .group_by(Solicitud.estado)
         )

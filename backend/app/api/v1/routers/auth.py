@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
+from app.core.policy import load_policy
 from app.core.rate_limit import limiter
 from app.core.security import CurrentUser, get_current_user
 from app.db.uow import AsyncUnitOfWork
@@ -34,7 +35,11 @@ async def logout(body: LogoutRequest) -> None:
         await AuthService(uow).logout(body.refreshToken)
 
 
-@router.get("/me", response_model=UserRead)
+class SessionUserRead(UserRead):
+    zonaHoraria: str
+
+
+@router.get("/me", response_model=SessionUserRead)
 async def me(current_user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict:
     import uuid as _uuid
 
@@ -44,4 +49,8 @@ async def me(current_user: Annotated[CurrentUser, Depends(get_current_user)]) ->
             from app.core.problems import not_found
 
             raise not_found("Usuario")
-        return {"id": str(user.id), "email": user.email, "rol": user.rol, "nombre": user.nombre}
+        policy = await load_policy(uow)
+        return {
+            "id": str(user.id), "email": user.email, "rol": user.rol, "nombre": user.nombre,
+            "zonaHoraria": policy.zona_horaria,
+        }

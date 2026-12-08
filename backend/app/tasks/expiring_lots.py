@@ -1,9 +1,10 @@
 """Periodic task: evaluate lots expiring within the configured window."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from celery import Task
 
+from app.core.clock import business_today, business_tz
 from app.core.policy import load_policy
 from app.worker import celery_app, run_task
 
@@ -20,10 +21,10 @@ async def _run() -> None:
     from app.models.lote import Lote
     from app.models.producto import Producto
 
-    today = date.today()
 
     async with AsyncUnitOfWork() as uow:
         policy = await load_policy(uow)
+        today = business_today(business_tz(policy))
         if not policy.alertas_vencimiento_activas:
             return
         window = policy.dias_anticipacion_vencimiento

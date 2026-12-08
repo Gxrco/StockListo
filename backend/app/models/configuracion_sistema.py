@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Integer, Numeric
+from sqlalchemy import Boolean, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -12,6 +12,10 @@ class ConfiguracionSistema(Base):
     __tablename__ = "configuracion_sistema"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    zona_horaria: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="America/Guatemala", server_default="America/Guatemala"
+    )
 
     # Alert toggles
     alertas_stock_activas: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

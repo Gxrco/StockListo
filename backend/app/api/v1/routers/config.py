@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.core.policy import invalidate_policy
+from app.core.problems import validation_error
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.configuracion_sistema import ConfiguracionSistema
@@ -17,6 +19,7 @@ AdminOnly = Annotated[CurrentUser, Depends(require_role("ADMIN"))]
 
 def _serialize(cfg: ConfiguracionSistema) -> dict:
     return {
+        "zonaHoraria": cfg.zona_horaria,
         "alertasStockActivas": cfg.alertas_stock_activas,
         "alertasVencimientoActivas": cfg.alertas_vencimiento_activas,
         "alertasIngresoPendiente": cfg.alertas_ingreso_pendiente,
@@ -30,6 +33,7 @@ def _serialize(cfg: ConfiguracionSistema) -> dict:
 
 
 class ConfigUpdate(BaseModel):
+    zonaHoraria: str | None = Field(default=None, min_length=1, max_length=64)
     alertasStockActivas: bool | None = None
     alertasVencimientoActivas: bool | None = None
     alertasIngresoPendiente: bool | None = None
@@ -42,6 +46,7 @@ class ConfigUpdate(BaseModel):
 
 
 _FIELD_MAP = {
+    "zonaHoraria": "zona_horaria",
     "alertasStockActivas": "alertas_stock_activas",
     "alertasVencimientoActivas": "alertas_vencimiento_activas",
     "alertasIngresoPendiente": "alertas_ingreso_pendiente",
@@ -63,6 +68,11 @@ async def get_config(_: AdminOnly) -> dict:
 
 @router.patch("")
 async def update_config(body: ConfigUpdate, _: AdminOnly) -> dict:
+    if body.zonaHoraria is not None:
+        try:
+            ZoneInfo(body.zonaHoraria)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise validation_error("Zona horaria IANA inválida.") from exc
     async with AsyncUnitOfWork() as uow:
         cfg = await uow.config.get_or_create()
         for camel_key, val in body.model_dump(exclude_none=True).items():

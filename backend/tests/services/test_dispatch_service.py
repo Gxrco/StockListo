@@ -7,9 +7,11 @@ import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.clock import load_business_tz
 from app.core.problems import Problem
 from app.core.redis import get_redis
 from app.models.categoria import Categoria
@@ -77,9 +79,13 @@ async def test_reservations_atomic_across_carts_and_same_cart(uow, admin_user, m
 
     # The default UoW has one connection: cache the read here so only Redis
     # operations race, rather than executing concurrent SQL on one session.
-    async def available_lots(producto_id):
+    async def available_lots(producto_id, *, today):
         return lots
 
+    tz = await load_business_tz(uow.session)
+    monkeypatch.setattr(
+        "app.services.dispatch_service.load_business_tz", AsyncMock(return_value=tz)
+    )
     monkeypatch.setattr(uow.lotes, "list_active_for_product", available_lots)
     results = await asyncio.gather(
         add(service, first, producto, admin_user, 6),

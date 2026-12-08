@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.clock import DEFAULT_TIME_ZONE, day_bounds
 from app.core.problems import not_found
 from app.models.alerta_sistema import AlertaSistema
 from app.models.lote import Lote
@@ -507,7 +509,9 @@ class SolicitudRepository:
         hasta: date | None,
         page: int,
         limit: int,
+        tz: ZoneInfo | None = None,
     ) -> tuple[list[Solicitud], int]:
+        tz = tz or ZoneInfo(DEFAULT_TIME_ZONE)
         filters = []
         for column, value in (
             (Solicitud.id_usuario_solicitante, owner),
@@ -530,9 +534,9 @@ class SolicitudRepository:
                 .exists()
             )
         if desde:
-            filters.append(Solicitud.created_at >= datetime.combine(desde, time.min, UTC))
+            filters.append(Solicitud.created_at >= day_bounds(desde, tz)[0])
         if hasta:
-            filters.append(Solicitud.created_at <= datetime.combine(hasta, time.max, UTC))
+            filters.append(Solicitud.created_at < day_bounds(hasta, tz)[1])
         total = await self.session.scalar(
             select(func.count()).select_from(Solicitud).where(*filters)
         )

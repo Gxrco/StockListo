@@ -8,6 +8,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 
+from app.core.clock import business_today, business_tz
+from app.core.policy import load_policy
 from app.core.problems import conflict, forbidden, not_found, validation_error
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
@@ -392,10 +394,13 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
             raise conflict("Esta alerta ya fue procesada.")
 
         payload = await uow.solicitudes.payload_for_alert(alerta.id)
+        today = business_today(business_tz(await load_policy(uow)))
         if alerta.tipo == "INGRESO_PENDIENTE":
             from app.services.ingress_service import IngressService
 
-            result = await IngressService(uow).execute_from_payload(payload, approver_id)
+            result = await IngressService(uow).execute_from_payload(
+                payload, approver_id, today=today
+            )
         elif alerta.tipo == "AJUSTE_PENDIENTE":
             from app.services.adjustment_service import AdjustmentService
 
@@ -403,14 +408,16 @@ async def approve_alert(alert_id: uuid.UUID, current_user: AdminOnly) -> dict:
         else:
             from app.services.dispatch_service import DispatchService
 
-            result = await DispatchService(uow).execute_from_payload(payload, approver_id)
+            result = await DispatchService(uow).execute_from_payload(
+                payload, approver_id, today=today
+            )
 
         request = await uow.solicitudes.for_alert(alert_id)
         if request.autoaprobada:
             approver = await uow.usuarios.find_by_id(approver_id)
             if approver is None:
                 raise not_found("Usuario")
-            await uow.alertas.create_self_approval_alert(request, approver.nombre)
+            await uow.alertas.create_self_approval_alert(request, approver.nombre, today)
         await uow.commit()
         return {
             "data": {

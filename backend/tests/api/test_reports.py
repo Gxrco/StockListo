@@ -1,4 +1,4 @@
-"""Report regressions: uncapped exports, SQL filters, UTC chart, legacy shapes."""
+"""Report regressions: uncapped exports, SQL filters, business-day chart, legacy shapes."""
 
 from __future__ import annotations
 
@@ -252,7 +252,7 @@ async def test_exports_cross_default_cap_and_internal_batch(
         assert len(rows) >= 1001
 
 
-async def test_chart_zero_fill_uses_utc_even_in_other_session_timezone(
+async def test_chart_zero_fill_uses_platform_zone_independent_of_session(
     uow: AsyncUnitOfWork,
     client: AsyncClient,
     as_user: Callable,
@@ -261,15 +261,17 @@ async def test_chart_zero_fill_uses_utc_even_in_other_session_timezone(
 ) -> None:
     from sqlalchemy import func, select
 
+    import app.core.clock as clock_module
     import app.repositories.report_repo as report_module
 
     class FrozenDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime(2080, 5, 16, 12, tzinfo=UTC)
+            return datetime(2080, 5, 16, 12, tzinfo=UTC).astimezone(tz)
 
     monkeypatch.setattr(report_module, "datetime", FrozenDateTime)
-    await uow.session.execute(select(func.set_config("TimeZone", "America/Guatemala", True)))
+    monkeypatch.setattr(clock_module, "datetime", FrozenDateTime)
+    await uow.session.execute(select(func.set_config("TimeZone", "UTC", True)))
     _, products = await seed_reports(uow, admin_user)
     as_user(admin_user)
     before = (await client.get("/api/v1/reports/dashboard")).json()["data"]["chartData"]
@@ -281,7 +283,7 @@ async def test_chart_zero_fill_uses_utc_even_in_other_session_timezone(
             cantidad=7,
             costo_unitario=Decimal("1"),
             saldo_post_movimiento=7,
-            # UTC May 15; Guatemala May 14. Chart must place it on May 15.
+            # UTC May 15; Guatemala May 14. The platform day wins.
             fecha_movimiento=datetime(2080, 5, 15, 0, 30, tzinfo=UTC),
         )
     )
@@ -292,7 +294,7 @@ async def test_chart_zero_fill_uses_utc_even_in_other_session_timezone(
     assert after[-1]["fecha"] == "2080-05-16"
     for old, new in zip(before, after, strict=True):
         expected = dict(old)
-        if expected["fecha"] == "2080-05-15":
+        if expected["fecha"] == "2080-05-14":
             expected["ingresos"] += 7
         assert new == expected
     # Empty days remain explicit points, rather than disappearing from the series.

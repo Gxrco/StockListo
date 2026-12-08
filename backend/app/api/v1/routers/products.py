@@ -7,6 +7,7 @@ from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
 
+from app.core.clock import business_today, load_business_tz
 from app.core.problems import conflict, forbidden, not_found
 from app.core.redis import get_redis
 from app.core.security import CurrentUser, get_current_user, require_role
@@ -106,7 +107,8 @@ async def get_product_stock(product_id: uuid.UUID, _: AnyAuth) -> dict:
         p = await uow.productos.find_by_id(product_id)
         if not p:
             raise not_found("Producto")
-        lotes = await uow.lotes.list_active_for_product(product_id)
+        today = business_today(await load_business_tz(uow.session))
+        lotes = await uow.lotes.list_active_for_product(product_id, today=today)
         return {
             "data": {
                 "stockActual": p.stock_actual,
@@ -130,17 +132,18 @@ async def get_product_lots(
         lotes = await uow.lotes.list_for_product(
             product_id, active_only=False if include == "all" else active_only
         )
-        return {"data": [_lot_response(lote) for lote in lotes]}
+        today = business_today(await load_business_tz(uow.session))
+        return {"data": [_lot_response(lote, today) for lote in lotes]}
 
 
-def _lot_response(lote: Lote) -> dict:
+def _lot_response(lote: Lote, today: date) -> dict:
     estado: Literal["ACTIVO", "AGOTADO", "VENCIDO", "INACTIVO"] = (
         "INACTIVO"
         if not lote.activo
         else "AGOTADO"
         if lote.cantidad_actual == 0
         else "VENCIDO"
-        if lote.fecha_vencimiento and lote.fecha_vencimiento < date.today()
+        if lote.fecha_vencimiento and lote.fecha_vencimiento < today
         else "ACTIVO"
     )
     return LoteRead(
@@ -186,4 +189,5 @@ async def update_lot(
         await uow.commit()
         # Load supplier through the repository, avoiding async lazy relationship access.
         lotes = await uow.lotes.list_for_product(product_id)
-        return {"data": _lot_response(next(item for item in lotes if item.id == lote_id))}
+        today = business_today(await load_business_tz(uow.session))
+        return {"data": _lot_response(next(item for item in lotes if item.id == lote_id), today)}

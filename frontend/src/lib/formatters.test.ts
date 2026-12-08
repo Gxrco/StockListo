@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { currency, decimalAdd, decimalMul, decimalDiv, compareDecimal, formatDate, formatDateTime, lotLabel } from "./formatters";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { currency, decimalAdd, decimalMul, decimalDiv, compareDecimal, formatDate, formatDateTime, formatTime, setDisplayTimeZone, todayIso, lotLabel } from "./formatters";
 
 describe("currency", () => {
   it("formats a numeric string without ever passing through a JS number for the caller", () => {
@@ -98,5 +98,43 @@ describe("lotLabel", () => {
   it("supports older carts with missing or null metadata", () => {
     expect(lotLabel(lot)).toBe("Lote 12345678");
     expect(lotLabel({ ...lot, numeroFactura: null, fechaIngreso: null, fechaVencimiento: null })).toBe("Lote 12345678");
+  });
+});
+
+
+describe("platform time zone", () => {
+  afterEach(() => {
+    setDisplayTimeZone("America/Guatemala");
+    vi.useRealTimers();
+  });
+
+  it("uses the platform date when UTC is already on the next day", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-09T05:30:00Z"));
+    setDisplayTimeZone("America/Guatemala");
+    expect(todayIso()).toBe("2026-12-08");
+    expect(formatDate("2026-12-09T05:30:00Z")).toBe("08 dic 2026");
+    expect(formatDateTime("2026-12-09T05:30:00Z")).toBe(new Date("2026-12-08T23:30:00-06:00").toLocaleString("es-GT", {
+      timeZone: "America/Guatemala", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    }));
+    expect(formatTime("2026-12-09T05:30:00Z")).toBe(new Date("2026-12-09T05:30:00Z").toLocaleTimeString("es-GT", {
+      timeZone: "America/Guatemala", hour: "2-digit", minute: "2-digit",
+    }));
+    setDisplayTimeZone("UTC");
+    expect(todayIso()).toBe("2026-12-09");
+    expect(formatDate("2026-12-09T05:30:00Z")).toBe("09 dic 2026");
+  });
+
+  it("keeps calendar dates unchanged across platform zones", () => {
+    for (const zone of ["America/Guatemala", "America/New_York", "UTC", "Pacific/Auckland"]) {
+      setDisplayTimeZone(zone);
+      expect(formatDate("2027-01-13")).toBe("13 ene 2027");
+    }
+  });
+
+  it("ignores an invalid persisted zone", () => {
+    setDisplayTimeZone("America/Guatemala");
+    setDisplayTimeZone("Mars/Olympus");
+    expect(formatDate("2026-12-09T05:30:00Z")).toBe("08 dic 2026");
   });
 });

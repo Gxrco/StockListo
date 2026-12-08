@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 from sqlalchemy import Select, and_, case, func, or_, select, update
 from sqlalchemy.orm import selectinload
@@ -195,7 +195,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         )
 
     async def create_self_approval_alert(
-        self, request: Solicitud, approver_name: str
+        self, request: Solicitud, approver_name: str, today: date
     ) -> AlertaSistema:
         # A system inbox entry, not another authorization request. NULL product
         # keeps separate approvals outside both daily product/lot dedup indexes.
@@ -208,7 +208,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
                 id_solicitud=request.id,
                 estado="PENDIENTE",
                 leida=False,
-                fecha_evaluacion_dia=datetime.now(UTC).date(),
+                fecha_evaluacion_dia=today,
             )
         )
 
