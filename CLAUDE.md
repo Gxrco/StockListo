@@ -485,7 +485,7 @@ frontend/src/
 ├── routes/         RequireAuth, RequireRole
 ├── pages/          Login, Dashboard, Inventario, Ingreso, Despacho, Kardex,
 │                   Alertas, Reportes, Usuarios, Configuracion, Despachos,
-│                   DespachoDetalle (printable), Solicitudes (Mías/Todas + full-screen
+│                   DespachoDetalle (printable; Devoluciones table + side panel), Solicitudes (Mis solicitudes switch + full-screen
 │                   review panel), KardexImprimir (printable report)
 ├── components/
 │   ├── ingress/    IngressWizardDialog (lines: producto → lote → costos, then a review
@@ -526,8 +526,10 @@ first) for anything new. Since 2026-12-08 also: `<NumberField>` for integer quan
 (holds the raw text so the field can be emptied; emits `number | null`; **never for money** —
 costs stay decimal-string `<Input inputMode="decimal">`), `<ExportMenu>` (one "Exportar"
 button, formats inside), `<ActionMenu>` ("⋯" row actions), `<DateCell>` (day, full
-date-time on hover/focus), `<SegmentedControl>` (Tabla/Tarjetas, Mías/Todas,
-Básico/Avanzado, Automático/Manual) and `<InfoTip>`. Passing `required` to `Input`,
+date-time on hover/focus), `<SegmentedControl>` (Tabla/Tarjetas, Básico/Avanzado,
+Automático/Manual), `<Switch>` (on/off, e.g. "Mis solicitudes"), `<InfoTip>`, and
+`<SidePanel>` (right-anchored drawer with pinned footer — used to register a return from the
+dispatch note's Devoluciones table; transactional side forms go there, never inline). Passing `required` to `Input`,
 `Select`, `Textarea`, `SearchSelect` or `NumberField` draws the red asterisk; labels never
 say "(opcional)" or "obligatorio". `SearchSelect` takes `emptyContent` for the no-results
 state and selects on touch in WebKit.
@@ -600,7 +602,7 @@ Inside open pages, controls follow the backend guards: Inventario hides create, 
 ingress for VIEWER and deactivate / reactivate (filter "Inactivos", `status=inactive`) for
 non-ADMIN; Ingreso shows the movement history to
 ADMIN only and points operators to `/solicitudes` (`/mis-solicitudes` redirects to
-`/solicitudes?vista=mias`; ADMIN toggles Mías / Todas), where they follow their own
+`/solicitudes?vista=mias`; ADMIN uses the "Mis solicitudes" switch), where they follow their own
 requests (`GET /alerts/mine`).
 
 `RequireRole` reads the persisted Zustand store only — a UX guard, not a security
