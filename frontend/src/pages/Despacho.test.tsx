@@ -84,3 +84,19 @@ it("allows switching views when localStorage is unavailable", () => {
   fireEvent.click(screen.getByRole("radio", { name: "Tarjetas" }));
   expect(screen.getByRole("radio", { name: "Tarjetas" })).toHaveAttribute("aria-checked", "true");
 });
+
+it("places search, category and right-aligned view controls above the stock checkbox", async () => {
+  vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : { data: [], meta: { pages: 1, total: 0 } });
+  render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  const search = screen.getByRole("textbox", { name: "Buscar producto" });
+  const category = screen.getByRole("combobox", { name: "Filtrar por categoría" });
+  const view = screen.getByRole("radiogroup", { name: "Vista de productos" });
+  const checkbox = screen.getByRole("checkbox", { name: "Mostrar sin stock" });
+  expect(search.compareDocumentPosition(category) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(category.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(view.compareDocumentPosition(checkbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(view.parentElement).toHaveClass("ml-auto");
+  expect(view.parentElement?.parentElement).toHaveClass("flex-wrap");
+  expect(checkbox.parentElement?.parentElement).toBe(view.parentElement?.parentElement?.parentElement);
+  await screen.findByText("Sin productos disponibles");
+});

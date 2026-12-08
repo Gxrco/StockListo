@@ -44,7 +44,8 @@ it("requires a nonblank return comment, trims it and retains the dialog after a 
   show(<ReturnDialog alertId="alert" onClose={close} />);
   const confirm = screen.getByRole("button", { name: "Confirmar devolución" });
   expect(confirm).toBeDisabled();
-  const input = screen.getByLabelText("Comentario obligatorio");
+  const input = screen.getByLabelText("Comentario");
+  expect(input).toBeRequired();
   expect(input).toHaveAttribute("maxLength", "500");
   fireEvent.change(input, { target: { value: "   " } });
   expect(confirm).toBeDisabled();
@@ -100,7 +101,7 @@ it("groups dispatch lots, prefills presentation and submits quantities without m
   expect(await screen.findByLabelText("Cantidad de Arroz")).toHaveProperty("value", "2");
   expect(screen.getByLabelText("Presentación de Arroz")).toHaveValue("caja");
   expect(screen.getByLabelText("Destino")).toHaveValue("Clínica");
-  expect(screen.getByLabelText("Observaciones (opcional)")).toHaveValue("Frágil");
+  expect(screen.getByLabelText("Observaciones")).toHaveValue("Frágil");
   expect(screen.getByText(/Se descartan las selecciones manuales/)).toBeVisible();
   fireEvent.change(screen.getByLabelText("Cantidad de Arroz"), { target: { value: "3" } });
   fireEvent.click(screen.getByRole("button", { name: "Enviar corrección" }));

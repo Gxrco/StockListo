@@ -25,7 +25,7 @@ it.each(["ADMIN", "OPERATOR"])("registers a bounded return for %s", async r => {
   fireEvent.click(await screen.findByRole("button", { name: "Registrar devolución" }));
   expect(screen.getByLabelText("Cantidad a devolver")).toHaveAttribute("max", "3");
   fireEvent.change(screen.getByLabelText("Cantidad a devolver"), { target: { value: "2" } });
-  fireEvent.change(screen.getByLabelText("Motivo (opcional)"), { target: { value: "Sobrante" } });
+  fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Sobrante" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar devolución" }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/devoluciones", { despachoId: "note", lineaId: "line", cantidad: 2, motivo: "Sobrante" }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith(r === "OPERATOR" ? "Solicitud enviada" : "Devolución registrada"));
@@ -40,8 +40,8 @@ it("hides returns for VIEWER", async () => {
   await screen.findByRole("heading", { name: "Nota de despacho #1" });
   expect(screen.queryByRole("button", { name: "Registrar devolución" })).not.toBeInTheDocument();
 });
-it("hides returns when every unit has been returned", async () => {
+it("disables returns when every unit has been returned", async () => {
   role = "ADMIN"; show("EJECUTADO", 0);
   await screen.findByRole("heading", { name: "Nota de despacho #1" });
-  expect(screen.queryByRole("button", { name: "Registrar devolución" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Registrar devolución" })).toBeDisabled();
 });

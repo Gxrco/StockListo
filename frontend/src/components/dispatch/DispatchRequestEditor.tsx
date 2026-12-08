@@ -52,7 +52,7 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
       <p className="text-sm text-gray-700">Los lotes se asignarán por FEFO al aprobar. Se descartan las selecciones manuales anteriores.</p>
 
         <Input label="Destino" required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} />
-        <Input label="Observaciones (opcional)" maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} />
+        <Input label="Observaciones" maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} />
         {lines.map((line, index) => <fieldset key={index} className="min-w-0 rounded-card border p-3 space-y-3">
           <legend className="max-w-full break-words px-1 font-medium">{line.nombre}</legend>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -69,7 +69,7 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
             setProduct(null);
           }}>Agregar línea</Button>
         </fieldset>
-        <Input label="Comentario de la corrección (opcional)" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />
+        <Input label="Comentario de la corrección" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />
     </ModalBody>
     <ModalFooter><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button><Button type="submit" loading={mutation.isPending} disabled={!valid}>Enviar corrección</Button></ModalFooter>
   </Modal>;

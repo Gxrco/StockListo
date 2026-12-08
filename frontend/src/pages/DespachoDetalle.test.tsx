@@ -1,12 +1,16 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import userEvent from "@testing-library/user-event";
+import { useAuthStore } from "@/stores/authStore";
+import { toast } from "@/components/ui/Toast";
 import DespachoDetalle from "./DespachoDetalle";
 
-vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), api:{get:vi.fn()} }));
-afterEach(() => vi.unstubAllGlobals());
+vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), api:{get:vi.fn(), post:vi.fn()} }));
+vi.mock("@/components/ui/Toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+afterEach(() => { vi.unstubAllGlobals(); useAuthStore.setState({ user: null }); vi.clearAllMocks(); });
 
 it.each([true, false])("retains all print rows and repeated headers with phone layout %s", async phone => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({matches:phone, addEventListener:vi.fn(), removeEventListener:vi.fn()})));
@@ -34,4 +38,50 @@ it.each([true, false])("retains all print rows and repeated headers with phone l
     expect(last).toHaveTextContent("Unidades6");
     expect(last).toHaveTextContent("0.75");
   } else expect(screen.queryByRole("list", {name:"Líneas del despacho"})).not.toBeInTheDocument();
+});
+
+it.each(["ADMIN", "OPERATOR"] as const)("opens returns from the table and submits for %s", async rol => {
+  useAuthStore.setState({ user: { id: "user", nombre: "Ana", email: "ana@test.com", rol } });
+  vi.mocked(api.get).mockImplementation(async path => path.startsWith("/products/") ? { data: { codigo: "ARR-01" } } : { data: {
+    id: "note", numero: 42, estado: "EJECUTADO", solicitante: "Ana", totalUnidades: 6, totalCosto: "6", createdAt: "2026-11-14T12:00:00Z",
+    lineas: [{ id: "line", productoId: "product", productoNombre: "Arroz", numeroFactura: "F-1", cantidad: 6, cantidadDevuelta: 2, cantidadRetornable: 4, costoUnitario: "1", cantidadPresentacion: 6, unidadPresentacion: "unidad" },
+      { id: "returned", loteId: "lot-salt", productoNombre: "Sal", cantidad: 2, cantidadDevuelta: 2, cantidadRetornable: 0, costoUnitario: "1", cantidadPresentacion: 2, unidadPresentacion: "unidad" }],
+  } });
+  vi.mocked(api.post).mockResolvedValue({ data: { requiresAuthorization: rol !== "ADMIN" } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/despachos/note"]}><Routes><Route path="/despachos/:id" element={<DespachoDetalle />} /></Routes></MemoryRouter></QueryClientProvider>);
+  const section = await screen.findByRole("region", { name: "Devoluciones" });
+  expect(section).toHaveClass("no-print");
+  expect(await within(section).findByText("ARR-01")).toBeInTheDocument();
+  for (const name of ["Producto", "Lote", "Despachadas", "Devueltas", "Pendientes", "Acción"]) expect(within(section).getByRole("columnheader", { name })).toBeInTheDocument();
+  const buttons = within(section).getAllByRole("button", { name: "Registrar devolución" });
+  expect(buttons[1]).toBeDisabled();
+  expect(buttons[1]).toHaveAttribute("title", "No hay unidades pendientes de devolución");
+  await userEvent.click(buttons[0]);
+  const dialog = screen.getByRole("dialog", { name: "Registrar devolución" });
+  expect(within(dialog).getByText("ARR-01")).toBeInTheDocument();
+  if (rol === "ADMIN") expect(within(dialog).queryByText(/solicitud para aprobación/)).not.toBeInTheDocument();
+  else expect(within(dialog).getByText(/solicitud para aprobación/)).toBeInTheDocument();
+  const quantity = within(dialog).getByLabelText("Cantidad a devolver");
+  expect(quantity).toBeRequired();
+  expect(quantity).toHaveAttribute("max", "4");
+  const submit = within(dialog).getByRole("button", { name: "Confirmar devolución" });
+  for (const value of ["", "0", "5", "1.5"]) {
+    fireEvent.change(quantity, { target: { value } });
+    expect(quantity).toHaveValue(value);
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+  }
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.change(quantity, { target: { value: "3" } });
+  const reason = within(dialog).getByRole("textbox", { name: "Motivo" });
+  expect(reason).not.toBeRequired();
+  expect(reason).toHaveAttribute("maxlength", "400");
+  fireEvent.change(reason, { target: { value: "Sin utilizar" } });
+  await userEvent.click(submit);
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/devoluciones", { despachoId: "note", lineaId: "line", cantidad: 3, motivo: "Sin utilizar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(toast.success).toHaveBeenCalledWith(rol === "ADMIN" ? "Devolución registrada" : "Solicitud enviada");
+  for (const key of ["despachos", "products", "lots", "kardex", "alerts", "reports", "request-detail"]) expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
 });
