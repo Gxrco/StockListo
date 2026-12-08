@@ -13,6 +13,7 @@ const Despachos = lazy(() => import("@/pages/Despachos"));
 const DespachoDetalle = lazy(() => import("@/pages/DespachoDetalle"));
 const Despacho = lazy(() => import("@/pages/Despacho"));
 const Kardex = lazy(() => import("@/pages/Kardex"));
+const KardexImprimir = lazy(() => import("@/pages/KardexImprimir"));
 const MisSolicitudes = lazy(() => import("@/pages/MisSolicitudes"));
 const Solicitudes = lazy(() => import("@/pages/Solicitudes"));
 const Alertas = lazy(() => import("@/pages/Alertas"));
@@ -50,6 +51,7 @@ export const router = createBrowserRouter([
       { path: "despachos", element: <RequireRole roles={["ADMIN", "OPERATOR"]}><Despachos /></RequireRole> },
       { path: "despachos/:id", element: <RequireRole roles={["ADMIN", "OPERATOR"]}><DespachoDetalle /></RequireRole> },
       { path: "kardex/:productId?", element: <Kardex /> },
+      { path: "kardex/:productoId/imprimir", element: <KardexImprimir /> },
       { path: "solicitudes", element: <RequireRole roles={["ADMIN", "OPERATOR"]}><Solicitudes /></RequireRole> },
       {
         path: "mis-solicitudes",
