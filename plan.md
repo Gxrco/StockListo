@@ -2223,6 +2223,293 @@ add only optional query params and additive `meta` fields.
 
 ---
 
+# Waves 15–16 — Owner UI/UX polish notes (2026-12-08)
+
+Source: the owner's notes of 2026-12-08, checked against `main` @ `2a632e8`. Owner
+decisions taken the same day:
+
+- **"Notas de despacho" stays** as the official record of exits. Direct dispatches
+  (ADMIN, or an operator when `requerirAuthDespacho` is off) have no request, so the list
+  page is their only home. Requests link to their note; checkout links to the note.
+- Kardex "PDF" is a **printable view** (browser print / Save as PDF), like the dispatch note.
+- **Every role that can see Kardex can export it** (VIEWER included).
+- Time zone is a **platform setting**, default `America/Guatemala`.
+
+Evidence found in the code (do not re-investigate, fix):
+
+- Counters: `ProductDispatchDialog` forces `parseInt(v) || 1` / `|| 0`; elsewhere
+  `Number("")` turns an emptied field into 0. The user cannot clear and retype.
+- Dates: `desde/hasta` filters are UTC days (`despacho_repo`, `solicitud_repo`), the
+  dashboard groups by UTC day (`report_repo` `func.timezone("UTC", …)`), "today" is
+  `date.today()` in a UTC container (tasks, lot expiry, ingress validation, dispatch
+  `dia`, alert dedup day), Kardex/Reportes convert dates with the *browser's* zone, and
+  `formatDate*` render in the browser's zone.
+- Ingress wizard "Editar": `Step1` keeps its own `selected` state initialised to `null`
+  and never receives `wizard.producto`, so the product picker comes back empty.
+- Valuation tab: the total card sits in a `sm:grid-cols-3` grid **beside** the table.
+- Sidebar: the `<aside>`'s `px-3` puts the nav scrollbar 12 px from the edge.
+- Mobile nav drawer: `max-w-[calc(100%-2rem)]`.
+- Despacho shows out-of-stock products because it lists `status=active`; the backend
+  already orders by `nombre, id`.
+- Checkout's queued response has `despachoId` and `alertaId` but no `solicitudId`.
+- `GET /despachos[/{id}]` do not expose the linked request.
+
+### Shared contracts (both waves rely on these — do not rename)
+
+| Contract | Owner card |
+|---|---|
+| `GET /auth/me` adds `zonaHoraria` (IANA name). `authStore.user.zonaHoraria?: string` | T-41 |
+| `lib/formatters.ts`: `formatDate`, `formatDateTime` keep their signatures and render in the platform zone; new `formatTime(iso)`; `setDisplayTimeZone(tz)`; `todayIso()` (YYYY-MM-DD in the platform zone) | T-41 |
+| Date-range params sent as plain `YYYY-MM-DD`; the backend takes day bounds in the platform zone | T-41 |
+| UI: `NumberField`, `ExportMenu`, `ActionMenu`, `DateCell`, `SegmentedControl`, `InfoTip`, required asterisk, `SearchSelect` `emptyContent` (props below) | T-40 |
+| `/solicitudes?id=<solicitudId>` opens that request's full-screen panel; `?vista=mias` preselects "Mías" | T-42 |
+| Checkout response adds `solicitudId` (queued only, else absent/null) | T-43 |
+| `GET /despachos` rows and `GET /despachos/{id}` add `solicitudId`, `solicitudReferencia` (nullable) | T-42 |
+| Route `/kardex/:productoId/imprimir` → `pages/KardexImprimir.tsx` (route + stub committed by the orchestrator before wave 16) | T-45 |
+
+| Wave | Cards | Parallel |
+|---|---|---|
+| **15** | T-40, T-41 | ✅ disjoint files |
+| **16** | T-42, T-43, T-44, T-45 | ✅ disjoint files; all consume T-40/T-41 |
+
+Rules for every card: domain language Spanish, wire camelCase, money stays decimal
+strings, `<DataTable>` for tables, dialog conventions (`src/test/dialogConventions.test.ts`),
+WCAG AA, ≥ 44 px touch targets on coarse pointers, no horizontal scroll at 375/768 px.
+Frontend dependencies are added by the orchestrator before the wave opens (the Codex
+sandbox has no network): `@radix-ui/react-dropdown-menu` and `@radix-ui/react-popover`.
+
+## T-40 · Shared UI primitives and the shell
+
+**Wave** 15 · **Priority** P0
+
+### OWNS
+- `frontend/src/components/ui/**` and their tests (new files allowed)
+- `frontend/src/components/layout/**` and their tests, **except** `AppLayout.tsx`'s `/auth/me` effect (T-41)
+- `frontend/src/styles/globals.css`
+
+### Do
+1. **Required asterisk.** `Input`, `Select`, `Textarea`, `SearchSelect` (new `required`
+   prop) and the new `NumberField` render `label` followed by a red `*` (`aria-hidden`)
+   when `required`; the control keeps `required`/`aria-required`. No "(obligatorio)" text.
+2. **`NumberField`** (`ui/NumberField.tsx`): looks like `Input`; props `label, value:
+   number | null, onValueChange(n: number | null), min?, max?, step?, integer?
+   (default true), required?, error?` plus input attrs. It keeps the raw text while the
+   user types, so the field **can be emptied**; emits `null` when empty or invalid; never
+   snaps to min while typing; clamping is the caller's choice. `inputMode` numeric or
+   decimal. Native constraint validation still blocks submitting an empty required field.
+3. **`ExportMenu`** (`ui/ExportMenu.tsx`, Radix dropdown-menu): one "Exportar" button
+   (Download icon, outline) opening a menu of `formats: {id, label}[]`;
+   `onExport(id): Promise<void> | void`; `loading` disables it. Keyboard and touch work.
+4. **`ActionMenu`** (`ui/ActionMenu.tsx`): icon-only "⋯" trigger (`MoreHorizontal`,
+   required `label` → `aria-label`) opening `items: {label, icon?, onSelect, destructive?,
+   disabled?}[]`; hidden items are simply not passed. ≥ 44 px on touch.
+5. **`DateCell`** (`ui/DateCell.tsx`): `<time dateTime={iso}>` showing `formatDate(iso)`,
+   with the full `formatDateTime(iso)` as a tooltip on hover **and** keyboard focus
+   (`tabIndex=0`, Radix popover or CSS tooltip, plus `title`). Prop `full?: boolean`
+   renders the full date-time inline (use it on phone cards).
+6. **`SegmentedControl`** (`ui/SegmentedControl.tsx`): `options {value, label, icon?}[]`,
+   `value`, `onChange`, `aria-label`; radiogroup semantics, arrow keys. Used for
+   Tabla/Tarjetas, Mías/Todas, Básico/Avanzado, Automático/Manual.
+7. **`InfoTip`** (`ui/InfoTip.tsx`): small (i) icon button (`aria-label`) that opens a
+   popover with `children` on click/tap and focus; Escape closes.
+8. **`SearchSelect`** — (a) **taps must select on touch.** Today the wrapper's `onBlur`
+   closes the list when the input loses focus to a non-focusable `<li>`
+   (`relatedTarget` null), and on touch that can happen before `click`. Make selection
+   robust on touch (e.g. options `tabIndex={-1}` so focus stays inside, select on
+   `pointerup` for touch, or ignore the blur while a pointer is down) and add a test with
+   touch pointer events. Native `<Select>` must also stay tappable inside `Modal`.
+   (b) New `emptyContent?: ReactNode` rendered instead of "Sin resultados" when a search
+   returns nothing (Ingreso uses it for "¿No encuentras el producto? Crear nuevo
+   producto"). (c) `required` prop (item 1).
+9. **Sidebar scrollbar.** The nav's scrollbar sits flush with the sidebar's right edge;
+   the items keep their inner breathing room (move horizontal padding from `<aside>` to
+   the items/nav content; thin scrollbar styling in `globals.css`).
+10. **Mobile nav drawer** is full width (`w-full`, no max-width) below `lg`; close button
+    stays reachable; focus trap unchanged.
+11. Tests for every new component and behaviour; existing UI tests stay green.
+
+## T-41 · Platform time zone
+
+**Wave** 15 · **Priority** P0
+
+### OWNS
+- `backend/app/models/configuracion*.py`, `backend/alembic/versions/0012_zona_horaria.py` *(new)*
+- `backend/app/core/policy.py`, `backend/app/core/clock.py` *(new)*
+- `backend/app/api/v1/routers/{config,auth,kardex,reports,solicitudes,despachos,products}.py` — date handling only (+ `/me` field, + config field)
+- `backend/app/repositories/{despacho_repo,solicitud_repo,report_repo,alerta_repo,lote_repo}.py` — date handling only
+- `backend/app/services/{dispatch_service,ingress_service,adjustment_service}.py` — "today" only
+- `backend/app/tasks/**` — "today" only
+- backend tests (new files allowed)
+- `frontend/src/lib/formatters.ts` (+ test), `frontend/src/stores/authStore.ts`,
+  `frontend/src/components/layout/AppLayout.tsx` **only** the `/auth/me` handling
+  (T-40 owns the rest of `layout/**`; keep the edit to the `me` effect),
+  `frontend/src/pages/Configuracion.tsx`, `frontend/src/pages/Kardex.tsx` and
+  `frontend/src/pages/Reportes.tsx` — date params only
+
+### Do
+1. `configuracion_sistema.zona_horaria varchar(64) NOT NULL DEFAULT 'America/Guatemala'`
+   (migration `0012`, revision id `0012_zona_horaria`). `GET/PATCH /config` expose
+   `zonaHoraria`; PATCH validates it with `zoneinfo.ZoneInfo` (bad name →
+   `validation_error`). Policy cache carries it and is invalidated as today.
+2. `core/clock.py`: `business_tz(policy)`, `business_today(tz)`, `day_bounds(d, tz) →
+   (start_utc, end_exclusive_utc)`. Every "today" listed in the evidence uses the business
+   date; every `desde/hasta` filter uses `day_bounds` (inclusive day semantics kept); the
+   dashboard chart groups by business day; `fecha_evaluacion_dia` uses the business date.
+3. Kardex `from/to` and report movements `from/to` additionally accept a plain
+   `YYYY-MM-DD` (interpreted with `day_bounds`); aware datetimes keep working.
+4. Exports (reports CSV/XLSX, solicitudes CSV) write timestamps in the platform zone
+   (ISO with offset, or `YYYY-MM-DD HH:MM` + a zone note in the header — choose one,
+   consistently).
+5. `GET /auth/me` adds `zonaHoraria`. Frontend: `authStore` keeps it; `AppLayout`'s
+   `me` refresh calls `setDisplayTimeZone`; `formatDate`/`formatDateTime` pass `timeZone`
+   (bare `YYYY-MM-DD` stays a calendar date, unaffected); add `formatTime`, `todayIso`.
+   Kardex and Reportes send plain dates instead of `toISOString()` of local midnight;
+   Solicitudes' note "Las fechas corresponden a la creación (UTC)" becomes the zone name
+   (that string lives in `Solicitudes.tsx`, owned by T-42 in wave 16 — leave it).
+6. Configuración: a "Zona horaria" select (General or a new "Regional" section) with a
+   curated list (America/Guatemala first, the Americas, UTC) saved via `PATCH /config`.
+7. Tests: business-day boundaries (23:30 Guatemala = next UTC day) for filters, dashboard
+   grouping, expiry "today", `/me`, PATCH validation; formatter tests with a fixed zone.
+
+## T-42 · Solicitudes as the single request workspace
+
+**Wave** 16 · **Priority** P0 · after T-40, T-41
+
+### OWNS
+- `frontend/src/pages/{Solicitudes,MisSolicitudes,Alertas,Despachos,DespachoDetalle,Dashboard}.tsx` and their tests
+- `frontend/src/components/solicitudes/**`, `frontend/src/routes.tsx`
+- `frontend/src/components/layout/Sidebar.tsx` (nav entries only)
+- `backend/app/api/v1/routers/{solicitudes,despachos}.py`, `backend/app/repositories/despacho_repo.py` (link to request only) + tests
+
+### Do
+1. **One page.** Solicitudes gets a `SegmentedControl` "Mías / Todas" (ADMIN only, default
+   Todas; operators see only theirs and no toggle; "Mías" = `solicitante=<own id>`).
+   `/mis-solicitudes` redirects to `/solicitudes?vista=mias`; remove "Mis solicitudes"
+   from the sidebar and update Dashboard links. `MisSolicitudes.tsx` is deleted once
+   nothing imports it.
+2. **Row action**: an icon button (Eye, `aria-label "Revisar SOL-n"`) opens the panel;
+   the number is plain text. Cancel (requester, PENDIENTE, via `/alerts/{alertaId}/cancel`
+   with `ConfirmDialog`) and Corregir (requester, DEVUELTA) are available from the row
+   (`ActionMenu`) and in the panel.
+3. **Panel = full-screen `Modal`** (the default bottom-up sheet, like the ingress wizard)
+   instead of the right-side drawer. Content as today (header, data, version timeline,
+   lines). "Ver nota de despacho" is a secondary `<Button>` (outline, icon) linking to
+   `/despachos/{despachoId}`.
+4. **Approve / Reject / Devolver in the panel** (ADMIN, estado PENDIENTE, `alertaId`
+   present): move the logic from Alertas — approval shows `/alerts/{alertaId}/detail`
+   (stale-lot preview, lines under minimum, waiting time) before confirming; reject
+   requires a motivo; Devolver uses `ReturnDialog`. Invalidate `solicitudes`, `alerts`,
+   `solicitud` queries; toast the outcome; the panel reflects the new estado.
+5. **Deep link**: `/solicitudes?id=<solicitudId>` opens the panel on load (and closing
+   removes the param). Alertas' request alerts show a **"Revisar solicitud"** button
+   (navigates there using the alert's `solicitudId`) and drop the inline expansion and
+   inline approve/reject/return. System alerts keep their current actions.
+6. **Filters Básico / Avanzado** (`SegmentedControl`): Básico = Tipo, Estado; Avanzado
+   adds Solicitante (ADMIN), Producto, Desde, Hasta, and Proveedor + Factura **only when
+   Tipo is Ingreso** (or Todos). Keep applied filters when switching modes.
+7. **Export**: `ExportMenu` with CSV and Excel; backend `GET /solicitudes/export?format=
+   csv|xlsx` (xlsx via openpyxl, same columns, every row).
+8. **Despachos ↔ solicitud**: `GET /despachos` rows and `GET /despachos/{id}` add
+   `solicitudId`, `solicitudReferencia`. The notes list and the note show "Solicitud
+   SOL-n" linking to `/solicitudes?id=…` when present. Notes list keeps its sidebar
+   entry ("Notas de despacho") and gets the `DateCell` date.
+9. Dates in the list use `DateCell`; the "(UTC)" note becomes the platform zone.
+10. Tests: toggle semantics per role, redirect, deep link opens the panel, approve/
+    reject/return from the panel, Alertas button navigates, basic/advanced filters,
+    export formats, despacho link fields.
+
+## T-43 · Despacho: list, FEFO switch, compact cart, after-checkout
+
+**Wave** 16 · **Priority** P0 · after T-40, T-41
+
+### OWNS
+- `frontend/src/pages/Despacho.tsx`, `frontend/src/components/dispatch/**` and their tests
+- `frontend/src/stores/cartStore.ts`
+- `backend/app/services/dispatch_service.py` (checkout return only), `backend/app/api/v1/routers/dispatch_carts.py` + tests
+
+### Do
+1. Product list defaults to `status=available` (alphabetical, as the backend orders) with
+   a checkbox **"Mostrar sin stock"** (→ `status=active`, out-of-stock rows disabled for
+   adding).
+2. `SegmentedControl` **Tabla / Tarjetas** (remembered in `localStorage`, try/catch);
+   Tabla uses `<DataTable>` (código, producto, categoría, stock, costo prom., action "Agregar");
+   Tarjetas is today's grid. Both keep search, category filter and "Cargar más".
+3. ProductDispatchDialog: replace the checkbox with a `SegmentedControl` labelled
+   **"FEFO"** with options **Automático / Manual**, plus an `InfoTip` explaining FEFO
+   ("Primero en vencer, primero en salir: se despachan primero los lotes con vencimiento
+   más próximo…"). Quantities use `NumberField` (can be emptied; submit disabled while
+   empty/invalid) — same in `DispatchRequestEditor`.
+4. CartDrawer lines show **producto, unidades solicitadas and costo total** only; an
+   icon button ("Ver detalle", `aria-expanded`) reveals the lots/presentation breakdown.
+   Destino shows the asterisk (`required`), no "(obligatorio)"; Observaciones no
+   "(opcional)".
+5. **After "Confirmar despacho"** succeeds, a modal asks **"¿Deseas revisar la constancia
+   de despacho?"** with **Revisar** and **Ver más tarde**.
+   - Revisar → queued: `/solicitudes?id=<solicitudId>` (the panel offers "Ver nota de
+     despacho"); executed: `/despachos/<despachoId>`.
+   - Ver más tarde → a reminder modal: queued "Puedes consultarla en Solicitudes";
+     executed "Puedes consultarla en Notas de despacho". One "Entendido" button.
+   Backend: the queued checkout response adds `solicitudId`.
+6. Tests: default filter + checkbox, view toggle persistence, FEFO switch, clearing a
+   quantity, compact lines + detail toggle, both post-checkout paths.
+
+## T-44 · Ingreso, Inventario, Usuarios, Reportes, Configuración forms
+
+**Wave** 16 · **Priority** P1 · after T-40, T-41
+
+### OWNS
+- `frontend/src/pages/{Ingreso,Inventario,Usuarios,Reportes,Configuracion}.tsx` and their tests
+- `frontend/src/components/{ingress,inventory}/**` and their tests
+
+### Do
+1. **Ingreso**: history "Fecha" uses `DateCell`. Wizard product step: remove the "Crear
+   producto" footer button; `SearchSelect` `emptyContent` shows "¿No encuentras el
+   producto?" with a "Crear nuevo producto" button (prefill nombre with the search text
+   if easy). **Fix "Editar"**: Step1 is seeded with `wizard.producto`, so the picker
+   shows the product being edited.
+2. **Inventario**: "Sin stock" (and every estado chip) `whitespace-nowrap`. Row actions
+   become one `ActionMenu` ("Acciones de <producto>"): Ver lotes, Kardex, Editar (when
+   allowed), Desactivar / Reactivar (ADMIN, when applicable). Lot panel numeric fields use
+   `NumberField`.
+3. **Usuarios**: under the Rol select in create/edit, a card summarising the selected
+   role (ADMIN: todo, aprueba solicitudes, usuarios, configuración, reportes; OPERATOR:
+   ingresos y despachos (sujetos a aprobación según configuración), productos, ajustes y
+   devoluciones como solicitud; VIEWER: solo consulta inventario, Kardex y dashboard).
+4. **Reportes**: Movimientos "Fecha" uses `DateCell` (exports unchanged). Valorización:
+   the total is a KPI card **above** the table, full width (no side grid). Each tab's two
+   buttons become one `ExportMenu` (CSV, Excel).
+5. **Forms sweep in owned files**: every required field passes `required` (asterisk);
+   remove "(opcional)" and "obligatorio" from labels; numeric counters use `NumberField`
+   (wizard quantities/costs, stock mínimo, Configuración numbers, AdjustmentForm).
+6. Tests for each item (Editar keeps the product, empty-search create path, menu items per
+   role, KPI placement, NumberField clearing).
+
+## T-45 · Kardex export and printable report
+
+**Wave** 16 · **Priority** P1 · after T-40, T-41
+
+### OWNS
+- `backend/app/api/v1/routers/kardex.py` (export endpoint), `backend/app/repositories/kardex_repo.py` (export query) + tests
+- `frontend/src/pages/{Kardex,KardexImprimir}.tsx` and their tests
+
+### Do
+1. `GET /kardex/products/{id}/export?format=csv|xlsx[&from&to]` — any role; every row of
+   the selected range, oldest first, with running balance (same window as the list),
+   fecha (platform zone), tipo, referencia, lote, usuario, autorizó, entrada, salida,
+   saldo, costo unitario; product header rows in xlsx. 404 unknown product.
+2. Kardex page: `ExportMenu` (Imprimir / PDF, CSV, Excel) once a product is selected;
+   dates use `DateCell`.
+3. `KardexImprimir` (`/kardex/:productoId/imprimir?from&to`): a report designed for
+   print — brand header (StockListo, product código/nombre/categoría/unidad, range,
+   generated at + by), summary (saldo inicial, entradas, salidas, saldo final, costo
+   promedio), the movement table with repeated headers across pages, page numbers, A4/
+   Letter friendly `@media print`, a no-print toolbar with "Imprimir / Guardar PDF" and
+   "Volver". Loads every page of the ledger for the range.
+4. Tests: export formats and permissions (VIEWER allowed), print page renders summary and
+   rows.
+
+---
+
 ## Not scheduled
 
 | Item | Why it is parked |
