@@ -50,7 +50,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         tipo: str | None = None,
         archived: bool = False,
         severidad: str | None = None,
-    ) -> Select[tuple[AlertaSistema]]:
+    ) -> Select[AlertaSistema]:
         stmt = select(AlertaSistema).outerjoin(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
         if archived:
             stmt = stmt.where(

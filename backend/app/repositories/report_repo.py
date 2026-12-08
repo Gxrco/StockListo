@@ -64,7 +64,7 @@ class ReportRepository:
             if report == "stock":
                 columns.insert(1, Producto.codigo)
                 columns.append(Categoria.nombre.label("categoria"))
-            stmt: Select[tuple[Any, ...]] = select(*columns).select_from(Producto)
+            stmt: Select[*tuple[Any, ...]] = select(*columns).select_from(Producto)
             if report == "stock":
                 stmt = stmt.outerjoin(Categoria, Producto.id_categoria == Categoria.id)
             if category:
