@@ -78,17 +78,22 @@ it.each([true, false])("prints all rows in a table with repeatable headers with 
   });
   show();
   await screen.findByLabelText("Resumen del Kardex");
-  fireEvent(window, new Event("beforeprint"));
-  const print = document.querySelector('.report-movements[data-print-table]')!;
-  const table = print.querySelector("table")!;
+  const table = screen.getByRole("table", { name: "Movimientos del Kardex" });
   expect(table).not.toBeNull();
   expect(table.querySelectorAll("tbody tr")).toHaveLength(50);
-  expect(table.querySelectorAll("thead th")).toHaveLength(10);
+  expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual([
+    "Fecha", "Tipo", "Referencia", "Lote", "Usuario", "Autorizó", "Entrada", "Salida", "Saldo", "Costo unit.",
+  ]);
+  expect(table.querySelectorAll('thead th[scope="col"]')).toHaveLength(10);
+  expect(table).toHaveClass("print:table");
+  expect(document.querySelector("#kardex-report style")).toHaveTextContent("table { display: table;");
   expect(table).toHaveTextContent("<img src=x onerror=alert(1)>");
   expect(table.querySelector("img")).toBeNull();
   expect(document.querySelector("#kardex-report style")).toHaveTextContent("thead { display: table-header-group; }");
   expect(document.querySelector("#kardex-report style")).toHaveTextContent('counter(page)');
-  if (phone) expect(screen.getByRole("list", { name: "Registros" })).toBeInTheDocument();
+  fireEvent(window, new Event("beforeprint"));
+  expect(screen.getByRole("table", { name: "Movimientos del Kardex" })).toBe(table);
   fireEvent(window, new Event("afterprint"));
-  expect(print.querySelector("table")).toBeNull();
+  expect(screen.getByRole("table", { name: "Movimientos del Kardex" })).toBe(table);
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(50);
 });
