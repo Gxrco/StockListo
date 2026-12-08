@@ -34,7 +34,7 @@ def day_bounds(d: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
 
 
 async def load_business_tz(session: AsyncSession) -> ZoneInfo:
-    # Repositories have a session, not a UoW. Read the singleton in their transaction.
+    # Date-only operations resolve the zone once at the service/router boundary.
     from sqlalchemy import select
 
     from app.models.configuracion_sistema import ConfiguracionSistema

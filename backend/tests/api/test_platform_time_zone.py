@@ -9,6 +9,7 @@ from decimal import Decimal
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.core.clock import business_today, business_tz
 from app.core.policy import POLICY_CACHE_KEY, load_policy
 from app.models.alerta_sistema import AlertaSistema
 from app.models.categoria import Categoria
@@ -148,8 +149,13 @@ async def test_expiry_today_and_alert_day_use_business_date(client, uow, as_user
     ))
     await uow.commit()
     # A lot expiring today is still eligible; tomorrow's expiry is valid ingress.
-    assert lot.id in {row.id for row in await uow.lotes.list_active_for_product(product.id)}
-    await IngressService(uow)._validate_ingress(1, 1, Decimal("1"), None, date(2026, 12, 9))
+    today = business_today(business_tz(await load_policy(uow)))
+    assert lot.id in {
+        row.id for row in await uow.lotes.list_active_for_product(product.id, today=today)
+    }
+    await IngressService(uow)._validate_ingress(
+        1, 1, Decimal("1"), None, date(2026, 12, 9), today=today
+    )
     await uow.kardex.add(MovimientoKardex(
         id_producto=product.id, id_usuario=admin_user.id, tipo="INGRESO", cantidad=3,
         costo_unitario=Decimal("1"), saldo_post_movimiento=3,

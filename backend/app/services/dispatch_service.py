@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Awaitable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import cast
 
 import redis.asyncio as aioredis
 from sqlalchemy import delete
 
-from app.core.clock import business_today, business_tz
+from app.core.clock import business_today, business_tz, load_business_tz
 from app.core.config import settings
 from app.core.policy import load_policy, needs_authorization
 from app.core.problems import (
@@ -187,7 +187,7 @@ class DispatchService:
         producto = await self._validate_request_item(producto_id, cantidad, unit)
         if permitir_vencido and usuario_role != "ADMIN":
             raise forbidden("Solo ADMIN puede permitir lotes vencidos.")
-        today = business_today(business_tz(await load_policy(self.uow)))
+        today = business_today(await load_business_tz(self.uow.session))
         picks = lotes
         if picks is not None:
             if (
@@ -217,7 +217,7 @@ class DispatchService:
                     raise validation_error("Lote inválido, inactivo o vencido para este producto.")
                 selected_lots.append(row)
         else:
-            selected_lots = await self.uow.lotes.list_active_for_product(producto_id)
+            selected_lots = await self.uow.lotes.list_active_for_product(producto_id, today=today)
         item = {
             "lineId": str(uuid.uuid4()),
             "productoId": str(producto_id),
@@ -318,6 +318,7 @@ class DispatchService:
         )
 
         policy = await load_policy(self.uow)
+        today = business_today(business_tz(policy))
         # Take every stock lock before either request lines or dispatch lines add FKs.
         locked_lotes, touched_products = await self._lock_stock(items)
         if needs_authorization(usuario_role, "DESPACHO", total_unidades, total_costo, policy):
@@ -401,6 +402,7 @@ class DispatchService:
             total_costo=total_costo,
             locked_lotes=locked_lotes,
             touched_products=touched_products,
+            today=today,
         )
         await self.uow.commit()
         await self.delete_cart(cart_id)
@@ -442,7 +444,8 @@ class DispatchService:
             "observaciones": body.get("observaciones"),
             "items": items,
         }
-        resolved, preview, _, _ = await self._resolve_payload(payload, lock=True)
+        today = business_today(business_tz(await load_policy(self.uow)))
+        resolved, preview, _, _ = await self._resolve_payload(payload, today=today, lock=True)
         if not preview["ejecutable"]:
             raise out_of_stock("No hay stock disponible para la presentación solicitada.")
         # Persist intent, not allocations: approval resolves current FEFO again.
@@ -479,14 +482,13 @@ class DispatchService:
         return locked_lotes, touched_products
 
     async def _resolve_payload(
-        self, payload: dict, *, lock: bool = False
+        self, payload: dict, *, today: date, lock: bool = False
     ) -> tuple[list[dict], dict, dict[str, Lote], dict[uuid.UUID, Producto]]:
         """Resolve in base units; lot locks precede product locks on execution."""
-        today = business_today(business_tz(await load_policy(self.uow)))
         candidates = {}
         for product_id in sorted({item["productoId"] for item in payload["items"]}):
             candidates[product_id] = await self.uow.lotes.list_active_for_product(
-                uuid.UUID(product_id)
+                uuid.UUID(product_id), today=today
             )
         rows = {str(row.id): row for group in candidates.values() for row in group}
         for item in payload["items"]:
@@ -615,17 +617,22 @@ class DispatchService:
 
     async def preview_payload(self, payload: dict) -> dict:
         """Re-resolve a pending dispatch without writing or reserving stock."""
-        _, preview, _, _ = await self._resolve_payload(payload)
+        today = business_today(business_tz(await load_policy(self.uow)))
+        _, preview, _, _ = await self._resolve_payload(payload, today=today)
         return preview
 
-    async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
+    async def execute_from_payload(
+        self, payload: dict, approver_id: uuid.UUID, *, today: date | None = None
+    ) -> dict:
         """Execute a previously stored pending dispatch payload."""
+        if today is None:
+            today = business_today(business_tz(await load_policy(self.uow)))
         despacho = await self.uow.despachos.for_payload(payload)
         if despacho is not None and despacho.estado != "PENDIENTE":
             raise conflict("Este despacho ya fue procesado.")
         # Includes all original and replacement lots, before replacing dispatch lines.
         items, preview, locked_lotes, touched_products = await self._resolve_payload(
-            payload, lock=True
+            payload, today=today, lock=True
         )
         if not preview["ejecutable"]:
             shortages: dict[str, int] = {}
@@ -674,6 +681,7 @@ class DispatchService:
             total_costo=total_costo,
             locked_lotes=locked_lotes,
             touched_products=touched_products,
+            today=today,
         )
 
     async def reject_from_payload(self, payload: dict) -> None:
@@ -697,6 +705,7 @@ class DispatchService:
         total_costo: Decimal,
         locked_lotes: dict[str, Lote],
         touched_products: dict[uuid.UUID, Producto],
+        today: date,
     ) -> dict:
         if approver_id is not None:
             approver = await self.uow.usuarios.find_by_id(approver_id)
@@ -750,7 +759,6 @@ class DispatchService:
                 await self.uow.kardex.append_movement(mov)
                 movimientos_ids.append(str(mov.id))
 
-        today = business_today(business_tz(await load_policy(self.uow)))
         for producto in touched_products.values():
             if not producto.activo or producto.stock_actual > producto.stock_minimo:
                 continue

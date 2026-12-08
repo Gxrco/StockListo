@@ -3,9 +3,10 @@
 import csv
 import io
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -28,9 +29,18 @@ def redis_client():
 
 
 @pytest.fixture
-def report_repo(monkeypatch):
+def report_session():
+    return SimpleNamespace(scalar=AsyncMock(return_value="UTC"))
+
+
+@pytest.fixture
+def report_repo(monkeypatch, report_session):
     supplier_id = uuid.uuid4()
-    row = SimpleNamespace(id_proveedor=supplier_id)
+    row = SimpleNamespace(
+        id_proveedor=supplier_id,
+        created_at=datetime(2026, 11, 14, 10, tzinfo=UTC),
+        fecha_resolucion=None,
+    )
     header = {
         "referencia": "SOL-33",
         "tipo": "INGRESO",
@@ -56,7 +66,7 @@ def report_repo(monkeypatch):
 
     class FakeUow:
         async def __aenter__(self):
-            return SimpleNamespace(solicitudes=repo, proveedores=suppliers)
+            return SimpleNamespace(solicitudes=repo, proveedores=suppliers, session=report_session)
 
         async def __aexit__(self, *args):
             pass
@@ -119,20 +129,41 @@ async def test_csv_matches_filters_and_preserves_exact_money(report_client, repo
         hasta=date(2026, 11, 14),
         page=1,
         limit=200,
+        tz=ZoneInfo("UTC"),
     )
 
 
-async def test_csv_exports_beyond_first_page_and_empty_has_header(report_client, report_repo):
+async def test_csv_exports_beyond_first_page_and_empty_has_header(
+    report_client, report_repo, report_session
+):
     repo, row = report_repo
     repo.page.side_effect = [([row] * 200, 201), ([row], 201)]
     response = await report_client.get("/api/v1/solicitudes/export?format=csv")
     assert response.status_code == 200
     assert len(list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))) == 202
     assert [call.kwargs["page"] for call in repo.page.await_args_list] == [1, 2]
+    report_session.scalar.assert_awaited_once()
+    assert all(call.kwargs["tz"] == ZoneInfo("UTC") for call in repo.page.await_args_list)
     repo.page.side_effect = None
     repo.page.return_value = ([], 0)
     empty = await report_client.get("/api/v1/solicitudes/export")
     assert len(list(csv.reader(io.StringIO(empty.content.decode("utf-8-sig"))))) == 1
+
+
+async def test_csv_uses_same_configured_zone_for_filters_and_timestamps(
+    report_client, report_repo, report_session
+):
+    repo, row = report_repo
+    report_session.scalar.return_value = "America/Guatemala"
+    row.created_at = row.fecha_resolucion = datetime(2026, 12, 9, 5, 30, tzinfo=UTC)
+    response = await report_client.get(
+        "/api/v1/solicitudes/export?desde=2026-12-08&hasta=2026-12-08"
+    )
+    assert response.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert rows[0]["Creada"] == rows[0]["Resuelta"] == "2026-12-08T23:30:00-06:00"
+    assert repo.page.await_args.kwargs["tz"] == ZoneInfo("America/Guatemala")
+    report_session.scalar.assert_awaited_once()
 
 
 @pytest.mark.parametrize("role", ["OPERATOR", "VIEWER"])

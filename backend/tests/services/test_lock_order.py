@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from sqlalchemy.dialects import postgresql
 
+from app.core.policy import SystemPolicy
 from app.repositories.despacho_repo import DespachoRepository
 from app.repositories.lote_repo import LoteRepository
 from app.repositories.producto_repo import ProductoRepository
@@ -77,7 +78,7 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                 return row
             return SimpleNamespace(id=uuid.uuid4())
 
-        async def candidates(product_id):
+        async def candidates(product_id, *, today):
             return [lot for lot in lots.values() if lot.id_producto == product_id and lot.activo]
 
         uow = SimpleNamespace(
@@ -137,7 +138,11 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                 uow, events, products, lots, _, _ = self.make_uow()
                 with (
                     patch("app.services.dispatch_service.get_redis"),
-                    patch("app.services.dispatch_service.load_policy", new_callable=AsyncMock),
+                    patch(
+                        "app.services.dispatch_service.load_policy",
+                        new_callable=AsyncMock,
+                        return_value=SystemPolicy(),
+                    ) as loader,
                     patch(
                         "app.services.dispatch_service.needs_authorization", return_value=pending
                     ),
@@ -146,6 +151,7 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                     service.get_cart = AsyncMock(return_value={"items": self.items(lots)})
                     service.delete_cart = AsyncMock()
                     await service.checkout("cart", uuid.uuid4(), "OPERATOR" if pending else "ADMIN")
+                    loader.assert_awaited_once_with(uow)
                 self.assert_locks_before_writes(
                     events,
                     [("lot", key) for key in sorted(lots)]
@@ -165,7 +171,14 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                 lots[replacement.id] = replacement
                 if not existing_note:
                     uow.despachos.for_payload.return_value = None
-                with patch("app.services.dispatch_service.get_redis"):
+                with (
+                    patch("app.services.dispatch_service.get_redis"),
+                    patch(
+                        "app.services.dispatch_service.load_policy",
+                        new_callable=AsyncMock,
+                        return_value=SystemPolicy(),
+                    ) as loader,
+                ):
                     service = DispatchService(uow)
                     service.redis = SimpleNamespace(hgetall=AsyncMock(return_value={}))
                     await service.execute_from_payload(
@@ -176,6 +189,7 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                         },
                         uuid.uuid4(),
                     )
+                    loader.assert_awaited_once_with(uow)
                 self.assert_locks_before_writes(
                     events,
                     [("lot", key) for key in sorted(lots)]
@@ -191,7 +205,11 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                 product_id = min(products)
                 service = IngressService(uow)
                 with (
-                    patch("app.services.ingress_service.load_policy", new_callable=AsyncMock),
+                    patch(
+                        "app.services.ingress_service.load_policy",
+                        new_callable=AsyncMock,
+                        return_value=SystemPolicy(),
+                    ),
                     patch(
                         "app.services.ingress_service.needs_authorization",
                         return_value=mode == "OPERATOR",
@@ -239,7 +257,11 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                 )
                 service = IngressService(uow)
                 with (
-                    patch("app.services.ingress_service.load_policy", new_callable=AsyncMock),
+                    patch(
+                        "app.services.ingress_service.load_policy",
+                        new_callable=AsyncMock,
+                        return_value=SystemPolicy(),
+                    ),
                     patch(
                         "app.services.ingress_service.needs_authorization",
                         return_value=mode == "OPERATOR",

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
+from app.core.clock import load_business_tz
 from app.core.problems import not_found, validation_error
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
@@ -33,6 +34,7 @@ async def list_despachos(
             hasta=hasta,
             page=page,
             limit=limit,
+            tz=await load_business_tz(uow.session),
         )
         return {"data": rows, "meta": {"page": page, "limit": limit, "total": total}}
 

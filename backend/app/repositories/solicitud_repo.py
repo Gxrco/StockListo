@@ -5,12 +5,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.clock import day_bounds, load_business_tz
+from app.core.clock import DEFAULT_TIME_ZONE, day_bounds
 from app.core.problems import not_found
 from app.models.alerta_sistema import AlertaSistema
 from app.models.lote import Lote
@@ -508,7 +509,9 @@ class SolicitudRepository:
         hasta: date | None,
         page: int,
         limit: int,
+        tz: ZoneInfo | None = None,
     ) -> tuple[list[Solicitud], int]:
+        tz = tz or ZoneInfo(DEFAULT_TIME_ZONE)
         filters = []
         for column, value in (
             (Solicitud.id_usuario_solicitante, owner),
@@ -530,7 +533,6 @@ class SolicitudRepository:
                 )
                 .exists()
             )
-        tz = await load_business_tz(self.session)
         if desde:
             filters.append(Solicitud.created_at >= day_bounds(desde, tz)[0])
         if hasta:

@@ -107,7 +107,8 @@ async def get_product_stock(product_id: uuid.UUID, _: AnyAuth) -> dict:
         p = await uow.productos.find_by_id(product_id)
         if not p:
             raise not_found("Producto")
-        lotes = await uow.lotes.list_active_for_product(product_id)
+        today = business_today(await load_business_tz(uow.session))
+        lotes = await uow.lotes.list_active_for_product(product_id, today=today)
         return {
             "data": {
                 "stockActual": p.stock_actual,

@@ -8,7 +8,6 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.clock import business_today, load_business_tz
 from app.models.alerta_sistema import AlertaSistema
 from app.models.solicitud import Solicitud, SolicitudVersion
 from app.repositories.base_repo import BaseRepository
@@ -51,7 +50,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         tipo: str | None = None,
         archived: bool = False,
         severidad: str | None = None,
-    ) -> Select[AlertaSistema]:
+    ) -> Select[tuple[AlertaSistema]]:
         stmt = select(AlertaSistema).outerjoin(Solicitud, Solicitud.id_alerta == AlertaSistema.id)
         if archived:
             stmt = stmt.where(
@@ -196,7 +195,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         )
 
     async def create_self_approval_alert(
-        self, request: Solicitud, approver_name: str
+        self, request: Solicitud, approver_name: str, today: date
     ) -> AlertaSistema:
         # A system inbox entry, not another authorization request. NULL product
         # keeps separate approvals outside both daily product/lot dedup indexes.
@@ -209,7 +208,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
                 id_solicitud=request.id,
                 estado="PENDIENTE",
                 leida=False,
-                fecha_evaluacion_dia=business_today(await load_business_tz(self.session)),
+                fecha_evaluacion_dia=today,
             )
         )
 

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app.core.clock import business_today, load_business_tz
+from app.core.clock import DEFAULT_TIME_ZONE, business_today
 from app.models.lote import Lote
 from app.repositories.base_repo import BaseRepository
 
@@ -23,9 +25,13 @@ class LoteRepository(BaseRepository[Lote]):
         )
         return result.scalar_one_or_none()
 
-    async def list_active_for_product(self, producto_id: uuid.UUID) -> list[Lote]:
+    async def list_active_for_product(
+        self, producto_id: uuid.UUID, *, today: date | None = None
+    ) -> list[Lote]:
         """Returns active lots ordered FEFO (expiry ASC NULLS LAST, ingress ASC)."""
-        today = business_today(await load_business_tz(self.session))
+        # Direct callers without operation context use the platform's default calendar.
+        if today is None:
+            today = business_today(ZoneInfo(DEFAULT_TIME_ZONE))
         result = await self.session.execute(
             select(Lote)
             .where(

@@ -35,8 +35,15 @@ class IngressService:
         numero_factura: str | None,
         descripcion: str | None,
     ) -> dict:
+        policy = await load_policy(self.uow)
+        today = business_today(business_tz(policy))
         await self._validate_ingress(
-            cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
+            cantidad_cajas,
+            unidades_por_caja,
+            costo_total,
+            costo_unitario,
+            fecha_vencimiento,
+            today=today,
         )
 
         producto = (await self._lock_products({producto_id}))[producto_id]
@@ -46,7 +53,6 @@ class IngressService:
         cantidad_unidades, total, _ = self._ingress_totals(
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario
         )
-        policy = await load_policy(self.uow)
         if needs_authorization(usuario_role, "INGRESO", cantidad_unidades, total, policy):
             usuario = await self.uow.usuarios.find_by_id(usuario_id)
             if not usuario or not usuario.activo:
@@ -91,11 +97,12 @@ class IngressService:
             numero_factura=numero_factura,
             descripcion=descripcion,
             locked_product=producto,
+            today=today,
         )
         await self.uow.commit()
         return result
 
-    async def _validate_batch(self, body: StockIngressBatchCreate) -> None:
+    async def _validate_batch(self, body: StockIngressBatchCreate, *, today: date) -> None:
         if body.header.proveedor_id and not await self.uow.proveedores.find_by_id(
             body.header.proveedor_id
         ):
@@ -107,6 +114,7 @@ class IngressService:
                 line.costo_total,
                 line.costo_unitario,
                 line.fecha_vencimiento,
+                today=today,
             )
             producto = await self.uow.productos.find_by_id(line.producto_id)
             if not producto or not producto.activo:
@@ -115,7 +123,9 @@ class IngressService:
     async def register_batch(
         self, body: StockIngressBatchCreate, usuario_id: uuid.UUID, usuario_role: str
     ) -> dict:
-        await self._validate_batch(body)
+        policy = await load_policy(self.uow)
+        today = business_today(business_tz(policy))
+        await self._validate_batch(body, today=today)
         totals = [
             self._ingress_totals(
                 line.cantidad_cajas, line.unidades_por_caja, line.costo_total, line.costo_unitario
@@ -124,7 +134,6 @@ class IngressService:
         ]
         units = sum(item[0] for item in totals)
         amount = sum((item[1] for item in totals), Decimal("0"))
-        policy = await load_policy(self.uow)
         locked_products = await self._lock_products({line.producto_id for line in body.lineas})
         if needs_authorization(usuario_role, "INGRESO", units, amount, policy):
             usuario = await self.uow.usuarios.find_by_id(usuario_id)
@@ -151,14 +160,15 @@ class IngressService:
             )
             result = {"requiresAuthorization": True, "alertaId": str(alerta.id)}
         else:
-            result = await self._execute_batch(body, usuario_id, None, locked_products)
+            result = await self._execute_batch(body, usuario_id, None, locked_products, today=today)
         await self.uow.commit()
         return result
 
     async def correction_payload(
         self, body: StockIngressBatchCreate, usuario_id: uuid.UUID
     ) -> dict:
-        await self._validate_batch(body)
+        today = business_today(business_tz(await load_policy(self.uow)))
+        await self._validate_batch(body, today=today)
         await self._lock_products({line.producto_id for line in body.lineas})
         return {
             "version": 2,
@@ -183,9 +193,11 @@ class IngressService:
         usuario_id: uuid.UUID,
         approver_id: uuid.UUID | None,
         locked_products: dict[uuid.UUID, Producto] | None = None,
+        *,
+        today: date,
     ) -> dict:
         # Validate every line before writing, including dates at approval time.
-        await self._validate_batch(body)
+        await self._validate_batch(body, today=today)
         if locked_products is None:
             locked_products = await self._lock_products({line.producto_id for line in body.lineas})
         results = []
@@ -199,6 +211,7 @@ class IngressService:
                     numero_factura=body.header.numero_factura,
                     fecha=body.header.fecha,
                     locked_product=locked_products[line.producto_id],
+                    today=today,
                 )
             )
         return {
@@ -214,6 +227,8 @@ class IngressService:
         costo_total: Decimal | None,
         costo_unitario: Decimal | None,
         fecha_vencimiento: date | None,
+        *,
+        today: date,
     ) -> None:
         if cantidad_cajas <= 0:
             raise validation_error("cantidad_cajas debe ser mayor a 0.")
@@ -226,14 +241,20 @@ class IngressService:
         for cost in (costo_total, costo_unitario):
             if cost is not None and (not cost.is_finite() or cost <= 0):
                 raise validation_error("El costo debe ser mayor a 0.")
-        if fecha_vencimiento and fecha_vencimiento <= business_today(business_tz(await load_policy(self.uow))):
+        if fecha_vencimiento and fecha_vencimiento <= today:
             raise validation_error("fecha_vencimiento debe ser posterior a hoy.")
 
-    async def execute_from_payload(self, payload: dict, approver_id: uuid.UUID) -> dict:
+    async def execute_from_payload(
+        self, payload: dict, approver_id: uuid.UUID, *, today: date | None = None
+    ) -> dict:
         """Execute a previously stored pending ingress payload."""
+        if today is None:
+            today = business_today(business_tz(await load_policy(self.uow)))
         if payload.get("version") == 2 and payload.get("tipo") == "INGRESO_LOTE":
             body = StockIngressBatchCreate.model_validate(payload)
-            return await self._execute_batch(body, uuid.UUID(payload["usuarioId"]), approver_id)
+            return await self._execute_batch(
+                body, uuid.UUID(payload["usuarioId"]), approver_id, today=today
+            )
 
         return await self._execute_ingress(
             producto_id=uuid.UUID(payload["productoId"]),
@@ -251,6 +272,7 @@ class IngressService:
             else None,
             numero_factura=payload.get("numeroFactura"),
             descripcion=payload.get("descripcion"),
+            today=today,
         )
 
     async def _execute_ingress(
@@ -269,9 +291,15 @@ class IngressService:
         descripcion: str | None,
         fecha: date | None = None,
         locked_product: Producto | None = None,
+        today: date,
     ) -> dict:
         await self._validate_ingress(
-            cantidad_cajas, unidades_por_caja, costo_total, costo_unitario, fecha_vencimiento
+            cantidad_cajas,
+            unidades_por_caja,
+            costo_total,
+            costo_unitario,
+            fecha_vencimiento,
+            today=today,
         )
         cantidad_unidades, ct, cu = self._ingress_totals(
             cantidad_cajas, unidades_por_caja, costo_total, costo_unitario

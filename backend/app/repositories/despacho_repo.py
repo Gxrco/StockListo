@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock import day_bounds, load_business_tz
+from app.core.clock import DEFAULT_TIME_ZONE, day_bounds
 from app.models.despacho import Despacho, DespachoLinea
 from app.models.lote import Lote
 from app.models.producto import Producto
@@ -95,13 +96,14 @@ class DespachoRepository:
         hasta: date | None,
         page: int,
         limit: int,
+        tz: ZoneInfo | None = None,
     ) -> tuple[list[dict], int]:
+        tz = tz or ZoneInfo(DEFAULT_TIME_ZONE)
         filters = []
         if owner is not None:
             filters.append(Despacho.id_usuario == owner)
         if estado:
             filters.append(Despacho.estado == estado)
-        tz = await load_business_tz(self.session)
         if desde:
             filters.append(Despacho.created_at >= day_bounds(desde, tz)[0])
         if hasta:

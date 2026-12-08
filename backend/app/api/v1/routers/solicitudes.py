@@ -117,6 +117,7 @@ async def list_requests(
             hasta=hasta,
             page=page,
             limit=limit,
+            tz=await load_business_tz(uow.session),
         )
         return {
             "data": [await uow.solicitudes.header(row) for row in rows],
@@ -188,6 +189,7 @@ async def export_requests(
                     hasta=hasta,
                     page=page,
                     limit=200,
+                    tz=tz,
                 )
                 for row in rows:
                     header = await uow.solicitudes.header(row)
