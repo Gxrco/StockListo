@@ -379,6 +379,7 @@ class DispatchService:
                 "totalCosto": str(total_costo),
                 "requiresAuthorization": True,
                 "alertaId": str(alerta.id),
+                "solicitudId": str(alerta.id_solicitud),
             }
 
         despacho = await self.uow.despachos.add(
