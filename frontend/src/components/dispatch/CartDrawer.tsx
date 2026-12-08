@@ -1,5 +1,6 @@
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Textarea } from "@/components/ui/Textarea";
-import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
+import { ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Input } from "@/components/ui/Input";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useId, useRef, useState } from "react";
@@ -38,7 +39,7 @@ function CartLine({ item, cartId, onRemoved, onError }: {
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-gray-800 break-words">{item.productoNombre}</p>
           <p className="text-xs text-gray-500 mt-0.5">
-            {item.cantidad} unidades solicitadas
+            {item.cantidad} {item.cantidad === 1 ? "unidad solicitada" : "unidades solicitadas"}
           </p>
         </div>
         <div className="text-right shrink-0">
@@ -148,6 +149,7 @@ export function CartDrawer({ open, onClose }: Props) {
     mutationFn: () => api.post<{ data: CheckoutResult }>(`/dispatch-carts/${cartId}/checkout`, { destino: destino.trim(), observaciones: observaciones.trim() || null }),
     onSuccess: (res) => {
       const data = res.data;
+      onClose();
       setCheckoutResult(data);
       setReminder(false);
       clearCart();
@@ -157,7 +159,6 @@ export function CartDrawer({ open, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
-      onClose();
       if (data.requiresAuthorization) {
         toast.info("Despacho enviado para autorización del administrador");
       } else {
@@ -168,7 +169,7 @@ export function CartDrawer({ open, onClose }: Props) {
   });
 
   return (
-    <><Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+    <>{!checkoutResult && <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
         <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col max-h-dvh overflow-hidden duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
@@ -263,25 +264,24 @@ export function CartDrawer({ open, onClose }: Props) {
           )}
         </Dialog.Content>
       </Dialog.Portal>
-    </Dialog.Root>
-    <Modal open={!!checkoutResult} onClose={() => reminder ? setCheckoutResult(null) : setReminder(true)}>
-      <ModalHeader>
-        <ModalTitle>{reminder ? "Constancia de despacho" : "¿Deseas revisar la constancia de despacho?"}</ModalTitle>
-        <ModalDescription>{reminder
-          ? checkoutResult?.requiresAuthorization ? "Puedes consultarla en Solicitudes" : "Puedes consultarla en Notas de despacho"
-          : checkoutResult?.requiresAuthorization ? "El despacho fue enviado para autorización." : "El despacho se confirmó exitosamente."}</ModalDescription>
-      </ModalHeader>
-      <ModalBody>{!reminder && <p className="text-sm text-gray-600">La constancia conserva los productos, las cantidades y el destino del despacho.</p>}</ModalBody>
-      <ModalFooter>
-        {reminder ? <Button onClick={() => setCheckoutResult(null)}>Entendido</Button> : <>
-          <Button variant="outline" onClick={() => setReminder(true)}>Ver más tarde</Button>
-          <Button onClick={() => {
-            if (!checkoutResult) return;
-            const path = checkoutResult.requiresAuthorization ? `/solicitudes?id=${checkoutResult.solicitudId}` : `/despachos/${checkoutResult.despachoId}`;
-            setCheckoutResult(null); navigate(path);
-          }}>Revisar</Button>
-        </>}
-      </ModalFooter>
-    </Modal></>
+    </Dialog.Root>}
+    <ConfirmDialog
+      key={reminder ? "reminder" : "review"}
+      open={!!checkoutResult}
+      onClose={() => reminder ? setCheckoutResult(null) : setReminder(true)}
+      title={reminder ? "Constancia de despacho" : "¿Deseas revisar la constancia de despacho?"}
+      description={reminder
+        ? checkoutResult?.requiresAuthorization ? "Puedes consultarla en Solicitudes" : "Puedes consultarla en Notas de despacho"
+        : checkoutResult?.requiresAuthorization ? "El despacho fue enviado para autorización." : "El despacho se confirmó exitosamente."}
+      confirmLabel={reminder ? "Entendido" : "Revisar"}
+      cancelLabel="Ver más tarde"
+      hideCancel={reminder}
+      onConfirm={() => {
+        if (!checkoutResult) return;
+        if (reminder) { setCheckoutResult(null); return; }
+        const path = checkoutResult.requiresAuthorization ? `/solicitudes?id=${checkoutResult.solicitudId}` : `/despachos/${checkoutResult.despachoId}`;
+        setCheckoutResult(null); navigate(path);
+      }}
+    /></>
   );
 }
