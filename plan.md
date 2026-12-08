@@ -2502,8 +2502,10 @@ sandbox has no network): `@radix-ui/react-dropdown-menu` and `@radix-ui/react-po
    saldo, costo unitario; product header rows in xlsx. 404 unknown product.
 2. Kardex page: `ExportMenu` (Imprimir / PDF, CSV, Excel) once a product is selected;
    dates use `DateCell`.
-3. `KardexImprimir` (`/kardex/:productoId/imprimir?from&to`): a report designed for
-   print — brand header (StockListo, product código/nombre/categoría/unidad, range,
+3. `KardexImprimir` (`/kardex/:productoId/imprimir?from&to`; the route and a placeholder
+   page already exist, inside `AppLayout` — hide the shell when printing with page-local
+   `@media print` CSS the way `DespachoDetalle` does, since `layout/**` is not yours): a
+   report designed for print — brand header (StockListo, product código/nombre/categoría/unidad, range,
    generated at + by), summary (saldo inicial, entradas, salidas, saldo final, costo
    promedio), the movement table with repeated headers across pages, page numbers, A4/
    Letter friendly `@media print`, a no-print toolbar with "Imprimir / Guardar PDF" and
