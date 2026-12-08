@@ -4,8 +4,10 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import Kardex from "./Kardex";
+import userEvent from "@testing-library/user-event";
+import { useAuthStore } from "@/stores/authStore";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null, tokens: null }); });
 it("appends cursor pages and preserves server balances", async () => {
     const get = vi.spyOn(api, "get").mockImplementation(async path => {
         if (path.startsWith("/products")) return { data: [] };
@@ -43,4 +45,24 @@ it("searches and continues product options without preloading a catalogue", asyn
     await waitFor(() => expect(get).toHaveBeenCalledWith("/products?search=remoto&page=1&perPage=25"));
     fireEvent.click(screen.getByRole("button", { name: "Limpiar Producto" }));
     expect(screen.getByText("Selecciona un producto para ver su kardex")).toBeInTheDocument();
+});
+
+it("offers print and file exports to a viewer and passes the selected date range", async () => {
+    useAuthStore.setState({ user: { id: "v", nombre: "Lector", email: "v@example.com", rol: "VIEWER" }, tokens: { accessToken: "token", refreshToken: "refresh" } });
+    vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/products/") ? { data: { id: "p1", nombre: "Producto", codigo: "P" } } : { data: [], meta: { nextCursor: null } });
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("export", { status: 200 }));
+    const createUrl = vi.fn(() => "blob:kardex"), revokeUrl = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = createUrl; static revokeObjectURL = revokeUrl; });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/kardex/p1?from=2026-11-01&to=2026-11-30"]}><Routes><Route path="/kardex/:productId" element={<Kardex />} /><Route path="/kardex/:productId/imprimir" element={<p>Reporte para imprimir</p>} /></Routes></MemoryRouter></QueryClientProvider>);
+    const user = userEvent.setup();
+    for (const [label, format] of [["CSV", "csv"], ["Excel", "xlsx"]]) {
+        await user.click(screen.getByRole("button", { name: "Exportar" }));
+        await user.click(await screen.findByRole("menuitem", { name: label }));
+        await waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api/v1/kardex/products/p1/export?from=2026-11-01&to=2026-11-30&format=${format}`, { headers: { Authorization: "Bearer token" } }));
+    }
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole("button", { name: "Exportar" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Imprimir / PDF" }));
+    expect(await screen.findByText("Reporte para imprimir")).toBeInTheDocument();
 });
