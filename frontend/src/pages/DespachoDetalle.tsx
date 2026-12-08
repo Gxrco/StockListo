@@ -4,7 +4,7 @@ import { toast } from "@/components/ui/Toast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
-import { currency, decimalMul, lotLabel, type LotLabelData } from "@/lib/formatters";
+import { currency, decimalMul, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
 import { usePhoneLayout } from "@/components/ui/usePhoneLayout";
 import { Input } from "@/components/ui/Input";
@@ -54,12 +54,13 @@ export default function DespachoDetalle() {
     </div>
     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm [&_dd]:break-words">
       <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</dd></div>
-      <div><dt>Fecha de solicitud</dt><dd>{new Date(note.createdAt).toLocaleString("es-GT")}</dd></div>
+      <div><dt>Fecha de solicitud</dt><dd>{formatDateTime(note.createdAt)}</dd></div>
       <div><dt>Solicitante</dt><dd>{note.solicitante}</dd></div>
       <div><dt>Autorizó</dt><dd>{note.estado === "PENDIENTE" ? "Pendiente de autorización" : note.estado === "RECHAZADO" ? `Rechazado${note.autorizo ? ` por ${note.autorizo}` : ""}` : note.autorizo ?? "Ejecución directa (sin autorización requerida)"}</dd></div>
       <div><dt>Destino</dt><dd>{note.destino || "Sin especificar"}</dd></div>
-      <div><dt>Fecha de ejecución</dt><dd>{note.fechaEjecucion ? new Date(note.fechaEjecucion).toLocaleString("es-GT") : "Sin ejecutar"}</dd></div>
+      <div><dt>Fecha de ejecución</dt><dd>{note.fechaEjecucion ? formatDateTime(note.fechaEjecucion) : "Sin ejecutar"}</dd></div>
     </dl>
+    {note.solicitudId && <Link className="inline-flex items-center underline pointer-coarse:min-h-11" to={`/solicitudes?id=${note.solicitudId}`}>Solicitud {note.solicitudReferencia}</Link>}
     {note.observaciones && <p className="whitespace-pre-wrap text-sm">Observaciones: {note.observaciones}</p>}
     </header>
     <section className="app-card p-6 space-y-4" aria-label="Detalle de productos">

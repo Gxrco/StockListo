@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { DateCell } from "@/components/ui/DateCell";
 import { DataTable } from "@/components/ui/DataTable";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { Select } from "@/components/ui/Select";
@@ -15,6 +16,7 @@ export const despachoEstados = {
 
 export interface DespachoHeader {
   id: string; numero: number; estado: keyof typeof despachoEstados; solicitante: string;
+  solicitudId?: string | null; solicitudReferencia?: string | null;
   autorizo: string | null; destino: string; observaciones: string | null;
   totalUnidades: number; totalCosto: string; createdAt: string; fechaEjecucion: string | null;
 }
@@ -50,7 +52,8 @@ export default function Despachos() {
     <DataTable rows={query.data?.data ?? []} rowKey={row => row.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
       columns={[
         { id: "numero", header: "Número", priority: "primary", cell: row => <Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center underline" to={`/despachos/${row.id}`}>#{row.numero}</Link> },
-        { id: "fecha", header: "Fecha", priority: "secondary", cell: row => new Date(row.createdAt).toLocaleString("es-GT") },
+        { id: "fecha", header: "Fecha", priority: "secondary", cell: row => <DateCell iso={row.createdAt} /> },
+        { id: "solicitud", header: "Solicitud", priority: "secondary", cell: row => row.solicitudId ? <Link className="inline-flex items-center underline pointer-coarse:min-h-11" to={`/solicitudes?id=${row.solicitudId}`}>Solicitud {row.solicitudReferencia}</Link> : "—" },
         { id: "estado", header: "Estado", priority: "secondary", cell: row => <StatusChip {...despachoEstados[row.estado]} /> },
         { id: "solicitante", header: "Solicitante", priority: "detail", cell: row => row.solicitante },
         { id: "destino", header: "Destino", priority: "secondary", cell: row => row.destino || "Sin especificar" },

@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { Modal, ModalHeader, ModalBody, ModalTitle, ModalDescription } from "@/components/ui/Modal";
+import { useNavigate } from "react-router-dom";
+import { FileText } from "lucide-react";
+import { RequestActions } from "./RequestActions";
+import { Modal, ModalHeader, ModalBody, ModalTitle, ModalDescription, ModalFooter } from "@/components/ui/Modal";
 import { DataTable } from "@/components/ui/DataTable";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -18,6 +20,7 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
   supplierName: (id: string) => string;
   authorName: (id: string) => string;
 }) {
+  const navigate = useNavigate();
   const [selected, setSelected] = useState<number | null>(null);
   const query = useQuery({ queryKey: ["solicitud", id], queryFn: () => api.get<{ data: SolicitudDetail }>(`/solicitudes/${id}`) });
   const detail = query.data?.data;
@@ -25,7 +28,7 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
   const knownAuthor = (userId: string) => userId === detail?.solicitanteId
     ? detail.solicitanteNombre ?? authorName(userId)
     : userId === detail?.resolutorId ? detail.resolutorNombre ?? authorName(userId) : authorName(userId);
-  return <Modal open onClose={onClose} className="inset-y-0 left-auto right-0 w-full md:max-w-5xl">
+  return <Modal open onClose={onClose}>
     <ModalHeader>
       <ModalTitle>{detail?.referencia ?? "Detalle de solicitud"}</ModalTitle>
       <ModalDescription>Consulta los datos y las versiones de la solicitud.</ModalDescription>
@@ -57,7 +60,7 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
               ["Observaciones", detail.observaciones ?? "—"],
             ].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-gray-600">{label}</dt><dd className="whitespace-pre-wrap break-words font-medium text-gray-800">{value}</dd></div>)}
           </dl>
-          {detail.despachoId && <Link to={`/despachos/${detail.despachoId}`} className="inline-block text-sm underline pointer-coarse:min-h-11 content-center">Ver nota de despacho</Link>}
+          {detail.despachoId && <Button variant="outline" onClick={() => navigate(`/despachos/${detail.despachoId}`)}><FileText size={16} aria-hidden="true" />Ver nota de despacho</Button>}
           <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
             <VersionTimeline versiones={detail.versiones} selectedNumero={selected ?? detail.versionActual} onSelect={setSelected} authorName={knownAuthor} />
             <section aria-label="Líneas de la versión" className="min-w-0 space-y-3">
@@ -76,5 +79,6 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
           </div>
         </>}
     </ModalBody>
+    {detail && <ModalFooter><RequestActions request={detail} panel /></ModalFooter>}
   </Modal>;
 }

@@ -129,17 +129,18 @@ class DespachoRepository:
             if row.id_usuario_autoriza
             else None
         )
+        request = await self.session.scalar(
+            select(Solicitud).where(
+                Solicitud.id_despacho == row.id, Solicitud.tipo == "DESPACHO"
+            )
+        )
         return {
             "id": str(row.id),
             "numero": row.numero,
             "estado": row.estado,
-            "autoaprobada": bool(
-                await self.session.scalar(
-                    select(Solicitud.autoaprobada).where(
-                        Solicitud.id_despacho == row.id, Solicitud.tipo == "DESPACHO"
-                    )
-                )
-            ),
+            "autoaprobada": bool(request and request.autoaprobada),
+            "solicitudId": str(request.id) if request else None,
+            "solicitudReferencia": f"SOL-{request.numero}" if request else None,
             "usuarioId": str(row.id_usuario),
             "solicitante": requester.nombre if requester else None,
             "usuarioAutorizaId": str(row.id_usuario_autoriza) if row.id_usuario_autoriza else None,

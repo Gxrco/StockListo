@@ -1,58 +1,25 @@
-import { Textarea } from "@/components/ui/Textarea";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button } from "@/components/ui/Button";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Clock, CheckCircle, RefreshCw, Check, X } from "lucide-react";
+import { AlertTriangle, Clock, CheckCircle, RefreshCw } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { api, ApiError } from "@/lib/api";
 import { useAlertStore } from "@/stores/alertStore";
-import { useAuthStore } from "@/stores/authStore";
-import { currency, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
-import { toast } from "@/components/ui/Toast";
+import { formatDateTime } from "@/lib/formatters";
+import { useNavigate } from "react-router-dom";
 
-import { DataTable } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
-import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
-import { ReturnDialog } from "@/components/solicitudes/ReturnDialog";
 
 type Alert = {
   id: string; tipo: string; estado: string; severidad: string; archivada: boolean;
   autoaprobada: boolean;
   comentarioDevolucion?: string | null;
+  solicitudId: string | null;
   requiereAccion: boolean; leida: boolean; productoNombre: string | null;
   solicitanteNombre: string | null; detalle: string; createdAt: string; motivoResolucion: string | null;
 };
 type AlertPage = { data: Alert[]; meta: { unreadCount: number; total: number; nextCursor: string | null } };
-type PreviewLot = LotLabelData & { cantidad: number; costoUnitario: string };
-type Detail = {
-  lineas: { lineId: string; productoNombre: string; presentacion: string; cantidadPresentacion: number; cantidad: number; costoUnitario: string; totalCosto: string; bajoMinimo: boolean }[];
-  solicitante: { id: string; nombre: string | null }; createdAt: string; esperaSegundos: number; totalCosto: string;
-  motivo?: string | null; detalle?: string | null;
-  previewDisponible: boolean;
-  preview: { lines: { lineId: string; productoNombre: string; cambio: boolean; faltante: number; lotesOriginales: PreviewLot[]; lotesActuales: PreviewLot[] }[]; ejecutable: boolean; totalCosto: string } | null;
-};
-function RequestDetail({ id }: { id: string }) {
-  const query = useQuery({ queryKey: ["request-detail", id], queryFn: () => api.get<{ data: Detail }>(`/alerts/${id}/detail`) });
-  const d = query.data?.data;
-  return <div className="mt-3 space-y-3">
-    {d && <p className="text-xs">Solicitó: {d.solicitante.nombre ?? "—"} · {formatDateTime(d.createdAt)} · Espera: {Math.floor(d.esperaSegundos / 3600)} horas · Total: {currency(d.totalCosto)}</p>}
-    {d?.motivo && <p>Motivo: {d.motivo}{d.detalle ? ` · ${d.detalle}` : ""}</p>}
-    <DataTable rows={d?.lineas ?? []} rowKey={r => r.lineId} loading={query.isPending} error={query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Sin líneas" />} columns={[
-      { id: "producto", header: "Producto", priority: "primary", cell: r => r.productoNombre },
-      { id: "presentacion", header: "Presentación", priority: "secondary", cell: r => `${r.cantidadPresentacion} ${r.presentacion === "caja" ? (r.cantidadPresentacion === 1 ? "caja" : "cajas") : (r.cantidadPresentacion === 1 ? "unidad" : "unidades")}` },
-      { id: "unidades", header: "Unidades", priority: "secondary", cell: r => r.cantidad },
-      { id: "costo", header: "Costo unitario", priority: "detail", cell: r => currency(r.costoUnitario) },
-      { id: "total", header: "Total", priority: "secondary", cell: r => currency(r.totalCosto) },
-      { id: "minimo", header: "Stock", priority: "secondary", cell: r => r.bajoMinimo ? <StatusChip variant="warning" label="Quedará bajo el mínimo" /> : "—" },
-    ]} />
-    {d?.preview && <p className="text-xs">{d.preview.ejecutable ? "Disponible para ejecutar" : "Stock insuficiente"} · Costo actual: {currency(d.preview.totalCosto)}</p>}
-    {d?.preview?.lines.filter(l => l.cambio || l.faltante).map(l => <div key={l.lineId} className="text-xs text-orange-700"><p>{l.productoNombre}: se reasignarán los lotes. Faltante: {l.faltante}</p><p>Lotes originales: {l.lotesOriginales.map(lot => `${lotLabel(lot)}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p><p>Lotes actuales: {l.lotesActuales.map(lot => `${lotLabel(lot)}: ${lot.cantidad} unidades a ${currency(lot.costoUnitario)}`).join("; ") || "Ninguno"}</p></div>)}
-    {d && !d.previewDisponible && <p role="alert">La vista previa de lotes aún no está disponible.</p>}
-  </div>;
-}
-
 const TIPO_OPTIONS = [
   { value: "", label: "Todas" },
   { value: "STOCK_MINIMO", label: "Stock" },
@@ -117,25 +84,10 @@ function EstadoChip({ estado }: { estado: string }) {
   );
 }
 
-function AlertRow({
-  a,
-  onMarkRead,
-  onApprove,
-  onReject,
-  onReturn,
-  actionPending,
-}: {
-  a: Alert;
-  onMarkRead?: () => void;
-  onApprove?: () => void;
-  onReject?: () => void;
-  onReturn?: () => void;
-  actionPending?: boolean;
-}) {
-  const [expanded, setExpanded] = useState(false);
+function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
+  const navigate = useNavigate();
   const isAuth = AUTH_TIPOS.has(a.tipo);
   const isArchived = Boolean(a.archivada);
-  const requiresAction = Boolean(a.requiereAccion);
 
   return (
     <div className={`flex flex-wrap items-start gap-3 px-3 sm:px-5 py-4 transition-colors ${isArchived ? "bg-gray-50" : "hover:bg-gray-50"}`}>
@@ -153,38 +105,13 @@ function AlertRow({
         </div>
         <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap break-words">{a.detalle}</p>
         <p className="text-[11px] text-gray-400 mt-1">{formatDateTime(a.createdAt)}</p>
-        {isAuth && <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs underline">{expanded ? "Ocultar detalle" : "Ver detalle"}</button>}
-        {expanded && <RequestDetail id={a.id} />}
         {a.motivoResolucion && <p className="text-xs">Motivo: {a.motivoResolucion}</p>}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:max-w-full">
-        {isArchived ? (
-          <EstadoChip estado={a.estado} />
-        ) : isAuth && requiresAction ? (
-          <>
-            <button
-              onClick={onApprove}
-              disabled={actionPending}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 text-[11px] font-medium bg-green-700 hover:bg-green-800 text-white px-2.5 py-1 rounded-btn transition-colors disabled:opacity-50"
-            >
-              <Check size={11} />
-              Aprobar
-            </button>
-            <button
-              onClick={onReject}
-              disabled={actionPending}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 text-[11px] font-medium border border-red-200 text-red-600 hover:bg-red-50 px-2.5 py-1 rounded-btn transition-colors disabled:opacity-50"
-            >
-              <X size={11} />
-              Rechazar
-            </button>
-            <button onClick={onReturn} disabled={actionPending} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] font-medium border border-amber-300 text-amber-900 bg-amber-50 px-2.5 py-1 rounded-btn disabled:opacity-50">Devolver para corrección</button>
-          </>
-        ) : !a.leida && onMarkRead ? (
-          <button onClick={onMarkRead} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] text-[hsl(var(--primary))] hover:underline">
-            Marcar leída
-          </button>
+        {isAuth && a.solicitudId && <Button variant="outline" size="sm" onClick={() => navigate(`/solicitudes?id=${a.solicitudId}`)}>Revisar solicitud</Button>}
+        {isArchived ? <EstadoChip estado={a.estado} /> : !isAuth && !a.leida && onMarkRead ? (
+          <button onClick={onMarkRead} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] text-[hsl(var(--primary))] hover:underline">Marcar leída</button>
         ) : null}
       </div>
     </div>
@@ -193,13 +120,7 @@ function AlertRow({
 
 export default function Alertas() {
   const qc = useQueryClient();
-  const userId = useAuthStore(s => s.user?.id);
   const { setUnreadCount } = useAlertStore();
-  const [rejectId, setRejectId] = useState<string | null>(null);
-  const [returnId, setReturnId] = useState<string | null>(null);
-  const [approveId, setApproveId] = useState<string | null>(null);
-  const [reason, setReason] = useState("");
-  const approvalPreview = useQuery({ queryKey: ["request-detail", approveId], queryFn: () => api.get<{ data: Detail }>(`/alerts/${approveId}/detail`), enabled: !!approveId });
   const [tipo, setTipo] = useState("");
   const [soloNoLeidas, setSoloNoLeidas] = useState(false);
 
@@ -235,29 +156,6 @@ export default function Alertas() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["alerts"] }),
   });
 
-  const approveMut = useMutation({
-    mutationFn: (id: string) => api.post(`/alerts/${id}/approve`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["alerts"] });
-      qc.invalidateQueries({ queryKey: ["products"] });
-      qc.invalidateQueries({ queryKey: ["reports"] });
-      setApproveId(null);
-      toast.success("Solicitud aprobada y ejecutada");
-    },
-    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.problem.detail : "Error al aprobar"),
-  });
-
-  const rejectMut = useMutation({
-    mutationFn: (id: string) => api.post(`/alerts/${id}/reject`, { motivo: reason.trim() }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["alerts"] });
-      setRejectId(null);
-      setReason("");
-      toast.info("Solicitud rechazada");
-    },
-    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.problem.detail : "Error al rechazar"),
-  });
-
   const runEvaluation = useMutation({
     mutationFn: () => api.post("/alerts/evaluate"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["alerts"] }),
@@ -282,17 +180,6 @@ export default function Alertas() {
 
   return (
     <div className="space-y-4">
-      {returnId && <ReturnDialog alertId={returnId} onClose={() => setReturnId(null)} />}
-      <Modal open={!!rejectId} onClose={() => setRejectId(null)} onSubmit={event => { event.preventDefault(); if (rejectId && reason.trim()) rejectMut.mutate(rejectId); }}>
-        <ModalHeader><ModalTitle>Rechazar solicitud</ModalTitle><ModalDescription>Indica el motivo para el solicitante.</ModalDescription></ModalHeader>
-        <ModalBody><Textarea label="Motivo obligatorio" id="reject-reason" maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} /></ModalBody>
-        <ModalFooter><Button variant="outline" type="button" onClick={() => setRejectId(null)}>Volver</Button><Button variant="destructive" loading={rejectMut.isPending} type="submit" disabled={!reason.trim() || rejectMut.isPending}>Confirmar rechazo</Button></ModalFooter>
-      </Modal>
-      <Modal open={!!approveId} onClose={() => setApproveId(null)}>
-        <ModalHeader><ModalTitle>Aprobar solicitud</ModalTitle><ModalDescription>Revisa los cambios antes de ejecutar la operación. La disponibilidad se valida nuevamente al aprobar.{userId && approvalPreview.data?.data.solicitante.id === userId && <span className="mt-2 block font-medium text-amber-900">Estás aprobando tu propia solicitud; quedará marcada como autoaprobada.</span>}</ModalDescription></ModalHeader>
-        <ModalBody>{approveId && <RequestDetail id={approveId} />}</ModalBody>
-        <ModalFooter><Button variant="outline" onClick={() => setApproveId(null)}>Volver</Button><Button variant="primary" loading={approveMut.isPending} disabled={approvalPreview.isPending || !!approvalPreview.error || approvalPreview.data?.data.previewDisponible === false || approvalPreview.data?.data.preview?.ejecutable === false || approveMut.isPending} onClick={() => approveId && approveMut.mutate(approveId)}>Confirmar aprobación</Button></ModalFooter>
-      </Modal>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -397,10 +284,6 @@ export default function Alertas() {
                 key={a.id}
                 a={a}
                 onMarkRead={() => markRead.mutate(a.id)}
-                onApprove={() => setApproveId(a.id)}
-                onReject={() => { setReason(""); setRejectId(a.id); }}
-                onReturn={() => setReturnId(a.id)}
-                actionPending={approveMut.isPending || rejectMut.isPending}
               />
             ))}
             {continuation(activeQuery)}

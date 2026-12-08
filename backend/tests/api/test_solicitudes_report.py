@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from openpyxl import load_workbook
 
 from app.api.v1.routers import solicitudes
 from app.core.security import CurrentUser, get_current_user
@@ -92,6 +93,7 @@ async def test_csv_matches_filters_and_preserves_exact_money(report_client, repo
         "/api/v1/solicitudes/export",
         params={
             "format": "csv",
+            "numeroFactura": "F-33",
             "tipo": "INGRESO",
             "estado": "APROBADA",
             **ids,
@@ -122,6 +124,7 @@ async def test_csv_matches_filters_and_preserves_exact_money(report_client, repo
     ]
     repo.page.assert_awaited_once_with(
         owner=None,
+        numero_factura="F-33",
         tipo="INGRESO",
         estado="APROBADA",
         **{key: uuid.UUID(value) for key, value in ids.items()},
@@ -202,7 +205,7 @@ async def test_existing_list_keeps_role_scope_and_envelope(report_client, report
     "query",
     [
         "desde=2026-11-14&hasta=2026-11-01",
-        "format=xlsx",
+        "format=pdf",
         "tipo=OTRO",
         "producto=invalid",
     ],
@@ -211,3 +214,56 @@ async def test_csv_rejects_invalid_filters_before_streaming(report_client, repor
     response = await report_client.get(f"/api/v1/solicitudes/export?{query}")
     assert response.status_code == 422
     report_repo[0].page.assert_not_awaited()
+
+
+async def test_xlsx_matches_csv_columns_every_row_and_exact_values(report_client, report_repo):
+    repo, row = report_repo
+    csv_response = await report_client.get("/api/v1/solicitudes/export?numeroFactura=F-33")
+    csv_rows = list(csv.reader(io.StringIO(csv_response.content.decode("utf-8-sig"))))
+    repo.page.reset_mock()
+    repo.page.side_effect = [([row] * 200, 201), ([row], 201)]
+    response = await report_client.get(
+        "/api/v1/solicitudes/export?format=xlsx&numeroFactura=F-33"
+    )
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="solicitudes.xlsx"'
+    assert response.headers["content-type"] == (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    workbook = load_workbook(io.BytesIO(response.content), read_only=True)
+    rows = list(workbook.active.values)
+    assert len(rows) == 202
+    assert list(rows[0]) == csv_rows[0]
+    assert [str(value) if value is not None else "" for value in rows[1]] == csv_rows[1]
+    assert rows[-1][7] == "9007199254740993.1234"
+    assert rows[-1][3].startswith("'=HYPERLINK")
+    assert [call.kwargs["page"] for call in repo.page.await_args_list] == [1, 2]
+    assert all(call.kwargs["numero_factura"] == "F-33" for call in repo.page.await_args_list)
+    workbook.close()
+
+
+async def test_list_passes_invoice_filter_to_shared_page_and_total(report_client, report_repo):
+    response = await report_client.get("/api/v1/solicitudes?numeroFactura=F-33")
+    assert response.status_code == 200
+    assert response.json()["meta"]["total"] == 1
+    assert report_repo[0].page.await_args.kwargs["numero_factura"] == "F-33"
+
+
+async def test_invoice_predicate_is_literal_and_used_by_count_and_rows():
+    from sqlalchemy.dialects import postgresql
+
+    from app.repositories.solicitud_repo import SolicitudRepository
+
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=0),
+        scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [])),
+    )
+    rows, total = await SolicitudRepository(session).page(
+        owner=None, tipo=None, estado=None, solicitante=None, proveedor=None,
+        producto=None, desde=None, hasta=None, page=1, limit=20, numero_factura="F%_42",
+    )
+    assert rows == [] and total == 0
+    for method in (session.scalar, session.scalars):
+        statement = method.await_args.args[0].compile(dialect=postgresql.dialect())
+        assert "solicitudes.numero_factura LIKE" in str(statement)
+        assert "F/%/_42" in statement.params.values()

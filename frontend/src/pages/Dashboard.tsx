@@ -312,7 +312,7 @@ function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }
     {query.error && <QueryError retry={retry} />}
     {!viewer && <>
       <nav aria-label="Acciones rápidas" className="app-card flex flex-wrap gap-5 p-5 text-[hsl(var(--primary))]">
-        <Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/ingreso">Nuevo ingreso</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/despacho">Nuevo despacho</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/mis-solicitudes">Mis solicitudes</Link>
+        <Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/ingreso">Nuevo ingreso</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/despacho">Nuevo despacho</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/solicitudes?vista=mias">Mis solicitudes</Link>
       </nav>
       {data && !query.error && <>
         <KpiCard icon={Activity} label="Movimientos de hoy" value={String(data.movimientosHoy ?? 0)} sub="" />
