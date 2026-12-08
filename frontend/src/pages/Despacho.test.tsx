@@ -1,13 +1,15 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
 import Despacho from "./Despacho";
 vi.mock("@/components/dispatch/ProductDispatchDialog", () => ({ ProductDispatchDialog: () => null }));
 vi.mock("@/components/dispatch/CartDrawer", () => ({ CartDrawer: () => null }));
+beforeEach(() => { localStorage.clear(); useAuthStore.setState({ user: null }); });
 afterEach(() => vi.restoreAllMocks());
-it("shows loaded and total products, continues and resets on search", async () => {
+it.each(["table", "cards"])("shows loaded and total products, continues and resets on search (%s)", async view => {
+  localStorage.setItem("stocklisto-dispatch-view", view);
   useAuthStore.setState({ user: null });
   const get = vi.spyOn(api, "get").mockImplementation(async path => {
     if (path === "/categories") return { data: [] };
@@ -23,6 +25,62 @@ it("shows loaded and total products, continues and resets on search", async () =
   expect(screen.getByText("2 de 2")).toBeInTheDocument();
   expect(screen.queryByText("Cargar más")).not.toBeInTheDocument();
   fireEvent.change(screen.getByPlaceholderText("Buscar producto..."), { target: { value: "maíz" } });
-  await waitFor(() => expect(get).toHaveBeenCalledWith("/products?status=active&search=ma%C3%ADz&page=1&perPage=50"));
+  await waitFor(() => expect(get).toHaveBeenCalledWith("/products?status=available&search=ma%C3%ADz&page=1&perPage=50"));
   await waitFor(() => expect(screen.queryByText("Segundo producto")).not.toBeInTheDocument());
+});
+
+
+it.each(["table", "cards"])("defaults to available and disables out-of-stock products when included (%s)", async view => {
+  localStorage.setItem("stocklisto-dispatch-view", view);
+  const get = vi.spyOn(api, "get").mockImplementation(async path => {
+    if (path === "/categories") return { data: [{ id: "cat", nombre: "Alimentos" }] };
+    const params = new URLSearchParams(path.split("?")[1]);
+    const available = { id: "1", codigo: "A", nombre: "Arroz", stockActual: 10, stockMinimo: 0, costoPromedioPonderado: "1.25", categoria: { nombre: "Alimentos" } };
+    return { data: params.get("status") === "available" ? [available] : [available, { ...available, id: "2", codigo: "S", nombre: "Sal", stockActual: 0 }], meta: { pages: 1, total: params.get("status") === "available" ? 1 : 2 } };
+  });
+  render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  expect(await screen.findByText("Arroz")).toBeInTheDocument();
+  expect(get).toHaveBeenCalledWith("/products?status=available&search=&page=1&perPage=50");
+  expect(screen.getByRole("checkbox", { name: "Mostrar sin stock" })).not.toBeChecked();
+  expect(screen.queryByText("Sal")).not.toBeInTheDocument();
+  if (view === "table") {
+    for (const name of ["Código", "Producto", "Categoría", "Stock", "Costo prom.", "Acción"]) expect(screen.getByRole("columnheader", { name: new RegExp(name) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Agregar Arroz" })).toBeEnabled();
+  }
+  fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar sin stock" }));
+  await screen.findByText("Sal");
+  expect(get).toHaveBeenCalledWith("/products?status=active&search=&page=1&perPage=50");
+  expect(screen.getByRole("button", { name: view === "table" ? "Agregar Sal" : /Sal/ })).toBeDisabled();
+  fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por categoría" }), { target: { value: "cat" } });
+  await waitFor(() => expect(get).toHaveBeenCalledWith("/products?status=active&search=&page=1&perPage=50&category=cat"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar sin stock" }));
+  await waitFor(() => expect(get).toHaveBeenCalledWith("/products?status=available&search=&page=1&perPage=50&category=cat"));
+  await waitFor(() => expect(screen.queryByText("Sal")).not.toBeInTheDocument());
+});
+
+it("persists Tabla / Tarjetas across mounts", async () => {
+  vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : { data: [], meta: { pages: 1, total: 0 } });
+  const mount = () => render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  const first = mount();
+  expect(screen.getByRole("radio", { name: "Tabla" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("radio", { name: "Tarjetas" }));
+  expect(localStorage.getItem("stocklisto-dispatch-view")).toBe("cards");
+  first.unmount();
+  const second = mount();
+  expect(screen.getByRole("radio", { name: "Tarjetas" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("radio", { name: "Tabla" }));
+  expect(localStorage.getItem("stocklisto-dispatch-view")).toBe("table");
+  second.unmount();
+  mount();
+  expect(screen.getByRole("radio", { name: "Tabla" })).toHaveAttribute("aria-checked", "true");
+});
+
+it("allows switching views when localStorage is unavailable", () => {
+  vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : { data: [], meta: { pages: 1, total: 0 } });
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage blocked"); });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage blocked"); });
+  render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  expect(screen.getByRole("radio", { name: "Tabla" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("radio", { name: "Tarjetas" }));
+  expect(screen.getByRole("radio", { name: "Tarjetas" })).toHaveAttribute("aria-checked", "true");
 });

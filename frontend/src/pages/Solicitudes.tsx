@@ -10,15 +10,20 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { toast } from "@/components/ui/Toast";
 import { SolicitudDrawer } from "@/components/solicitudes/SolicitudDrawer";
-import { CorrectionDialog } from "@/components/solicitudes/CorrectionDialog";
+import { RequestActions } from "@/components/solicitudes/RequestActions";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { ExportMenu } from "@/components/ui/ExportMenu";
+import { DateCell } from "@/components/ui/DateCell";
+import { Eye } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { downloadSolicitudesCsv } from "@/components/solicitudes/downloadCsv";
 import { solicitudEstados, solicitudEstado, solicitudTipos, type SolicitudHeader } from "@/components/solicitudes/types";
 import { api, ApiError } from "@/lib/api";
-import { currency, formatDateTime } from "@/lib/formatters";
+import { currency } from "@/lib/formatters";
 import { useAuthStore } from "@/stores/authStore";
 
 interface Named { id: string; nombre: string }
-const emptyFilters = { tipo: "", estado: "", solicitante: "", proveedor: "", producto: "", desde: "", hasta: "" };
+const emptyFilters = { tipo: "", estado: "", solicitante: "", proveedor: "", producto: "", desde: "", hasta: "", numeroFactura: "" };
 
 export default function Solicitudes() {
   const user = useAuthStore(s => s.user);
@@ -28,8 +33,11 @@ export default function Solicitudes() {
   const [draft, setDraft] = useState(emptyFilters);
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [correctionId, setCorrectionId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get("id");
+  const mine = !isAdmin || searchParams.get("vista") === "mias";
+  const [advanced, setAdvanced] = useState("basic");
+  const openDetail = (id: string) => setSearchParams(current => { const next = new URLSearchParams(current); next.set("id", id); return next; });
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [dateError, setDateError] = useState("");
@@ -37,6 +45,7 @@ export default function Solicitudes() {
   for (const [key, value] of Object.entries(filters)) {
     if (value && (key !== "solicitante" || isAdmin)) params.set(key, value);
   }
+  if (isAdmin && mine && user) params.set("solicitante", user.id);
   const filterQuery = params.toString();
   const query = useQuery({
     queryKey: ["solicitudes", user?.id, user?.rol, filterQuery, page],
@@ -47,9 +56,9 @@ export default function Solicitudes() {
   const authorName = (id: string) => user?.id === id ? user.nombre : (selectedUser?.id === id ? selectedUser.nombre : undefined) ?? `Usuario ${id}`;
   const optionError = suppliers.error;
   const change = (key: keyof typeof emptyFilters, value: string) => setDraft(current => ({ ...current, [key]: value }));
-  async function exportCsv() {
+  async function exportReport(format: string) {
     setExporting(true);
-    try { await downloadSolicitudesCsv(new URLSearchParams(filterQuery)); }
+    try { await downloadSolicitudesCsv(new URLSearchParams(filterQuery), format === "xlsx" ? "xlsx" : "csv"); }
     catch (error) { toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo exportar el reporte."); }
     finally { setExporting(false); }
   }
@@ -57,42 +66,49 @@ export default function Solicitudes() {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-xl font-bold text-gray-800">Solicitudes</h1>
         <p className="mt-1 text-sm text-gray-600">{isAdmin ? "Reporte de todas las solicitudes de autorización." : "Reporte de tus solicitudes de autorización."}</p></div>
-      {isAdmin && <Button variant="outline" loading={exporting} onClick={() => void exportCsv()}>Exportar CSV</Button>}
+      {isAdmin && <ExportMenu formats={[{ id: "csv", label: "CSV" }, { id: "xlsx", label: "Excel" }]} loading={exporting} onExport={exportReport} />}
     </div>
+    {isAdmin && <SegmentedControl aria-label="Vista de solicitudes" value={mine ? "mias" : "todas"} options={[{ value: "mias", label: "Mías" }, { value: "todas", label: "Todas" }]} onChange={value => { setSearchParams(current => { const next = new URLSearchParams(current); if (value === "mias") next.set("vista", "mias"); else next.delete("vista"); return next; }); setPage(1); }} />}
     <form aria-label="Filtros de solicitudes" className="space-y-4 rounded-card border border-gray-200 p-4" onSubmit={event => {
       event.preventDefault();
       if (draft.desde && draft.hasta && draft.desde > draft.hasta) { setDateError("Desde debe ser anterior o igual a Hasta."); return; }
       setDateError(""); setFilters({ ...draft, solicitante: isAdmin ? draft.solicitante : "" }); setPage(1);
     }}>
+      <SegmentedControl aria-label="Modo de filtros" value={advanced} onChange={setAdvanced} options={[{ value: "basic", label: "Básico" }, { value: "advanced", label: "Avanzado" }]} />
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Select label="Tipo" value={draft.tipo} onChange={e => change("tipo", e.target.value)} options={[{ value: "", label: "Todos los tipos" }, ...Object.entries(solicitudTipos).map(([value, label]) => ({ value, label }))]} />
         <Select label="Estado" value={draft.estado} onChange={e => change("estado", e.target.value)} options={[{ value: "", label: "Todos los estados" }, ...Object.entries(solicitudEstados).map(([value, { label }]) => ({ value, label }))]} />
+        {advanced === "advanced" && <>
         {isAdmin && <SearchSelect label="Solicitante" fetchPage={fetchUserOptions} getKey={optionKey} getLabel={optionLabel} value={selectedUser} onChange={value => { setSelectedUser(value); change("solicitante", value?.id ?? ""); }} placeholder="Todos los solicitantes" />}
+        {(!draft.tipo || draft.tipo === "INGRESO") && <>
         <Select label="Proveedor" value={draft.proveedor} onChange={e => change("proveedor", e.target.value)} options={[{ value: "", label: "Todos los proveedores" }, ...(suppliers.data?.data ?? []).map(s => ({ value: s.id, label: s.nombre }))]} />
+        <Input label="Factura" value={draft.numeroFactura} onChange={e => change("numeroFactura", e.target.value)} />
+        </>}
         <SearchSelect label="Producto" fetchPage={fetchProductOptions} getKey={optionKey} getLabel={productLabel} value={selectedProduct} onChange={value => { setSelectedProduct(value); change("producto", value?.id ?? ""); }} placeholder="Todos los productos" />
         <Input label="Desde" type="date" value={draft.desde} onChange={e => change("desde", e.target.value)} />
         <Input label="Hasta" type="date" value={draft.hasta} onChange={e => change("hasta", e.target.value)} />
+        </>}
       </div>
       {dateError && <p role="alert" className="text-sm text-red-700">{dateError}</p>}
       {optionError && <div role="alert" className="space-y-2 text-sm text-red-700"><p>No se pudieron cargar algunas opciones de los filtros.</p><Button type="button" variant="outline" onClick={() => { void suppliers.refetch(); }}>Reintentar filtros</Button></div>}
       <div className="flex flex-wrap gap-2"><Button type="submit">Aplicar filtros</Button><Button type="button" variant="outline" onClick={() => { setSelectedProduct(null); setSelectedUser(null); setDraft(emptyFilters); setFilters(emptyFilters); setDateError(""); setPage(1); }}>Limpiar filtros</Button></div>
-      <p className="text-xs text-gray-600">El listado y la exportación usan los filtros aplicados. Las fechas corresponden a la creación (UTC).</p>
+      <p className="text-xs text-gray-600">El listado y la exportación usan los filtros aplicados. Las fechas corresponden a la creación ({user?.zonaHoraria ?? "America/Guatemala"}).</p>
     </form>
     <DataTable rows={query.data?.data ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
       empty={<EmptyState title="Sin solicitudes" description="No hay solicitudes para los filtros aplicados." />}
       pagination={{ mode: "server", page, pageSize: 20, total: query.data?.meta.total ?? 0, onPageChange: setPage }} columns={[
-        { id: "numero", header: "Solicitud", priority: "primary", cell: r => <Button variant="ghost" size="sm" className="underline whitespace-nowrap" onClick={event => { detailTrigger.current = event.currentTarget; setSelectedId(r.id); }}>{r.referencia}</Button> },
+        { id: "numero", header: "Solicitud", priority: "primary", cell: r => r.referencia },
         { id: "tipo", header: "Tipo", priority: "secondary", cell: r => solicitudTipos[r.tipo] ?? r.tipo },
         { id: "estado", header: "Estado", priority: "secondary", cell: r => <div className="flex flex-wrap gap-1"><StatusChip {...solicitudEstado(r.estado)} />{r.autoaprobada && <StatusChip variant="warning" label="Autoaprobada" />}</div> },
         { id: "solicitante", header: "Solicitante", priority: "detail", cell: r => r.solicitanteNombre ?? r.solicitanteId },
         { id: "proveedor", header: "Proveedor / factura", priority: "secondary", cell: r => <><p>{r.proveedorId ? supplierName(r.proveedorId) : "—"}</p><p>{r.numeroFactura ?? "—"}</p></> },
         { id: "unidades", header: "Unidades", priority: "secondary", cell: r => r.totalUnidades },
         { id: "costo", header: "Costo total", priority: "detail", cell: r => r.totalCosto === null ? "—" : currency(r.totalCosto) },
-        { id: "creada", header: "Creada", priority: "secondary", cell: r => formatDateTime(r.createdAt) },
-        { id: "resuelta", header: "Resuelta", priority: "detail", cell: r => r.fechaResolucion ? formatDateTime(r.fechaResolucion) : "—" },
-        { id: "correccion", header: "Corrección", priority: "secondary", cell: r => r.estado === "DEVUELTA" ? <div className="space-y-2"><p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">{r.comentarioDevolucion}</p>{r.solicitanteId === user?.id && <Button size="sm" onClick={() => setCorrectionId(r.id)}>Corregir</Button>}</div> : "—" },
+        { id: "creada", header: "Creada", priority: "secondary", cell: r => <DateCell iso={r.createdAt} /> },
+        { id: "resuelta", header: "Resuelta", priority: "detail", cell: r => r.fechaResolucion ? <DateCell iso={r.fechaResolucion} /> : "—" },
+        { id: "correccion", header: "Corrección", priority: "detail", cell: r => r.estado === "DEVUELTA" ? <p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">{r.comentarioDevolucion}</p> : "—" },
+        { id: "acciones", header: "Acciones", priority: "secondary", cell: r => <div className="flex gap-2"><Button variant="ghost" size="sm" className="w-8 p-0" aria-label={`Revisar ${r.referencia}`} onClick={event => { detailTrigger.current = event.currentTarget; openDetail(r.id); }}><Eye size={18} aria-hidden="true" /></Button><RequestActions request={r} /></div> },
       ]} />
-    {selectedId && <SolicitudDrawer key={selectedId} id={selectedId} onClose={() => { setSelectedId(null); setTimeout(() => detailTrigger.current?.focus(), 0); }} supplierName={supplierName} authorName={authorName} />}
-    {correctionId && <CorrectionDialog key={correctionId} id={correctionId} onClose={() => setCorrectionId(null)} />}
+    {selectedId && <SolicitudDrawer key={selectedId} id={selectedId} onClose={() => { setSearchParams(current => { const next = new URLSearchParams(current); next.delete("id"); return next; }); setTimeout(() => detailTrigger.current?.focus(), 0); }} supplierName={supplierName} authorName={authorName} />}
   </div>;
 }

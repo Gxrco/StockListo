@@ -47,6 +47,17 @@ type CreateForm = z.infer<typeof createSchema>;
 type EditForm = z.infer<typeof editSchema>;
 type PasswordForm = z.infer<typeof passwordSchema>;
 
+const ROLE_DESCRIPTIONS = {
+  ADMIN: "Acceso a todo: aprueba solicitudes y administra usuarios, configuración y reportes.",
+  OPERATOR: "Registra ingresos y despachos sujetos a aprobación según configuración; administra productos y envía ajustes y devoluciones como solicitud.",
+  VIEWER: "Solo consulta inventario, Kardex y dashboard.",
+};
+function RoleSummary({ rol }: { rol: Usuario["rol"] }) {
+  return <div className="rounded-card border bg-gray-50 p-3 text-sm text-gray-700" role="status" aria-live="polite">
+    <p className="font-semibold">{rol}</p><p>{ROLE_DESCRIPTIONS[rol]}</p>
+  </div>;
+}
+
 function RolChip({ rol }: { rol: string }) {
   const map: Record<string, string> = {
     ADMIN: "bg-purple-100 text-purple-800",
@@ -177,8 +188,8 @@ export default function Usuarios() {
         <ModalBody>
             <ModalDescription className="mb-4">Establece una nueva contraseña para {resetting?.nombre}. Debe tener al menos 10 caracteres. El usuario deberá iniciar sesión de nuevo.</ModalDescription>
             <div className="space-y-4">
-              <Input label="Nueva contraseña" type="password" autoComplete="new-password" {...passwordForm.register("password")} error={passwordForm.formState.errors.password?.message} />
-              <Input label="Confirmar contraseña" type="password" autoComplete="new-password" {...passwordForm.register("confirmation")} error={passwordForm.formState.errors.confirmation?.message} />
+              <Input required label="Nueva contraseña" type="password" autoComplete="new-password" {...passwordForm.register("password")} error={passwordForm.formState.errors.password?.message} />
+              <Input required label="Confirmar contraseña" type="password" autoComplete="new-password" {...passwordForm.register("confirmation")} error={passwordForm.formState.errors.confirmation?.message} />
             </div>
           </ModalBody>
           <ModalFooter>
@@ -194,31 +205,11 @@ export default function Usuarios() {
         <ModalBody>
             <ModalDescription className="mb-4">Completa los datos del usuario y su rol de acceso.</ModalDescription>
             <div className="space-y-4">
-              <div>
-                <label htmlFor="create-nombre" className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
-                <input id="create-nombre" {...createForm.register("nombre")}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
-                {createForm.formState.errors.nombre && (
-                  <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.nombre.message}</p>
-                )}
-              </div>
-              <div>
-                <label htmlFor="create-email" className="block text-xs font-medium text-gray-700 mb-1">Email</label>
-                <input id="create-email" {...createForm.register("email")} type="email"
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
-                {createForm.formState.errors.email && (
-                  <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.email.message}</p>
-                )}
-              </div>
-              <div>
-                <label htmlFor="create-password" className="block text-xs font-medium text-gray-700 mb-1">Contraseña</label>
-                <input id="create-password" {...createForm.register("password")} type="password"
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
-                {createForm.formState.errors.password && (
-                  <p className="text-xs text-red-600 mt-1">{createForm.formState.errors.password.message}</p>
-                )}
-              </div>
-              <Select label="Rol" {...createForm.register("rol")} options={ROL_OPTIONS.map((r) => ({ value: r, label: r }))} />
+              <Input required label="Nombre" id="create-nombre" type="text" {...createForm.register("nombre")} error={createForm.formState.errors.nombre?.message} />
+              <Input required label="Email" id="create-email" type="email" {...createForm.register("email")} error={createForm.formState.errors.email?.message} />
+              <Input required label="Contraseña" id="create-password" type="password" {...createForm.register("password")} error={createForm.formState.errors.password?.message} />
+              <Select required label="Rol" {...createForm.register("rol")} options={ROL_OPTIONS.map((r) => ({ value: r, label: r }))} />
+              <RoleSummary rol={createForm.watch("rol") ?? "OPERATOR"} />
             </div>
           </ModalBody>
           <ModalFooter>
@@ -242,12 +233,9 @@ export default function Usuarios() {
         <ModalBody>
             <ModalDescription className="mb-4">Completa los datos del usuario y su rol de acceso.</ModalDescription>
             <div className="space-y-4">
-              <div>
-                <label htmlFor="edit-nombre" className="block text-xs font-medium text-gray-700 mb-1">Nombre</label>
-                <input id="edit-nombre" {...editForm.register("nombre")}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]" />
-              </div>
-              <Select label="Rol" {...editForm.register("rol")} options={ROL_OPTIONS.map((r) => ({ value: r, label: r }))} />
+              <Input required label="Nombre" id="edit-nombre" type="text" {...editForm.register("nombre")} error={editForm.formState.errors.nombre?.message} />
+              <Select required label="Rol" {...editForm.register("rol")} options={ROL_OPTIONS.map((r) => ({ value: r, label: r }))} />
+              <RoleSummary rol={editForm.watch("rol") ?? "OPERATOR"} />
               <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
                 <input type="checkbox" {...editForm.register("activo")} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm rounded" />
                 Usuario activo

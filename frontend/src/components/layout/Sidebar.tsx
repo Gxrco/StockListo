@@ -27,7 +27,6 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
       { href: "/ingreso", icon: ArrowDownToLine, label: "Ingreso", roles: ["ADMIN", "OPERATOR"] },
       { href: "/despacho", icon: ArrowUpFromLine, label: "Despacho", roles: ["ADMIN", "OPERATOR"] },
       { href: "/despachos", icon: ClipboardList, label: "Notas de despacho", roles: ["ADMIN", "OPERATOR"] },
-      { href: "/mis-solicitudes", icon: ClipboardList, label: "Mis solicitudes", roles: ["ADMIN", "OPERATOR"] },
       { href: "/solicitudes", icon: ClipboardList, label: "Solicitudes", roles: ["ADMIN", "OPERATOR"] },
       { href: "/kardex", icon: BookOpen, label: "Kardex" },
     ],

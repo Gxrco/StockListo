@@ -183,3 +183,21 @@ it("keeps phone actions outside details and uses the modal form for submission",
   expect(screen.getByRole("dialog").querySelectorAll("form")).toHaveLength(1);
   vi.unstubAllGlobals();
 });
+
+it.each([false, true])("describes the selected role and marks required fields (edit: %s)", async edit => {
+  vi.mocked(api.get).mockResolvedValue({data:[user]});
+  page();
+  if (edit) fireEvent.click(await screen.findByRole("button", {name:"Editar Ana"}));
+  else fireEvent.click(screen.getByRole("button", {name:"Nuevo usuario"}));
+  for (const label of ["Nombre", "Rol", ...(edit ? [] : ["Email", "Contraseña"])]) expect(screen.getByLabelText(label)).toBeRequired();
+  const role = screen.getByLabelText("Rol");
+  for (const [value, description] of [
+    ["ADMIN", /Acceso a todo: aprueba solicitudes y administra usuarios, configuración y reportes/],
+    ["OPERATOR", /ingresos y despachos sujetos a aprobación según configuración; administra productos y envía ajustes y devoluciones como solicitud/],
+    ["VIEWER", /Solo consulta inventario, Kardex y dashboard/],
+  ]) {
+    fireEvent.change(role, {target:{value}});
+    expect(screen.getByRole("status")).toHaveTextContent(description);
+    expect(role.closest(".space-y-1")?.nextElementSibling).toBe(screen.getByRole("status"));
+  }
+});

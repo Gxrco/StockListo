@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { NumberField } from "@/components/ui/NumberField";
 import { Select } from "@/components/ui/Select";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
@@ -24,16 +25,17 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
   const [comentario, setComentario] = useState("");
   const [product, setProduct] = useState<Product | null>(null);
   const [lines, setLines] = useState(() => {
-    const groups = new Map<number, { productoId: string; nombre: string; cantidad: number; unit: string }>();
+    const groups = new Map<number, { productoId: string; nombre: string; cantidad: number | null; unit: string }>();
     for (const line of request.versiones.find(v => v.numero === request.versionActual)?.lineas ?? []) {
       const group = groups.get(line.grupo);
       if (group) {
-        if (line.cantidadSolicitada == null) group.cantidad += line.cantidad;
+        if (line.cantidadSolicitada == null) group.cantidad = (group.cantidad ?? 0) + line.cantidad;
       } else groups.set(line.grupo, { productoId: line.productoId, nombre: line.productoNombre ?? line.productoId,
         cantidad: line.cantidadSolicitada ?? line.cantidad, unit: line.cantidadSolicitada != null ? line.unidadPresentacion ?? "unidad" : "unidad" });
     }
     return [...groups.values()];
   });
+  const valid = !!destino.trim() && lines.length > 0 && lines.every(line => line.cantidad !== null && Number.isSafeInteger(line.cantidad) && line.cantidad >= 1);
   const mutation = useMutation({
     mutationFn: () => api.post(`/solicitudes/${request.id}/versiones`, { destino: destino.trim(), observaciones: observaciones || null,
       comentario: comentario.trim() || null, lineas: lines.map(({ productoId, cantidad, unit }) => ({ productoId, cantidad, unit })) }),
@@ -43,7 +45,7 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
     },
     onError: error => toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo enviar la corrección."),
   });
-  return <Modal open onClose={onClose} onSubmit={event => { event.preventDefault(); mutation.mutate(); }}>
+  return <Modal open onClose={onClose} onSubmit={event => { event.preventDefault(); if (valid) mutation.mutate(); }}>
     <ModalHeader><ModalTitle>Corregir solicitud de despacho</ModalTitle><ModalDescription>Modifica las cantidades y la presentación de cada producto.</ModalDescription></ModalHeader>
     <ModalBody className="min-w-0 space-y-4">
       <p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {request.comentarioDevolucion}</p>
@@ -54,7 +56,7 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
         {lines.map((line, index) => <fieldset key={index} className="min-w-0 rounded-card border p-3 space-y-3">
           <legend className="max-w-full break-words px-1 font-medium">{line.nombre}</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input label={`Cantidad de ${line.nombre}`} type="number" inputMode="numeric" min={1} step={1} required value={line.cantidad} onChange={e => setLines(old => old.map((l, i) => i === index ? { ...l, cantidad: Number(e.target.value) } : l))} />
+            <NumberField label={`Cantidad de ${line.nombre}`} min={1} required value={line.cantidad} onValueChange={cantidad => setLines(old => old.map((l, i) => i === index ? { ...l, cantidad } : l))} />
             <Select label={`Presentación de ${line.nombre}`} value={line.unit} options={[{ value: "unidad", label: "Unidades" }, { value: "caja", label: "Cajas" }]} onChange={e => setLines(old => old.map((l, i) => i === index ? { ...l, unit: e.target.value } : l))} />
           </div>
           <Button type="button" variant="outline" size="sm" disabled={lines.length === 1 || mutation.isPending} onClick={() => setLines(old => old.filter((_, i) => i !== index))}>Quitar {line.nombre}</Button>
@@ -69,6 +71,6 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
         </fieldset>
         <Input label="Comentario de la corrección (opcional)" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />
     </ModalBody>
-    <ModalFooter><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button><Button type="submit" loading={mutation.isPending} disabled={!destino.trim() || !lines.length}>Enviar corrección</Button></ModalFooter>
+    <ModalFooter><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button><Button type="submit" loading={mutation.isPending} disabled={!valid}>Enviar corrección</Button></ModalFooter>
   </Modal>;
 }

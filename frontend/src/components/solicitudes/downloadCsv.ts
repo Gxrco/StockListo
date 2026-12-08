@@ -1,11 +1,11 @@
 import { api, ApiError } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
 
-export async function downloadSolicitudesCsv(filters: URLSearchParams): Promise<void> {
+export async function downloadSolicitudesCsv(filters: URLSearchParams, format: "csv" | "xlsx" = "csv"): Promise<void> {
   const params = new URLSearchParams(filters);
   params.delete("page");
   params.delete("limit");
-  params.set("format", "csv");
+  params.set("format", format);
   const request = () => {
     const token = useAuthStore.getState().tokens?.accessToken;
     return fetch(`/api/v1/solicitudes/export?${params}`, {
@@ -26,7 +26,7 @@ export async function downloadSolicitudesCsv(filters: URLSearchParams): Promise<
   const url = URL.createObjectURL(await response.blob());
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = "solicitudes.csv";
+  anchor.download = `solicitudes.${format}`;
   document.body.appendChild(anchor);
   try { anchor.click(); } finally {
     anchor.remove();

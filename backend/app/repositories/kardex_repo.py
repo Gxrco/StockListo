@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime
 
 from sqlalchemy import func, literal, select, tuple_
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.sql import Select, Subquery
 
+from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex
 from app.models.usuario import Usuario
 from app.repositories.base_repo import BaseRepository
@@ -31,20 +34,13 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
         )
         return int(result.scalar_one())
 
-    async def list_with_running_balance(
+    def _ledger_query(
         self,
         producto_id: uuid.UUID,
         from_dt: datetime,
         to_dt: datetime,
-        cursor: tuple[datetime, uuid.UUID] | datetime | None = None,
-        limit: int = 50,
-    ) -> list[dict]:
-        """Window over the complete product ledger, then filter/page outside it.
-
-        Thus the opening at any cursor includes all quantities through that exact
-        (timestamp, id) position, including earlier rows at the same timestamp.
-        A legacy timestamp cursor retains its historical exclusive semantics.
-        """
+    ) -> tuple[Subquery, Select]:
+        """Share the full-ledger window between the paged list and unbounded export."""
         movement = MovimientoKardex
         ledger = (
             select(
@@ -56,14 +52,50 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
             .where(movement.id_producto == producto_id)
             .subquery()
         )
+        usuario = aliased(Usuario)
         stmt = (
-            select(ledger, Usuario.nombre.label("autorizador_nombre"))
+            select(
+                ledger,
+                Usuario.nombre.label("autorizador_nombre"),
+                usuario.nombre.label("usuario_nombre"),
+            )
             .outerjoin(Usuario, ledger.c.id_usuario_autoriza == Usuario.id)
+            .outerjoin(usuario, ledger.c.id_usuario == usuario.id)
             .where(
                 ledger.c.fecha_movimiento >= from_dt,
                 ledger.c.fecha_movimiento <= to_dt,
             )
         )
+        return ledger, stmt
+
+    async def export_with_running_balance(
+        self, producto_id: uuid.UUID, from_dt: datetime, to_dt: datetime
+    ) -> AsyncIterator[dict]:
+        ledger, stmt = self._ledger_query(producto_id, from_dt, to_dt)
+        stmt = stmt.add_columns(
+            Lote.numero_factura.label("lote_numero_factura"),
+            Lote.fecha_ingreso.label("lote_fecha_ingreso"),
+            Lote.fecha_vencimiento.label("lote_fecha_vencimiento"),
+        ).outerjoin(Lote, ledger.c.id_lote == Lote.id)
+        result = await self.session.stream(
+            stmt.order_by(ledger.c.fecha_movimiento, ledger.c.id).execution_options(yield_per=1000)
+        )
+        try:
+            async for row in result.mappings():
+                yield dict(row)
+        finally:
+            await result.close()
+
+    async def list_with_running_balance(
+        self,
+        producto_id: uuid.UUID,
+        from_dt: datetime,
+        to_dt: datetime,
+        cursor: tuple[datetime, uuid.UUID] | datetime | None = None,
+        limit: int = 50,
+    ) -> list[dict]:
+        """Filter/page after the window, preserving balances across timestamp ties."""
+        ledger, stmt = self._ledger_query(producto_id, from_dt, to_dt)
         if isinstance(cursor, tuple):
             stmt = stmt.where(
                 tuple_(ledger.c.fecha_movimiento, ledger.c.id)

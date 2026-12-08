@@ -507,7 +507,15 @@ Todos acceden a `/`: ADMIN ve el dashboard completo; OPERATOR ve stock,
 vencimientos, movimientos del día, solicitudes propias y acciones rápidas; VIEWER,
 solo stock y vencimientos. Los reportes de ADMIN exportan todas las filas en
 **CSV o XLSX** desde el backend. El Kardex es paginado («Cargar más», cursor),
-con saldo acumulado correcto entre páginas y columna **«Autorizó»**.
+con saldo acumulado correcto entre páginas y columna **«Autorizó»**. Cualquier rol que
+ve el Kardex lo exporta desde **Exportar**: CSV o Excel
+(`GET /api/v1/kardex/products/{id}/export?format=csv|xlsx`, con «Lote» legible y «Lote ID»
+al final) o **Imprimir / PDF** (`/kardex/:id/imprimir`, reporte en A4 horizontal con
+colores de marca; se guarda como PDF desde el diálogo de impresión).
+
+**Zona horaria.** Configuración → Zona horaria (por defecto `America/Guatemala`) define
+el «hoy» del negocio: filtros por fecha, agrupación por día del dashboard, vencimientos,
+alertas, exportaciones y las fechas que muestra la interfaz.
 
 Ninguna lista se corta en silencio: reportes, historial de ingresos, alertas,
 catálogo de despacho y usuarios continúan con «Cargar más» o páginas y muestran el

@@ -76,7 +76,7 @@ class LockOrderTests(IsolatedAsyncioTestCase):
                 if hasattr(row, "numero"):
                     row.numero = 1
                 return row
-            return SimpleNamespace(id=uuid.uuid4())
+            return SimpleNamespace(id=uuid.uuid4(), id_solicitud=uuid.uuid4())
 
         async def candidates(product_id, *, today):
             return [lot for lot in lots.values() if lot.id_producto == product_id and lot.activo]

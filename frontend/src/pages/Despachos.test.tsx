@@ -43,7 +43,7 @@ it("requires a destination and includes the trimmed header at checkout", async (
   vi.mocked(api.post).mockResolvedValue({ data: { requiresAuthorization: false, despachoId: "note" } });
   show(<CartDrawer open onClose={() => {}} />);
   expect(screen.getByRole("button", { name: "Confirmar despacho" })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Destino (obligatorio)"), { target: { value: " Clínica " } });
+  fireEvent.change(screen.getByLabelText(/^Destino/), { target: { value: " Clínica " } });
   fireEvent.change(screen.getByLabelText("Observaciones"), { target: { value: " Frágil " } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar despacho" }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/dispatch-carts/cart/checkout", { destino: "Clínica", observaciones: "Frágil" }));
@@ -82,4 +82,19 @@ it("pages notes using the server total", async () => {
   expect(screen.getByRole("link", { name: "#43" })).toHaveClass("pointer-coarse:min-h-11");
   expect(api.get).toHaveBeenCalledWith("/despachos?page=2&limit=20");
   expect(screen.getByText("pág. 2 / 2")).toBeInTheDocument();
+});
+
+it.each([true, false])("links the note list and detail to their request only when linked (%s)", async linked => {
+  const note = { ...header, solicitudId: linked ? "request" : null, solicitudReferencia: linked ? "SOL-42" : null };
+  vi.mocked(api.get).mockResolvedValue({ data: [note], meta: { total: 1 } });
+  show(<Despachos />);
+  await screen.findByRole("link", { name: "#42" });
+  if (linked) expect(screen.getByRole("link", { name: "Solicitud SOL-42" })).toHaveAttribute("href", "/solicitudes?id=request");
+  else expect(screen.queryByRole("link", { name: /Solicitud SOL/ })).not.toBeInTheDocument();
+  cleanup();
+  vi.mocked(api.get).mockResolvedValue({ data: { ...note, lineas: [] } });
+  show(<Routes><Route path="/despachos/:id" element={<DespachoDetalle />} /></Routes>, "/despachos/note");
+  await screen.findByRole("heading", { name: "Nota de despacho #42" });
+  if (linked) expect(screen.getByRole("link", { name: "Solicitud SOL-42" })).toHaveAttribute("href", "/solicitudes?id=request");
+  else expect(screen.queryByRole("link", { name: /Solicitud SOL/ })).not.toBeInTheDocument();
 });

@@ -1,8 +1,11 @@
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Textarea } from "@/components/ui/Textarea";
 import { ModalTitle, ModalDescription } from "@/components/ui/Modal";
-import { useEffect, useRef, useState } from "react";
+import { Input } from "@/components/ui/Input";
+import { useNavigate } from "react-router-dom";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X, ShoppingCart, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { X, ShoppingCart, AlertTriangle, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
@@ -22,6 +25,8 @@ const lineCost = (item: StoredLine) => item.lotes.reduce(
 function CartLine({ item, cartId, onRemoved, onError }: {
   item: DispatchLine; cartId: string; onRemoved: (lineId: string) => void; onError: (error: Error) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const detailId = useId();
   const removeMutation = useMutation({
     mutationFn: () => api.delete(`/dispatch-carts/${cartId}/items/${item.lineId}`),
     onSuccess: () => onRemoved(item.lineId),
@@ -34,7 +39,7 @@ function CartLine({ item, cartId, onRemoved, onError }: {
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-gray-800 break-words">{item.productoNombre}</p>
           <p className="text-xs text-gray-500 mt-0.5">
-            {item.cantidadSolicitada != null ? `${item.cantidadSolicitada} ${item.unit === "caja" ? "cajas" : "unidades"} solicitadas · ` : ""}{item.cantidad} unidades resueltas
+            {item.cantidad} {item.cantidad === 1 ? "unidad solicitada" : "unidades solicitadas"}
           </p>
         </div>
         <div className="text-right shrink-0">
@@ -48,17 +53,27 @@ function CartLine({ item, cartId, onRemoved, onError }: {
         </div>
       </div>
 
-      <ul className="mt-2 text-xs text-gray-500 space-y-1">
+      <Button type="button" variant="ghost" size="sm" aria-label="Ver detalle" aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>
+        {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+      </Button>
+      {expanded && <div id={detailId} className="mt-2 text-xs text-gray-600 break-words">
+        <p>{item.cantidadSolicitada != null ? `${item.cantidadSolicitada} ${item.unit === "caja" ? "cajas" : "unidades"} solicitadas · ` : ""}{item.cantidad} unidades resueltas</p>
+        <ul className="mt-2 space-y-1">
         {item.lotes.map((lot) => <li key={lot.loteId}>
           {lotLabel(lot)}: {lot.cantidad} unidades
           {lot.unidadesPorCaja != null && ` · ${lot.unidadesPorCaja} uds/caja`}
           {lot.cantidadPresentacion != null && ` · ${lot.cantidadPresentacion} ${item.unit === "caja" ? "cajas" : "unidades"}`}
           {` · ${currency(lot.costoUnitario)} por unidad`}
         </li>)}
-      </ul>
+        </ul>
+      </div>}
     </div>
   );
 }
+
+type CheckoutResult = { despachoId: string } & (
+  { requiresAuthorization: true; solicitudId: string } | { requiresAuthorization: false; solicitudId?: null }
+);
 
 // ── Cart drawer ───────────────────────────────────────────────────────────────
 
@@ -69,6 +84,9 @@ interface Props {
 
 export function CartDrawer({ open, onClose }: Props) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [checkoutResult, setCheckoutResult] = useState<CheckoutResult | null>(null);
+  const [reminder, setReminder] = useState(false);
   const [destino, setDestino] = useState("");
   const [observaciones, setObservaciones] = useState("");
   const { cartId, items, removeItem, clearCart } = useCartStore();
@@ -128,9 +146,12 @@ export function CartDrawer({ open, onClose }: Props) {
   };
 
   const checkoutMutation = useMutation({
-    mutationFn: () => api.post<{ data: { requiresAuthorization: boolean } }>(`/dispatch-carts/${cartId}/checkout`, { destino: destino.trim(), observaciones: observaciones.trim() || null }),
+    mutationFn: () => api.post<{ data: CheckoutResult }>(`/dispatch-carts/${cartId}/checkout`, { destino: destino.trim(), observaciones: observaciones.trim() || null }),
     onSuccess: (res) => {
       const data = res.data;
+      onClose();
+      setCheckoutResult(data);
+      setReminder(false);
       clearCart();
       setDestino("");
       setObservaciones("");
@@ -138,7 +159,6 @@ export function CartDrawer({ open, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
-      onClose();
       if (data.requiresAuthorization) {
         toast.info("Despacho enviado para autorización del administrador");
       } else {
@@ -149,7 +169,7 @@ export function CartDrawer({ open, onClose }: Props) {
   });
 
   return (
-    <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+    <>{!checkoutResult && <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
         <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col max-h-dvh overflow-hidden duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
@@ -205,9 +225,7 @@ export function CartDrawer({ open, onClose }: Props) {
                 </div>
               )}
 
-              <label className="block text-sm">Destino (obligatorio)
-                <input required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} className="mt-1 block w-full border rounded-btn p-2 text-base md:text-sm pointer-coarse:min-h-11" />
-              </label>
+              <Input label="Destino" required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} />
               <Textarea label="Observaciones" maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} />
               <Button variant="destructive" loading={resetMutation.isPending} className="w-full" size="sm"
                 onClick={() => resetMutation.mutate()}
@@ -246,6 +264,24 @@ export function CartDrawer({ open, onClose }: Props) {
           )}
         </Dialog.Content>
       </Dialog.Portal>
-    </Dialog.Root>
+    </Dialog.Root>}
+    <ConfirmDialog
+      key={reminder ? "reminder" : "review"}
+      open={!!checkoutResult}
+      onClose={() => reminder ? setCheckoutResult(null) : setReminder(true)}
+      title={reminder ? "Constancia de despacho" : "¿Deseas revisar la constancia de despacho?"}
+      description={reminder
+        ? checkoutResult?.requiresAuthorization ? "Puedes consultarla en Solicitudes" : "Puedes consultarla en Notas de despacho"
+        : checkoutResult?.requiresAuthorization ? "El despacho fue enviado para autorización." : "El despacho se confirmó exitosamente."}
+      confirmLabel={reminder ? "Entendido" : "Revisar"}
+      cancelLabel="Ver más tarde"
+      hideCancel={reminder}
+      onConfirm={() => {
+        if (!checkoutResult) return;
+        if (reminder) { setCheckoutResult(null); return; }
+        const path = checkoutResult.requiresAuthorization ? `/solicitudes?id=${checkoutResult.solicitudId}` : `/despachos/${checkoutResult.despachoId}`;
+        setCheckoutResult(null); navigate(path);
+      }}
+    /></>
   );
 }

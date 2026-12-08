@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 
-from app.core.clock import DateFilter, business_tz, date_range
+from app.core.clock import DateFilter, business_tz, date_range, export_timestamp
 from app.core.policy import load_policy
 from app.core.problems import not_found, validation_error
 from app.core.security import CurrentUser, get_current_user
@@ -76,7 +82,142 @@ async def get_kardex(
             "meta": {
                 "productoId": str(product_id),
                 "productoNombre": p.nombre,
+                "saldoInicial": await uow.kardex.get_opening_balance(product_id, from_dt),
                 "limit": limit,
                 "nextCursor": next_cursor,
             },
         }
+
+
+@router.get("/products/{product_id}/export")
+async def export_kardex(
+    product_id: uuid.UUID,
+    _: AnyAuth,
+    format_: Literal["csv", "xlsx"] = Query(default="csv", alias="format"),
+    from_: Annotated[DateFilter | None, Query(alias="from")] = None,
+    to: DateFilter | None = None,
+) -> StreamingResponse:
+    async with AsyncUnitOfWork() as uow:
+        product = await uow.productos.find_with_categoria(product_id)
+        if not product:
+            raise not_found("Producto")
+        tz = business_tz(await load_policy(uow))
+        start, end = date_range(from_, to, tz)
+        start = start or datetime.fromisoformat(_DEFAULT_FROM)
+        end = end or datetime.now(UTC)
+        if start > end:
+            raise validation_error("from debe ser anterior a to.")
+        product_header = [
+            ["StockListo", "Kardex"],
+            ["Código", product.codigo],
+            ["Producto", product.nombre],
+            ["Categoría", product.categoria.nombre if product.categoria else "—"],
+            ["Unidad", product.unidad_base],
+            ["Desde", export_timestamp(start, tz)],
+            ["Hasta", export_timestamp(end, tz)],
+        ]
+
+    headers = [
+        "fecha",
+        "tipo",
+        "referencia",
+        "Lote",
+        "usuario",
+        "autorizo",
+        "entrada",
+        "salida",
+        "saldo",
+        "costoUnitario",
+        "Lote ID",
+    ]
+
+    async def rows() -> AsyncIterator[list]:
+        # Own the session until streaming finishes; no list-page cap or cursor truncation.
+        async with AsyncUnitOfWork() as uow:
+            async for row in uow.kardex.export_with_running_balance(product_id, start, end):
+                quantity = row["cantidad"]
+                lot_id = str(row["id_lote"] or "")
+                invoice = (row["lote_numero_factura"] or "").strip()
+                ingress = row["lote_fecha_ingreso"]
+                expiry = row["lote_fecha_vencimiento"]
+                lot_label = ""
+                if lot_id:
+                    identity = (
+                        f"Fact. {invoice}"
+                        if invoice
+                        else f"Ingreso {ingress.astimezone(tz):%d/%m/%Y}"
+                        if ingress
+                        else lot_id[:8]
+                    )
+                    lot_label = (
+                        f"{identity} · vence {expiry:%d/%m/%Y}"
+                        if expiry
+                        else f"{identity} · sin vencimiento"
+                    )
+                yield [
+                    export_timestamp(row["fecha_movimiento"], tz),
+                    row["tipo"],
+                    row["referencia"] or "",
+                    lot_label,
+                    row["usuario_nombre"] or "",
+                    row["autorizador_nombre"] or "",
+                    max(quantity, 0),
+                    max(-quantity, 0),
+                    row["saldo_calculado"],
+                    str(row["costo_unitario"]),
+                    lot_id,
+                ]
+
+    attachment = {"Content-Disposition": f'attachment; filename="kardex-{product_id}.{format_}"'}
+    if format_ == "csv":
+
+        async def chunks() -> AsyncIterator[str]:
+            buffer = io.StringIO(newline="")
+            writer = csv.writer(buffer)
+            writer.writerow(headers)
+            yield buffer.getvalue()
+            async for row in rows():
+                buffer.seek(0)
+                buffer.truncate(0)
+                # Spreadsheet applications must treat user-entered values as text.
+                writer.writerow(
+                    [
+                        "'" + value
+                        if isinstance(value, str)
+                        and value.startswith(("=", "+", "-", "@", "\t", "\r", "\n"))
+                        else value
+                        for value in row
+                    ]
+                )
+                yield buffer.getvalue()
+
+        return StreamingResponse(chunks(), media_type="text/csv", headers=attachment)
+
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet("Kardex")
+    sheet.freeze_panes = "A10"
+
+    def append(values: list) -> None:
+        cells = []
+        for value in values:
+            cell = WriteOnlyCell(sheet, value=value)
+            if isinstance(value, str):
+                cell.data_type = "s"
+            cells.append(cell)
+        sheet.append(cells)
+
+    for header in product_header:
+        append(header)
+    append([])
+    append(headers)
+    async for row in rows():
+        append(row)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    buffer.seek(0)
+    return StreamingResponse(
+        iter(lambda: buffer.read(65536), b""),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=attachment,
+    )

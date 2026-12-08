@@ -3,21 +3,36 @@ import { useState, useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ShoppingCart, Search, Package } from "lucide-react";
 
-import { ProductDispatchDialog } from "@/components/dispatch/ProductDispatchDialog";
+import { ProductDispatchDialog, type Product } from "@/components/dispatch/ProductDispatchDialog";
 import { CartDrawer } from "@/components/dispatch/CartDrawer";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { api, ApiError } from "@/lib/api";
-import { currency } from "@/lib/formatters";
+import { currency, compareDecimal } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
+type DispatchProduct = Product & { stockMinimo: number };
+type ProductPage = { data: DispatchProduct[]; meta: { pages: number; total: number } };
+const VIEW_KEY = "stocklisto-dispatch-view";
+
 export default function Despacho() {
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q.trim(), 300);
   const [selectedCategory, setSelectedCategory] = useState("");
-  const [selectedProduct, setSelectedProduct] = useState<any>(null);
+  const [showWithoutStock, setShowWithoutStock] = useState(false);
+  const [view, setView] = useState(() => {
+    try { return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "table"; }
+    catch { return "table"; }
+  });
+  const changeView = (value: string) => {
+    setView(value);
+    try { localStorage.setItem(VIEW_KEY, value); } catch { /* The view still works without storage. */ }
+  };
+  const [selectedProduct, setSelectedProduct] = useState<DispatchProduct | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const creatingCartRef = useRef(false);
 
@@ -31,7 +46,7 @@ export default function Despacho() {
       if (creatingCartRef.current) return;
       creatingCartRef.current = true;
       try {
-        const res = await api.post<any>("/dispatch-carts");
+        const res = await api.post<{ data: { cartId: string } }>("/dispatch-carts");
         if (!cancelled) {
           setCartId(res.data.cartId);
           setItems([]);
@@ -51,7 +66,7 @@ export default function Despacho() {
       }
 
       try {
-        const res = await api.get<any>(`/dispatch-carts/${cartId}`);
+        const res = await api.get<{ data: { items: Parameters<typeof setItems>[0] } }>(`/dispatch-carts/${cartId}`);
         if (!cancelled) setItems(res.data.items ?? []);
       } catch (e) {
         if (e instanceof ApiError && e.problem.type === "not_found") {
@@ -76,17 +91,17 @@ export default function Despacho() {
   }, [user?.id, cartId, setCartId, setItems, clearCart]);
 
   const { data: productsData, isLoading, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
-    queryKey: ["products", "dispatch", debouncedQ, selectedCategory],
+    queryKey: ["products", "dispatch", debouncedQ, selectedCategory, showWithoutStock],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({
-        status: "active",
+        status: showWithoutStock ? "active" : "available",
         search: debouncedQ,
         page: String(pageParam),
         perPage: "50",
       });
       if (selectedCategory) params.set("category", selectedCategory);
-      return api.get<any>(`/products?${params.toString()}`);
+      return api.get<ProductPage>(`/products?${params.toString()}`);
     },
     getNextPageParam: (lastPage, pages) => pages.length < lastPage.meta.pages ? pages.length + 1 : undefined,
     staleTime: 15_000,
@@ -94,7 +109,7 @@ export default function Despacho() {
 
   const { data: categoriesData } = useQuery({
     queryKey: ["categories"],
-    queryFn: () => api.get<any>("/categories"),
+    queryFn: () => api.get<{ data: { id: string; nombre: string }[] }>("/categories"),
   });
 
   const products = productsData?.pages.flatMap(page => page.data) ?? [];
@@ -105,6 +120,15 @@ export default function Despacho() {
     if (stockActual <= stockMinimo) return <StatusChip variant="warning" label="Bajo stock" />;
     return null;
   };
+
+  const columns: DataTableColumn<DispatchProduct>[] = [
+    { id: "codigo", header: "Código", cell: product => product.codigo, priority: "secondary" },
+    { id: "nombre", header: "Producto", cell: product => <span className="font-medium break-words">{product.nombre}</span>, priority: "primary", compare: (a, b) => a.nombre.localeCompare(b.nombre) },
+    { id: "categoria", header: "Categoría", cell: product => product.categoria?.nombre ?? "Sin categoría" },
+    { id: "stock", header: "Stock", cell: product => <div className="flex flex-wrap items-center gap-2"><span>{product.stockActual} uds.</span>{stockBadge(product.stockActual, product.stockMinimo)}</div>, priority: "secondary", compare: (a, b) => a.stockActual - b.stockActual },
+    { id: "costo", header: "Costo prom.", cell: product => currency(product.costoPromedioPonderado ?? "0"), compare: (a, b) => compareDecimal(a.costoPromedioPonderado ?? "0", b.costoPromedioPonderado ?? "0") },
+    { id: "agregar", header: "Acción", cell: product => <Button size="sm" aria-label={`Agregar ${product.nombre}`} disabled={product.stockActual <= 0} onClick={() => setSelectedProduct(product)}>Agregar</Button>, priority: "secondary" },
+  ];
 
   return (
     <div className="space-y-5">
@@ -130,9 +154,10 @@ export default function Despacho() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 max-w-xs">
+        <div className="relative min-w-0 flex-1 max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
+            aria-label="Buscar producto"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Buscar producto..."
@@ -146,15 +171,21 @@ export default function Despacho() {
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))] bg-white"
         >
           <option value="">Todas las categorías</option>
-          {categories.map((c: any) => (
+          {categories.map((c) => (
             <option key={c.id} value={c.id}>{c.nombre}</option>
           ))}
         </select>
+        <label className="flex items-center gap-2 text-sm text-gray-700 pointer-coarse:min-h-11">
+          <input type="checkbox" className="h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6" checked={showWithoutStock} onChange={event => setShowWithoutStock(event.target.checked)} />Mostrar sin stock
+        </label>
+        <SegmentedControl aria-label="Vista de productos" value={view} onChange={changeView} options={[{ value: "table", label: "Tabla" }, { value: "cards", label: "Tarjetas" }]} />
       </div>
 
-      {error && <div role="alert" className="text-sm text-red-700">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar los productos."}<Button variant="outline" onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Reintentar</Button></div>}
+      {error && (view === "cards" || products.length > 0) && <div role="alert" className="text-sm text-red-700">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar los productos."}<Button variant="outline" onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Reintentar</Button></div>}
       {/* Product grid */}
-      {isLoading ? (
+      {view === "table" ? <DataTable columns={columns} rows={products} rowKey={product => product.id} loading={isLoading} error={products.length === 0 ? error : undefined} onRetry={() => void refetch()}
+        empty={<div className="p-8 text-center text-sm text-gray-600">{showWithoutStock ? "Sin productos activos" : "Sin productos disponibles"}</div>}
+        hasMore={hasNextPage} onLoadMore={() => void fetchNextPage()} loadingMore={isFetchingNextPage} total={productsData?.pages[0].meta.total} /> : isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="bg-white rounded-card p-4 h-40 animate-pulse border border-gray-100" />
@@ -163,11 +194,11 @@ export default function Despacho() {
       ) : error && products.length === 0 ? null : products.length === 0 ? (
         <div className="bg-white rounded-card p-12 text-center border border-gray-100">
           <Package size={32} className="mx-auto text-gray-200 mb-2" />
-          <p className="text-gray-400 text-sm">Sin productos activos</p>
+          <p className="text-gray-400 text-sm">{showWithoutStock ? "Sin productos activos" : "Sin productos disponibles"}</p>
         </div>
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-          {products.map((p: any) => {
+          {products.map((p) => {
             const inCart = items.some((i) => i.productoId === p.id);
             const outOfStock = p.stockActual <= 0;
             return (
@@ -176,7 +207,7 @@ export default function Despacho() {
                 onClick={() => !outOfStock && setSelectedProduct(p)}
                 disabled={outOfStock}
                 aria-disabled={outOfStock}
-                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-white rounded-card p-4 shadow-sm border text-left transition-all relative ${
+                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-w-0 bg-white rounded-card p-4 shadow-sm border text-left transition-all relative ${
                   inCart ? "border-[hsl(var(--primary)/0.4)] ring-1 ring-[hsl(var(--primary)/0.2)]" : "border-gray-100"
                 } ${outOfStock ? "opacity-50 cursor-not-allowed" : "hover:shadow-md hover:-translate-y-0.5"}`}
               >
@@ -205,7 +236,7 @@ export default function Despacho() {
         </div>
       )}
 
-      {productsData && <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600"><span role="status">{products.length} de {productsData.pages[0].meta.total}</span>{hasNextPage && <Button variant="outline" loading={isFetchingNextPage} onClick={() => void fetchNextPage()}>Cargar más</Button>}</div>}
+      {view === "cards" && productsData && <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600"><span role="status">{products.length} de {productsData.pages[0].meta.total}</span>{hasNextPage && <Button variant="outline" loading={isFetchingNextPage} onClick={() => void fetchNextPage()}>Cargar más</Button>}</div>}
       {/* Dialogs */}
       <ProductDispatchDialog
         product={selectedProduct}

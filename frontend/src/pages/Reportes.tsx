@@ -5,11 +5,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { DateCell } from "@/components/ui/DateCell";
+import { ExportMenu } from "@/components/ui/ExportMenu";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
-import { compareDecimal, currency, formatDate, formatDateTime } from "@/lib/formatters";
+import { compareDecimal, currency, formatDate } from "@/lib/formatters";
 import { tipoMovimientoChip } from "@/components/ui/StatusChip";
 interface ProductoReporte {
     id: string;
@@ -108,13 +109,8 @@ export default function Reportes() {
             toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo descargar el reporte.");
         } finally { setExporting(false); }
     }
-    const exportButtons = (report: Report) => <div className="flex gap-2">
-        {(["csv", "xlsx"] as const).map(format => <button key={format} disabled={exporting}
-            onClick={() => void exportReport(report, format)}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-2 text-sm text-gray-600 hover:text-gray-800 border border-gray-200 rounded-btn px-3 py-2 transition-colors disabled:opacity-50">
-            <Download size={14}/>Exportar {format.toUpperCase()}
-        </button>)}
-    </div>;
+    const exportButtons = (report: Report) => <ExportMenu formats={[{ id: "csv", label: "CSV" }, { id: "xlsx", label: "Excel" }]}
+        loading={exporting} onExport={format => exportReport(report, format as "csv" | "xlsx")} />;
     return (<div className="space-y-4">
       <h1 className="text-xl font-bold text-gray-800">Reportes</h1>
 
@@ -166,7 +162,7 @@ export default function Reportes() {
               {exportButtons("movements")}
             </div>
             <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-              <DataTable {...movements.tableProps} rowKey={m => m.id} empty={<EmptyState title="Sin datos"/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (m) => <>{formatDateTime(m.fecha)}</> }, { id: "c1", header: "Tipo", priority: "secondary", cell: (m) => <>{tipoMovimientoChip(m.tipo)}</> }, { id: "c2", header: "Producto", priority: "primary", cell: (m) => <>{m.productoNombre ?? m.productoId}</> }, { id: "c3", header: "Cantidad", priority: "secondary", cell: (m) => <>
+              <DataTable {...movements.tableProps} rowKey={m => m.id} empty={<EmptyState title="Sin datos"/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (m) => <><DateCell iso={m.fecha} /></> }, { id: "c1", header: "Tipo", priority: "secondary", cell: (m) => <>{tipoMovimientoChip(m.tipo)}</> }, { id: "c2", header: "Producto", priority: "primary", cell: (m) => <>{m.productoNombre ?? m.productoId}</> }, { id: "c3", header: "Cantidad", priority: "secondary", cell: (m) => <>
                         {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}
                       </> }, { id: "c4", header: "Costo unit.", priority: "detail", cell: (m) => <>{currency(m.costoUnitario ?? "0")}</>, compare: (a, b) => compareDecimal(a.costoUnitario ?? "0", b.costoUnitario ?? "0") }, { id: "c5", header: "Saldo", priority: "secondary", cell: (m) => <>{m.saldo}</> }]}/>
             </div>
@@ -188,13 +184,13 @@ export default function Reportes() {
         {/* Valuation Tab */}
         <Tabs.Content value="valuation">
           <div className="flex justify-end mb-3">{exportButtons("valuation")}</div>
-          {(<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-1 bg-[hsl(var(--primary))] rounded-card p-6 text-white">
+          {(<div className="space-y-4">
+              <div className="w-full bg-[hsl(var(--primary))] rounded-card p-6 text-white">
                 <p className="text-[11px] uppercase font-semibold text-white/60 tracking-wide">Valor total inventario</p>
                 <p className="text-3xl font-bold mt-2">{valuation.first ? currency(valuation.first.data.totalValuacion) : "—"}</p>
                 <p className="text-sm text-white/60 mt-2">{valuation.first?.data?.productos ?? "—"} productos</p>
               </div>
-              <div className="sm:col-span-2 bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
+              <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
                 {valuation.hasNextPage && <p className="px-4 py-3 text-sm text-gray-600">Lista parcial: {valuation.rows.length} de {valuation.first?.data.productos} productos. El total incluye todo el inventario.</p>}
                 <DataTable {...valuation.tableProps} rowKey={p => p.id} empty={<EmptyState title="Sin datos"/>} columns={[{ id: "c0", header: "Producto", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c1", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c2", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedio ?? "0")}</>, compare: (a, b) => compareDecimal(a.costoPromedio ?? "0", b.costoPromedio ?? "0") }, { id: "c3", header: "Valor", priority: "secondary", cell: (p) => <>{currency(p.valorTotal ?? "0")}</>, compare: (a, b) => compareDecimal(a.valorTotal ?? "0", b.valorTotal ?? "0") }]}/>
               </div>

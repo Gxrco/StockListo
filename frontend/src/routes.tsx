@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter, Navigate, type RouteObject } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAuth } from "@/routes/RequireAuth";
 import { RequireRole } from "@/routes/RequireRole";
@@ -14,14 +14,13 @@ const DespachoDetalle = lazy(() => import("@/pages/DespachoDetalle"));
 const Despacho = lazy(() => import("@/pages/Despacho"));
 const Kardex = lazy(() => import("@/pages/Kardex"));
 const KardexImprimir = lazy(() => import("@/pages/KardexImprimir"));
-const MisSolicitudes = lazy(() => import("@/pages/MisSolicitudes"));
 const Solicitudes = lazy(() => import("@/pages/Solicitudes"));
 const Alertas = lazy(() => import("@/pages/Alertas"));
 const Reportes = lazy(() => import("@/pages/Reportes"));
 const Usuarios = lazy(() => import("@/pages/Usuarios"));
 const Configuracion = lazy(() => import("@/pages/Configuracion"));
 
-export const router = createBrowserRouter([
+export const routes: RouteObject[] = [
   { path: "/login", element: <Suspense fallback={<Skeleton className="h-96 w-full" />}><Login /></Suspense> },
   {
     element: (
@@ -55,7 +54,7 @@ export const router = createBrowserRouter([
       { path: "solicitudes", element: <RequireRole roles={["ADMIN", "OPERATOR"]}><Solicitudes /></RequireRole> },
       {
         path: "mis-solicitudes",
-        element: <RequireRole roles={["ADMIN", "OPERATOR"]}><MisSolicitudes /></RequireRole>,
+        element: <RequireRole roles={["ADMIN", "OPERATOR"]}><Navigate to="/solicitudes?vista=mias" replace /></RequireRole>,
       },
       {
         path: "alertas",
@@ -92,4 +91,6 @@ export const router = createBrowserRouter([
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
-]);
+];
+
+export const router = createBrowserRouter(routes);

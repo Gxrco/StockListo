@@ -3,12 +3,15 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart, Package, AlertTriangle } from "lucide-react";
 import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { NumberField } from "@/components/ui/NumberField";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { api, ApiError } from "@/lib/api";
-import { currency, decimalAdd, decimalMul, formatDate } from "@/lib/formatters";
+import { currency, decimalAdd, decimalMul, formatDate, todayIso } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { toast } from "@/components/ui/Toast";
 
-interface Product {
+export interface Product {
   id: string;
   nombre: string;
   codigo: string;
@@ -31,9 +34,9 @@ export function ProductDispatchDialog(props: Props) {
 function ProductDialog({ product, cartId, onClose }: Props) {
   const qc = useQueryClient();
   const [unit, setUnit] = useState<"unidad" | "caja">("unidad");
-  const [cantidad, setCantidad] = useState(1);
+  const [cantidad, setCantidad] = useState<number | null>(1);
   const [automatico, setAutomatico] = useState(true);
-  const [picks, setPicks] = useState<Record<string, number>>({});
+  const [picks, setPicks] = useState<Record<string, number | null>>({});
   const [lockError, setLockError] = useState<string | null>(null);
   const { setCartId, addItem, clearCart } = useCartStore();
 
@@ -45,9 +48,9 @@ function ProductDialog({ product, cartId, onClose }: Props) {
 
   const lots = lotsData?.data ?? [];
   // Preview follows FEFO and each lot's own packaging. Reservations remain authoritative.
-  const availableLots = lots.filter((l) => !l.fechaVencimiento || l.fechaVencimiento >= new Date().toISOString().slice(0, 10))
+  const availableLots = lots.filter((l) => !l.fechaVencimiento || l.fechaVencimiento >= todayIso())
     .sort((a, b) => (a.fechaVencimiento ?? "9999").localeCompare(b.fechaVencimiento ?? "9999"));
-  let remaining = cantidad;
+  let remaining = cantidad ?? 0;
   let resolvedUnits = 0;
   let totalCosto = "0";
   for (const lot of availableLots) {
@@ -60,7 +63,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
 
   const addMutation = useMutation({
     mutationFn: async () => {
-      if (!product) throw new Error("Sin producto seleccionado");
+      if (!product || invalidQuantity) throw new Error("Cantidad inválida");
       setLockError(null);
 
       const addToCart = (activeCartId: string) =>
@@ -120,6 +123,12 @@ function ProductDialog({ product, cartId, onClose }: Props) {
 
   const maxCantidad = availableLots.reduce((sum, lot) => sum + (automatico && unit === "caja"
     ? Math.floor(lot.cantidadActual / lot.unidadesPorCaja) : lot.cantidadActual), 0);
+  const invalidQuantity = automatico
+    ? cantidad === null || !Number.isSafeInteger(cantidad) || cantidad < 1 || cantidad > maxCantidad
+    : resolvedUnits < 1 || availableLots.some(lot => {
+      const count = picks[lot.id] === undefined ? 0 : picks[lot.id];
+      return count === null || !Number.isSafeInteger(count) || count < 0 || count > lot.cantidadActual;
+    });
   const isUnavailable = maxCantidad < 1 || lotsPending || !!lotsError;
 
   return (
@@ -157,10 +166,11 @@ function ProductDialog({ product, cartId, onClose }: Props) {
         </div>
 
         {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
-        <label className="flex items-center gap-2 text-sm text-gray-700 pointer-coarse:min-h-11">
-          <input type="checkbox" className="pointer-coarse:h-6 pointer-coarse:w-6" checked={automatico} onChange={(e) => setAutomatico(e.target.checked)} />
-          FEFO automático
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium text-gray-700">FEFO</span>
+          <InfoTip aria-label="¿Qué es FEFO?">Primero en vencer, primero en salir: se despachan primero los lotes con vencimiento más próximo. En modo manual puedes elegir los lotes y sus unidades.</InfoTip>
+          <SegmentedControl aria-label="FEFO" value={automatico ? "automatico" : "manual"} onChange={value => setAutomatico(value === "automatico")} options={[{ value: "automatico", label: "Automático" }, { value: "manual", label: "Manual" }]} />
+        </div>
         {/* Lots FEFO */}
         {lots.length > 0 && (
           <div>
@@ -174,10 +184,10 @@ function ProductDialog({ product, cartId, onClose }: Props) {
                       {l.fechaVencimiento ? `Vence: ${formatDate(l.fechaVencimiento)}` : "Sin vencimiento"}
                     </p>
                   </div>
-                  {!automatico && <input
-                    aria-label={`Unidades del lote ${l.id}`} type="number" inputMode="numeric" min={0} max={l.cantidadActual} step={1}
-                    value={picks[l.id] ?? 0}
-                    onChange={(e) => setPicks({ ...picks, [l.id]: Math.min(l.cantidadActual, Math.max(0, Math.trunc(Number(e.target.value) || 0))) })}
+                  {!automatico && <NumberField
+                    aria-label={`Unidades del lote ${l.id}`} min={0} max={l.cantidadActual} required
+                    value={picks[l.id] === undefined ? 0 : picks[l.id]}
+                    onValueChange={value => setPicks({ ...picks, [l.id]: value })}
                     className="w-20 border border-gray-200 rounded-btn px-2 py-1 text-base md:text-sm pointer-coarse:min-h-11"
                   />}
                   <span className="text-xs font-semibold text-[hsl(var(--primary))]">
@@ -218,21 +228,20 @@ function ProductDialog({ product, cartId, onClose }: Props) {
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Cantidad</p>
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setCantidad((c) => Math.max(1, c - 1))}
+              onClick={() => setCantidad((c) => Math.max(1, (c ?? 1) - 1))}
               className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
             >
               −
             </button>
-            <input
-              type="number" inputMode="numeric"
-              min={1}
+            <NumberField
+              required min={1}
               max={maxCantidad}
               value={cantidad}
-              onChange={(e) => setCantidad(Math.min(maxCantidad, Math.max(1, parseInt(e.target.value) || 1)))}
+              onValueChange={setCantidad}
               aria-label="Cantidad" className="pointer-coarse:min-h-11 w-20 h-9 text-center border border-gray-200 rounded-btn text-base md:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
             />
             <button
-              onClick={() => setCantidad((c) => Math.min(maxCantidad, c + 1))}
+              onClick={() => setCantidad((c) => Math.min(maxCantidad, (c ?? 0) + 1))}
               className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
             >
               +
@@ -248,7 +257,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
         <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
           <div>
             <p className="text-xs text-gray-500">
-              {automatico ? cantidad : resolvedUnits} {automatico ? unit : "unidad"}{(automatico ? cantidad : resolvedUnits) > 1 ? "s" : ""}
+              {automatico ? cantidad : resolvedUnits} {automatico ? unit : "unidad"}{(automatico ? cantidad ?? 0 : resolvedUnits) > 1 ? "s" : ""}
               {automatico && unit === "caja" ? ` ≈ ${resolvedUnits} unidades (según lotes)` : ""}
             </p>
             <p className="text-xs text-gray-400">{automatico ? "Estimación FEFO; se confirma al reservar" : "Selección manual en unidades; se confirma al reservar"}</p>
@@ -269,12 +278,12 @@ function ProductDialog({ product, cartId, onClose }: Props) {
       </ModalBody>
 
       <ModalFooter>
-        <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+        <Button variant="outline" onClick={onClose}>Cancelar</Button>
         <Button
           variant="primary"
           onClick={() => addMutation.mutate()}
           loading={addMutation.isPending}
-          disabled={(automatico ? cantidad < 1 : resolvedUnits < 1) || isUnavailable}
+          disabled={invalidQuantity || isUnavailable}
         >
           <ShoppingCart size={15} />
           Agregar al carrito
