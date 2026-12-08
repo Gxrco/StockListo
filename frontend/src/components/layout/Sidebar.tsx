@@ -57,9 +57,9 @@ export function Sidebar() {
     return () => media?.removeEventListener("change", closeOnDesktop);
   }, []);
   const navigation = (
-    <aside className="sticky top-0 flex flex-col w-60 h-screen supports-[height:100dvh]:h-dvh shrink-0 bg-[hsl(var(--panel))] border-r border-[hsl(var(--border))] py-5 px-3">
+    <aside className="sticky top-0 flex flex-col w-full lg:w-60 h-screen supports-[height:100dvh]:h-dvh shrink-0 bg-[hsl(var(--panel))] border-r border-[hsl(var(--border))] py-5">
       {/* Logo */}
-      <div className="px-3 mb-7 flex shrink-0 items-center gap-2">
+      <div className="px-6 mb-7 flex shrink-0 items-center gap-2">
         <div className="grid h-8 w-8 place-items-center rounded-[0.65rem] bg-[hsl(var(--primary))] text-white">
           <ShieldCheck size={17} />
         </div>
@@ -67,11 +67,11 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav aria-label="Navegación principal" className="flex-1 min-h-0 overflow-y-auto space-y-6">
+      <nav aria-label="Navegación principal" className="sidebar-nav flex-1 min-h-0 overflow-y-auto space-y-6">
         {NAV_SECTIONS.map((section) => ({ ...section,
           items: section.items.filter((item) => !item.roles || (user && item.roles.includes(user.rol))),
         })).filter((section) => section.items.length > 0).map((section) => (
-          <div key={section.label}>
+          <div key={section.label} className="px-3">
             <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
               {section.label}
             </p>
@@ -110,7 +110,7 @@ export function Sidebar() {
 
       {/* User + Logout */}
       {user && (
-        <div className="shrink-0 border-t border-[hsl(var(--border))] pt-4 px-2">
+        <div className="shrink-0 border-t border-[hsl(var(--border))] pt-4 mx-3 px-2">
           <div className="rounded-card bg-white border border-[hsl(var(--border))] p-3 shadow-[0_8px_24px_rgba(15,23,42,0.05)]">
           <p className="text-xs font-semibold text-gray-800 truncate">{user.nombre}</p>
           <p className="text-[11px] text-gray-400 truncate">{user.email}</p>
@@ -134,10 +134,10 @@ export function Sidebar() {
         <Dialog.Trigger asChild><button aria-label="Abrir menú" type="button" className="rounded-btn p-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11"><Menu size={22} /></button></Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
-          <Dialog.Content className="fixed inset-y-0 left-0 z-50 max-w-[calc(100%-2rem)] overflow-y-auto bg-[hsl(var(--panel))] data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left duration-200 motion-reduce:animate-none">
+          <Dialog.Content className="fixed inset-y-0 left-0 z-50 w-full max-w-none overflow-y-auto bg-[hsl(var(--panel))] data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left duration-200 motion-reduce:animate-none">
             <ModalTitle className="sr-only">Menú principal</ModalTitle>
             <ModalDescription className="sr-only">Navega por las secciones de StockListo.</ModalDescription>
-            <Dialog.Close asChild><button aria-label="Cerrar menú" type="button" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute right-2 top-2 rounded-btn p-2 bg-white"><X size={18} /></button></Dialog.Close>
+            <Dialog.Close asChild><button aria-label="Cerrar menú" type="button" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute right-2 top-2 z-10 rounded-btn p-2 bg-white"><X size={18} /></button></Dialog.Close>
             {navigation}
           </Dialog.Content>
         </Dialog.Portal>

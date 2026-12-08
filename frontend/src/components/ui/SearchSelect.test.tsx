@@ -111,3 +111,61 @@ it("does not let Enter submit a surrounding form while choosing and Escape does 
   await userEvent.keyboard("{Escape}");
   expect(parentKey).not.toHaveBeenCalled();
 });
+
+it("selects a touch option after WebKit blurs the input with a null relatedTarget", async () => {
+  const onChange = vi.fn();
+  render(<SearchSelect {...base} onChange={onChange} fetchPage={async () => ({ items: [first], total: 1 })} />);
+  const input = screen.getByRole("combobox");
+  await userEvent.click(input);
+  const option = await screen.findByRole("option", { name: "Manzana" });
+  expect(option).toHaveAttribute("tabindex", "-1");
+  fireEvent.pointerDown(option, { pointerType: "touch", pointerId: 1 });
+  fireEvent.blur(input, { relatedTarget: null });
+  expect(screen.getByRole("option", { name: "Manzana" })).toBeVisible();
+  fireEvent.pointerUp(option, { pointerType: "touch", pointerId: 1 });
+  fireEvent.click(option);
+  expect(onChange).toHaveBeenCalledOnce();
+  expect(onChange).toHaveBeenCalledWith(first);
+  expect(input).toHaveAttribute("aria-expanded", "false");
+  expect(input).toHaveFocus();
+});
+
+it("does not select on a cancelled touch and still closes when tapping outside", async () => {
+  const onChange = vi.fn();
+  render(<><SearchSelect {...base} onChange={onChange} fetchPage={async () => ({ items: [first], total: 1 })} /><button>Otro</button></>);
+  const input = screen.getByRole("combobox");
+  await userEvent.click(input);
+  const option = await screen.findByRole("option");
+  fireEvent.pointerDown(option, { pointerType: "touch" });
+  fireEvent.pointerCancel(option, { pointerType: "touch" });
+  expect(onChange).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Otro" }));
+  expect(input).toHaveAttribute("aria-expanded", "false");
+});
+
+it("renders actionable empty content and requires a selected option rather than search text", async () => {
+  const create = vi.fn(), submit = vi.fn(event => event.preventDefault());
+  function Picker() {
+    const [value, onChange] = useState<Item | null>(null);
+    return <form onSubmit={submit}><SearchSelect {...base} required value={value} onChange={onChange} debounceMs={0}
+      fetchPage={fetchPage} emptyContent={<button type="button" onClick={create}>Crear nuevo producto</button>} /><button>Guardar</button></form>;
+  }
+  const fetchPage = vi.fn(async (search: string) => ({ items: search ? [] : [first], total: search ? 0 : 1 }));
+  const { container } = render(<Picker />);
+  const input = screen.getByRole("combobox", { name: "Producto" });
+  expect(input).toHaveAttribute("aria-required", "true");
+  expect(container.querySelector("label span")).toHaveAttribute("aria-hidden", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  expect(submit).not.toHaveBeenCalled();
+  await userEvent.type(input, "ausente");
+  await userEvent.click(await screen.findByRole("button", { name: "Crear nuevo producto" }));
+  expect(create).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Sin resultados")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  expect(submit).not.toHaveBeenCalled();
+  await userEvent.click(input);
+  await userEvent.click(await screen.findByRole("option", { name: "Manzana" }));
+  expect(input).toBeValid();
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  expect(submit).toHaveBeenCalledOnce();
+});

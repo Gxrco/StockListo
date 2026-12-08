@@ -54,6 +54,14 @@
 }
 
 @layer components {
+  .sidebar-nav {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground)) transparent;
+  }
+
+  .sidebar-nav::-webkit-scrollbar { width: 6px; }
+  .sidebar-nav::-webkit-scrollbar-thumb { background: hsl(var(--muted-foreground)); border-radius: 999px; }
+
   .app-card {
     @apply bg-white border border-[hsl(var(--border))] rounded-(--radius-card) shadow-[0_10px_30px_rgba(15,23,42,0.035)];
   }

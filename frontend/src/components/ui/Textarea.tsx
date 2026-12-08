@@ -8,7 +8,7 @@ interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ label, error, hint, className, id, rows = 3, value, defaultValue, maxLength, onChange, "aria-describedby": describedBy, ...props }, ref) => {
+  ({ label, error, hint, className, id, required, rows = 3, value, defaultValue, maxLength, onChange, "aria-describedby": describedBy, ...props }, ref) => {
     const generatedId = useId();
     const inputId = id ?? generatedId;
     const [length, setLength] = useState(() => String(defaultValue ?? "").length);
@@ -18,12 +18,14 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
       <div className="space-y-1">
         {label && (
           <label htmlFor={inputId} className="block text-xs font-medium text-gray-700">
-            {label}
+            {label}{required && <span aria-hidden="true" className="text-[hsl(var(--error))]"> *</span>}
           </label>
         )}
         <textarea
           ref={ref}
           id={inputId}
+          required={required}
+          aria-label={label}
           rows={rows}
           value={value}
           defaultValue={defaultValue}

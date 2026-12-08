@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { Modal, ModalBody, ModalFooter, ModalHeader, ModalTitle, ModalDescription } from "./Modal";
+import { Select } from "./Select";
 
 it("wraps all sections in a form, submits from its pinned footer and closes without submitting", async () => {
   const onSubmit = vi.fn(event => event.preventDefault());
@@ -23,6 +24,23 @@ it("wraps all sections in a form, submits from its pinned footer and closes with
   await userEvent.click(screen.getByRole("button", { name: "Cerrar" }));
   expect(onClose).toHaveBeenCalledOnce();
   expect(onSubmit).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a native select enabled and tappable inside the focus-trapped modal", async () => {
+  const changed = vi.fn();
+  render(<Modal open onClose={() => {}}><ModalHeader><ModalTitle>Producto</ModalTitle><ModalDescription>Elige una categoría.</ModalDescription></ModalHeader>
+    <ModalBody><Select label="Categoría" required placeholder="Elegir" options={[{ value: "1", label: "Alimentos" }]} onChange={changed} /></ModalBody>
+  </Modal>);
+  const select = screen.getByRole("combobox", { name: "Categoría" });
+  expect(select).toBeEnabled();
+  expect(select).toBeRequired();
+  const user = userEvent.setup();
+  await user.pointer([{ keys: "[TouchA>]", target: select }, { keys: "[/TouchA]" }]);
+  await user.selectOptions(select, "1");
+  expect(select).toHaveValue("1");
+  expect(select).toHaveFocus();
+  expect(changed).toHaveBeenCalledOnce();
+  expect(screen.getByRole("dialog")).toContainElement(select);
 });
 
 it("leaves existing children unwrapped and keeps modal focus trapped", async () => {
