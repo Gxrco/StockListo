@@ -39,7 +39,7 @@ it("offers write-off only for expired stocked lots", async () => {
   vi.mocked(api.get).mockResolvedValue({ data: [{ ...lot, estadoLote: "VENCIDO" }] });
   render(<QueryClientProvider client={new QueryClient()}><LotPanel product={{ id: "product", nombre: "Producto" }} onClose={() => {}} /></QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Dar de baja" }));
-  expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveValue(-5);
+  expect(screen.getByLabelText("Cantidad (positiva o negativa)")).toHaveValue("-5");
 });
 
 it("shows phone lot cards with stock, expiry and warnings and opens editors in nested dialogs", async () => {
@@ -69,4 +69,14 @@ it("shows phone lot cards with stock, expiry and warnings and opens editors in n
     expect(submit.closest('[class*="safe-area-inset-bottom"]')).not.toBeNull();
     expect(submit.closest(".overflow-y-auto")).toBeNull();
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("uses an editable integer field for a lot adjustment", async () => {
+  role = "ADMIN"; show();
+  fireEvent.click(await screen.findByRole("button", {name:"Ajustar"}));
+  const field = screen.getByLabelText("Cantidad (positiva o negativa)");
+  fireEvent.change(field, {target:{value:""}});
+  expect(field).toHaveValue("");
+  fireEvent.change(field, {target:{value:"-2"}});
+  expect(field).toHaveValue("-2");
 });

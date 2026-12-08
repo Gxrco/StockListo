@@ -30,3 +30,14 @@ it("keeps loaded history on continuation failure and retries with the cursor", a
   expect(get).toHaveBeenCalledWith("/reports/movements?type=INGRESO&limit=50&cursor=next");
   expect(screen.queryByText("Cargar más")).not.toBeInTheDocument();
 });
+
+it("uses DateCell in history on desktop and phone", async () => {
+  useAuthStore.setState({user:{id:"admin", nombre:"Ana", email:"ana@test.dev", rol:"ADMIN"}});
+  vi.spyOn(api, "get").mockResolvedValue({data:[{id:"1", fecha:"2026-12-08T02:30:00Z", tipo:"INGRESO", cantidad:1, saldo:1}], meta:{total:1}});
+  const {container} = render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Ingreso /></MemoryRouter></QueryClientProvider>);
+  const time = await waitFor(() => { const node = container.querySelector("time"); expect(node).not.toBeNull(); return node!; });
+  expect(time).toHaveAttribute("datetime", "2026-12-08T02:30:00Z");
+  expect(time.textContent).toContain("07");
+  fireEvent.focus(time);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(time.title);
+});

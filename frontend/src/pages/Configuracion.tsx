@@ -11,6 +11,7 @@ import { compareDecimal, setDisplayTimeZone } from "@/lib/formatters";
 import { api, ApiError } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/Button";
+import { NumberField } from "@/components/ui/NumberField";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils";
@@ -85,10 +86,12 @@ function Section({
 // ── Setting row ───────────────────────────────────────────────────────────────
 function SettingRow({
   label,
+  required,
   description,
   children,
 }: {
   label: string;
+  required?: boolean;
   description?: string;
   children: React.ReactNode;
 }) {
@@ -96,7 +99,7 @@ function SettingRow({
   return (
     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6 px-5 py-4 border-b border-gray-50 last:border-0">
       <div className="min-w-0">
-        <p id={labelId} className="text-sm font-medium text-gray-800">{label}</p>
+        <p id={labelId} className="text-sm font-medium text-gray-800">{label}{required && <span aria-hidden="true" className="text-[hsl(var(--error))]"> *</span>}</p>
         {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
       </div>
       <div className="shrink-0">{isValidElement(children) ? cloneElement(children as React.ReactElement<{ "aria-labelledby"?: string }>, { "aria-labelledby": labelId }) : children}</div>
@@ -119,16 +122,13 @@ interface SysConfig {
 }
 
 function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patch: Partial<SysConfig>) => void }) {
-  const [dias, setDias] = useState(String(config.diasAnticipacionVencimiento));
+  const [dias, setDias] = useState<number | null>(config.diasAnticipacionVencimiento);
 
-  useEffect(() => setDias(String(config.diasAnticipacionVencimiento)), [config.diasAnticipacionVencimiento]);
+  useEffect(() => setDias(config.diasAnticipacionVencimiento), [config.diasAnticipacionVencimiento]);
 
   function commitDias() {
-    const n = Number(dias);
-    if (Number.isInteger(n) && n >= 1 && n <= 365) {
-      onPatch({ diasAnticipacionVencimiento: n });
-    } else {
-      setDias(String(config.diasAnticipacionVencimiento));
+    if (dias !== null && Number.isInteger(dias) && dias >= 1 && dias <= 365) {
+      onPatch({ diasAnticipacionVencimiento: dias });
     }
   }
 
@@ -157,15 +157,14 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
         />
       </SettingRow>
       <SettingRow
-        label="Días de anticipación — vencimientos"
+        required label="Días de anticipación — vencimientos"
         description="Cuántos días antes del vencimiento se genera la alerta"
       >
-        <input
-          type="number" inputMode="numeric"
+        <NumberField required
           min={1}
           max={365}
           value={dias}
-          onChange={(e) => setDias(e.target.value)}
+          onValueChange={setDias}
           onBlur={commitDias}
           onKeyDown={(e) => e.key === "Enter" && commitDias()}
           className={cn(
@@ -181,21 +180,18 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
 }
 
 function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch: (patch: Partial<SysConfig>) => void }) {
-  const [umbralU, setUmbralU] = useState(String(config.despachoAuthUmbralUnidades));
+  const [umbralU, setUmbralU] = useState<number | null>(config.despachoAuthUmbralUnidades);
   const [umbralM, setUmbralM] = useState(config.despachoAuthUmbralMonto);
 
-  useEffect(() => setUmbralU(String(config.despachoAuthUmbralUnidades)), [config.despachoAuthUmbralUnidades]);
+  useEffect(() => setUmbralU(config.despachoAuthUmbralUnidades), [config.despachoAuthUmbralUnidades]);
   useEffect(() => setUmbralM(config.despachoAuthUmbralMonto), [config.despachoAuthUmbralMonto]);
 
   function commitUmbralU() {
-    const n = Number(umbralU);
-    if (Number.isInteger(n) && n >= 1) onPatch({ despachoAuthUmbralUnidades: n });
-    else setUmbralU(String(config.despachoAuthUmbralUnidades));
+    if (umbralU !== null && Number.isInteger(umbralU) && umbralU >= 1) onPatch({ despachoAuthUmbralUnidades: umbralU });
   }
 
   function commitUmbralM() {
     if (/^\d+(?:\.\d+)?$/.test(umbralM) && compareDecimal(umbralM, "0") >= 0) onPatch({ despachoAuthUmbralMonto: umbralM });
-    else setUmbralM(config.despachoAuthUmbralMonto);
   }
 
   return (
@@ -223,14 +219,13 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
         />
       </SettingRow>
       <SettingRow
-        label="Umbral de unidades para autorización"
+        required label="Umbral de unidades para autorización"
         description="Al alcanzar o superar estas unidades se requiere autorización para todos los roles, ADMIN incluido."
       >
-        <input
-          type="number" inputMode="numeric"
+        <NumberField required
           min={1}
           value={umbralU}
-          onChange={(e) => setUmbralU(e.target.value)}
+          onValueChange={setUmbralU}
           onBlur={commitUmbralU}
           onKeyDown={(e) => e.key === "Enter" && commitUmbralU()}
           className={cn(
@@ -242,15 +237,15 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
         />
       </SettingRow>
       <SettingRow
-        label="Umbral de monto para autorización"
+        required label="Umbral de monto para autorización"
         description="Al alcanzar o superar este monto se requiere autorización para todos los roles, ADMIN incluido."
       >
         <div className="flex items-center gap-1">
           <span className="text-sm text-gray-500">Q</span>
-          <input
+          <Input required
             type="number" inputMode="decimal"
             min={0}
-            step={100}
+            step="any"
             aria-label="Umbral de monto para autorización" value={umbralM}
             onChange={(e) => setUmbralM(e.target.value)}
             onBlur={commitUmbralM}
@@ -372,7 +367,7 @@ function CategoriasSection() {
         <div className="px-5 py-4 bg-gray-50/60 border-b border-gray-100">
           <div className="flex flex-wrap items-end gap-3">
             <Input
-              label="Nombre"
+              required label="Nombre"
               value={addNombre}
               onChange={(e) => setAddNombre(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && saveAdd()}
@@ -380,7 +375,7 @@ function CategoriasSection() {
               className="w-44"
             />
             <Input
-              label="Descripción (opcional)"
+              label="Descripción"
               value={addDesc}
               onChange={(e) => setAddDesc(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && saveAdd()}
@@ -413,7 +408,7 @@ function CategoriasSection() {
             editId === cat.id ? (
               <div key={cat.id} className="flex flex-wrap items-end gap-3 px-5 py-3 bg-gray-50/60">
                 <Input
-                  label="Nombre" value={editNombre}
+                  required label="Nombre" value={editNombre}
                   onChange={(e) => setEditNombre(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && saveEdit()}
                   autoFocus
@@ -588,7 +583,7 @@ function ProveedoresSection() {
         <div className="px-5 py-4 bg-gray-50/60 border-b border-gray-100">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Input
-              label="Nombre *"
+              required label="Nombre"
               value={addForm.nombre}
               onChange={(e) => setAddForm((f) => ({ ...f, nombre: e.target.value }))}
               autoFocus
@@ -638,10 +633,10 @@ function ProveedoresSection() {
             editId === p.id ? (
               <div key={p.id} className="px-5 py-3 bg-gray-50/60">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                  <Input label="Nombre"
+                  <Input required label="Nombre"
                     value={editForm.nombre}
                     onChange={(e) => setEditForm((f) => ({ ...f, nombre: e.target.value }))}
-                    placeholder="Nombre *"
+                    placeholder="Nombre"
                     autoFocus
                     className={cn(inputCls, "w-full")}
                   />
@@ -779,7 +774,7 @@ export default function Configuracion() {
 
       {config && <Section icon={Globe} title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
         <div className="px-5 py-4">
-          <Select label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
+          <Select required label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
             onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
             className="max-w-full sm:max-w-sm" options={[
               ...TIME_ZONES.map(value => ({ value, label: value })),

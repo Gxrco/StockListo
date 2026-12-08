@@ -1,12 +1,13 @@
 import { Title, Description } from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { NumberField } from "@/components/ui/NumberField";
 import { toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import { currency, compareDecimal, decimalDiv, decimalMul, decimalAdd } from "@/lib/formatters";
@@ -91,11 +92,12 @@ async function fetchProducts(search: string, page: number) {
   return { items: result.data, total: result.meta.total };
 }
 
-function Step1({ onSelect, onInvoice, onClose, notice }: {
+function Step1({ producto, onSelect, onInvoice, onClose, notice }: {
+  producto: Product | null;
   onSelect: (p: Product) => void; onInvoice?: () => void; onClose: () => void; notice?: React.ReactNode;
 }) {
   const [creating, setCreating] = useState(false);
-  const [selected, setSelected] = useState<Product | null>(null);
+  const [selected, setSelected] = useState<Product | null>(producto);
   if (creating) return <InlineProduct onSelect={onSelect} onCancel={() => setCreating(false)} notice={notice} />;
   return <>
     <ModalBody className="space-y-4">
@@ -103,14 +105,14 @@ function Step1({ onSelect, onInvoice, onClose, notice }: {
       <h2 className="text-base font-semibold text-gray-800">Buscar producto</h2>
       <p className="text-xs text-gray-500">Selecciona el producto al que deseas agregar un lote</p>
       <SearchSelect
-        label="Producto" placeholder="Nombre o código del producto..." fetchPage={fetchProducts}
+        required label="Producto" placeholder="Nombre o código del producto..." fetchPage={fetchProducts}
         getKey={productKey} getLabel={productLabel} value={selected} onChange={setSelected}
+        emptyContent={<div className="space-y-2"><p>¿No encuentras el producto?</p><Button type="button" variant="outline" onClick={() => setCreating(true)}>Crear nuevo producto</Button></div>}
         renderOption={p => <><p>{p.nombre}</p><p className="text-xs text-gray-500">{p.codigo} · {p.categoria?.nombre ?? "Sin categoría"} · Stock: {p.stockActual ?? "—"}</p></>} />
     </ModalBody>
     <ModalFooter>
       <Button type="button" variant="ghost" onClick={onClose}>Cancelar</Button>
       {onInvoice && <Button type="button" variant="ghost" onClick={onInvoice}>Volver a la factura</Button>}
-        <Button type="button" variant="outline" onClick={() => setCreating(true)}>Crear producto</Button>
         <Button type="button" disabled={!selected} onClick={() => { if (selected) onSelect(selected); }}>Continuar</Button>
     </ModalFooter>
   </>;
@@ -135,6 +137,7 @@ function Step2({
 }) {
   const {
     register,
+    control,
     handleSubmit,
     getValues,
     formState: { errors },
@@ -152,23 +155,16 @@ function Step2({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Input
+        <Controller name="cantidadCajas" control={control} render={({ field }) => <NumberField
           label={`Cantidad (${producto.unidadBase === "caja" ? "cajas" : "cajas / unidades"})`}
-          type="number" inputMode="numeric"
-          min={1}
-          placeholder="10"
-          error={errors.cantidadCajas?.message}
-          {...register("cantidadCajas")}
-        />
-        <Input
+          required min={1} placeholder="10" error={errors.cantidadCajas?.message}
+          name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value ?? null} onValueChange={field.onChange}
+        />} />
+        <Controller name="unidadesPorCaja" control={control} render={({ field }) => <NumberField
           label={`Unidades por ${producto.unidadBase === "caja" ? "caja" : "presentación"}`}
-          type="number" inputMode="numeric"
-          min={1}
-          placeholder="25"
-          error={errors.unidadesPorCaja?.message}
-          hint="Ej: 1 si se ingresa por unidad"
-          {...register("unidadesPorCaja")}
-        />
+          required min={1} placeholder="25" error={errors.unidadesPorCaja?.message} hint="Ej: 1 si se ingresa por unidad"
+          name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value ?? null} onValueChange={field.onChange}
+        />} />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -179,7 +175,7 @@ function Step2({
           {...register("fechaVencimiento")}
         />
         <Input
-          label="Descripción (opcional)"
+          label="Descripción"
           maxLength={255}
           placeholder="Notas del lote..."
           {...register("descripcion")}
@@ -269,7 +265,7 @@ function Step3({
       {costMode === "total" ? (
         <Input
           label="Costo total del lote (Q)"
-          type="number" inputMode="decimal"
+          required type="number" inputMode="decimal"
           step="any"
           min="0"
           placeholder="500.00"
@@ -279,7 +275,7 @@ function Step3({
       ) : (
         <Input
           label="Costo por unidad (Q)"
-          type="number" inputMode="decimal"
+          required type="number" inputMode="decimal"
           step="any"
           min="0"
           placeholder="20.00"
@@ -325,6 +321,7 @@ function lineTotal(line: CompleteLine) {
 function InlineProduct({ onSelect, onCancel, notice }: { onSelect: (p: Product) => void; onCancel: () => void; notice?: React.ReactNode }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
+  const [stockMinimo, setStockMinimo] = useState<number | null>(0);
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["categories"], queryFn: () => api.get<Envelope<{id: string; nombre: string}[]>>("/categories"),
   });
@@ -351,7 +348,7 @@ function InlineProduct({ onSelect, onCancel, notice }: { onSelect: (p: Product) 
       options={(data?.data ?? []).map(c => ({value:c.id, label:c.nombre}))} />}
     {isError && <Button type="button" onClick={() => void refetch()}>Reintentar categorías</Button>}
     <Input label="Unidad base" name="unidadBase" defaultValue="unidad" required />
-    <Input label="Stock mínimo" name="stockMinimo" type="number" inputMode="numeric" min={0} step={1} defaultValue={0} required />
+    <NumberField label="Stock mínimo" name="stockMinimo" min={0} value={stockMinimo} onValueChange={setStockMinimo} required />
     {error && <p role="alert">{error}</p>}
     {mutation.isPending && <p role="status">Creando producto…</p>}
     </form>
@@ -451,7 +448,7 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
       </ModalHeader>
 
         {step === 0 && (
-          <Step1 notice={correctionNotice} onClose={handleClose} onInvoice={returnToInvoice}
+          <Step1 producto={wizard.producto} notice={correctionNotice} onClose={handleClose} onInvoice={returnToInvoice}
             onSelect={(p) => {
               setWizard((w) => ({ ...w, producto: p }));
               setStep(1);
@@ -508,7 +505,7 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
             </div>},
           ]} />
           <p className="text-right text-sm font-semibold">Total factura: {currency(lines.reduce((sum,l) => decimalAdd(sum, lineTotal(l)), "0"))}</p>
-          {correction && <Input label="Comentario de la corrección (opcional)" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
+          {correction && <Input label="Comentario de la corrección" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
           </ModalBody>
           <ModalFooter>
             <Button variant="ghost" disabled={lines.length >= 100 || mutation.isPending} onClick={() => {setWizard({producto:null, step2:null, step3:null}); setStep(0);}}>Agregar línea</Button>
