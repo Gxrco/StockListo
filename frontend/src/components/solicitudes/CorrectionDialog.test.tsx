@@ -137,8 +137,9 @@ it("shows return events without selecting them and diffs v2 against v1", () => {
   expect(screen.getByText("Devuelta para corrección")).toBeInTheDocument();
   expect(screen.getByText("Ana")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Versión -1/ })).not.toBeInTheDocument();
-  expect(screen.getByText(/Respecto a versión 1: 0 agregadas, 0 eliminadas, 1 modificadas/)).toBeInTheDocument();
-  expect(screen.getByText("Unidades: 20 → 4")).toBeInTheDocument();
+  expect(screen.getByText("Cantidad modificada (1)")).toBeInTheDocument();
+  expect(screen.getByText(/: 20 → 4 uds\.$/)).toBeInTheDocument();
+  expect(screen.queryByText(/agregados|eliminados|Sin comentario/)).not.toBeInTheDocument();
 });
 
 
@@ -171,8 +172,8 @@ it("renders request lines and version changes as phone cards retaining presentat
     expect(cards.children[0]).toHaveTextContent("2099-12-01");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     const history = screen.getByRole("region", {name:"Historial de versiones"});
-    expect(within(history).getByText("Unidades: 20 → 4").closest("li")).toHaveClass("rounded-card", "border", "md:border-0");
-    expect(within(history).getAllByText("2099-12-01")).toHaveLength(2);
-    expect(within(history).getByText("9.13", {exact:false})).toBeInTheDocument();
+    expect(within(history).getByText("Cantidad modificada (1)")).toBeInTheDocument();
+    expect(within(history).getByText(/: 20 → 4 uds\.$/)).toBeInTheDocument();
+    expect(within(history).queryByText(/2099-12-01|Presentación|Costo total/)).not.toBeInTheDocument();
   } finally { vi.unstubAllGlobals(); }
 });

@@ -385,7 +385,9 @@ N+1, `version_actual = N+1`, back to `PENDIENTE`, inbox alert re-opened. Approva
 executes `version_actual`. Expiry also closes `DEVUELTA` requests. UI: "Devolver para
 corrección" in Alertas; "Corregir" in Mis solicitudes / Solicitudes opens the matching
 editor prefilled (wizard review step, `DispatchRequestEditor`, adjustment form); the
-drawer timeline shows what changed per version (`diffLineas`).
+drawer timeline shows only what changed per version (`changelog.ts`: products added / removed,
+units changed, typed fields changed, comment added — compared per product, because dispatch lots
+are re-resolved on every version).
 
 **Stale lots at approval.** `DispatchService.preview_payload(payload)` re-resolves a
 dispatch request against current stock without writing (`lines[]` with
@@ -490,7 +492,7 @@ frontend/src/
 ├── components/
 │   ├── ingress/    IngressWizardDialog (lines: producto → lote → costos, then a review
 │   │               step for the whole invoice; inline product creation)
-│   ├── solicitudes/ SolicitudDrawer, VersionTimeline, diffLineas (line diff between versions)
+│   ├── solicitudes/ SolicitudDrawer, VersionTimeline, changelog (per-product changes between versions)
 │   ├── inventory/  LotPanel (per-product lots; ADMIN edits metadata / (de)activates)
 │   ├── dispatch/   ProductDispatchDialog, CartDrawer
 │   ├── layout/     AppLayout (persistent sidebar ≥ lg; top bar + nav drawer < lg),

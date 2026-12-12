@@ -95,7 +95,7 @@ it("selects version lines, shows authors and comments, and closes with Escape re
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByText("Producto corregido")).toBeInTheDocument();
   expect(within(dialog).getByText("Cantidad corregida")).toBeInTheDocument();
-  expect(within(dialog).getByText(/1 modificadas/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/modificad[oa]s? \(1\)/)).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "Versión 2" })).toHaveAttribute("aria-pressed", "true");
   await user.click(within(dialog).getByRole("button", { name: "Versión 1" }));
   expect(within(dialog).getByText("Producto original")).toBeInTheDocument();
