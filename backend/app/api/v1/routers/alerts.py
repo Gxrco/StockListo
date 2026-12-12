@@ -362,7 +362,7 @@ async def cancel_request(
             from app.services.dispatch_service import DispatchService
 
             await DispatchService(uow).reject_from_payload(
-                await uow.solicitudes.payload_for_alert(alerta.id)
+                await uow.solicitudes.payload_for_alert(alerta.id), "CANCELADO"
             )
         await uow.commit()
         return {"data": {"alertaId": str(alert_id), "estado": "CANCELADA"}}

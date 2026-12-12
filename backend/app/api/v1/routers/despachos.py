@@ -18,7 +18,7 @@ DispatchReader = Annotated[CurrentUser, Depends(require_role("ADMIN", "OPERATOR"
 @router.get("")
 async def list_despachos(
     current_user: DispatchReader,
-    estado: Literal["EJECUTADO", "PENDIENTE", "RECHAZADO"] | None = None,
+    estado: Literal["EJECUTADO", "PENDIENTE", "RECHAZADO", "CANCELADO", "VENCIDO"] | None = None,
     desde: date | None = None,
     hasta: date | None = None,
     page: int = Query(1, ge=1),

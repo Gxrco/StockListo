@@ -132,7 +132,7 @@ dcl exec api alembic downgrade -1
 
 Chain: `0001` → `0002` → `0003` (update_admin_email) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` → `0008_despachos` →
-`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria`. Filenames and revision ids agree. Next free number is `0013`. `alembic/env.py` honours
+`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria` → `0013_despacho_cierre`. Filenames and revision ids agree. Next free number is `0014`. `alembic/env.py` honours
 an override URL (`ALEMBIC_DATABASE_URL` / a programmatically set `sqlalchemy.url`) so the
 test harness can migrate the test database; the `migrate` service and CLI still use
 `settings.DATABASE_URL`.
@@ -243,7 +243,7 @@ contention must lock in the same order.
   - Resolution: `id_usuario_resolutor`, `fecha_resolucion`, `motivo_resolucion`
     (migration `0006`), written atomically when a request is approved or rejected.
 - **Despacho** (`despachos`, migration `0008`) — the dispatch note: `numero` (identity,
-  unique), `estado` `EJECUTADO | PENDIENTE | RECHAZADO`, `id_usuario`,
+  unique), `estado` `EJECUTADO | PENDIENTE | RECHAZADO | CANCELADO | VENCIDO`, `id_usuario`,
   `id_usuario_autoriza`, `destino`, `observaciones`, `total_unidades`, `total_costo`,
   `id_alerta` (unique, links a queued note to its request), `created_at`,
   `fecha_ejecucion`. **DespachoLinea** (`despacho_lineas`): producto, lote, `cantidad`
@@ -404,7 +404,8 @@ totals, requester, waiting time, lines that would go under minimum, and the prev
 The daily `request_expiry` task closes requests older than `REQUEST_EXPIRY_DAYS`
 (default 7) as `VENCIDA` (resolver NULL, motivo "Vencida automáticamente"). Cancel and
 expiry use the same conditional claim and turn a linked `PENDIENTE` dispatch note
-`RECHAZADO`. Resolved requests are archived and not counted as unread. Requests are
+`CANCELADO` / `VENCIDO` (only an admin rejection makes it `RECHAZADO`; migration `0013`
+re-labelled the notes closed the old way). Resolved requests are archived and not counted as unread. Requests are
 reviewed in **Solicitudes**: a request alert in Alertas only offers "Revisar solicitud",
 which opens `/solicitudes?id=<solicitudId>`; that full-screen panel shows the detail and,
 for an ADMIN on a `PENDIENTE` request, Aprobar (after the preview's changes), Rechazar
@@ -685,7 +686,7 @@ the guards), an inactive account is logged out.
 
 ## Backend — pytest (`backend/tests/`)
 
-451 tests (2026-12-12) in `api/` (one file per router area, RBAC matrix, list paging),
+452 tests (2026-12-12) in `api/` (one file per router area, RBAC matrix, list paging),
 `services/` (ingress, dispatch, lot selection, approval, adjustments, lock order),
 `repositories/`, `core/` (policy), `tasks/` (alert evaluations, expiry), `migrations/`
 (the `0010` JSON → tables conversion) and `test_harness.py`. No markers, no skips.

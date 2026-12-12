@@ -12,6 +12,8 @@ export const despachoEstados = {
   EJECUTADO: { variant: "success", label: "Ejecutado" },
   PENDIENTE: { variant: "warning", label: "Pendiente" },
   RECHAZADO: { variant: "critical", label: "Rechazado" },
+  CANCELADO: { variant: "neutral", label: "Cancelado" },
+  VENCIDO: { variant: "neutral", label: "Vencido" },
 } as const;
 
 export interface DespachoHeader {
@@ -45,6 +47,7 @@ export default function Despachos() {
       <Select label="Estado" value={estado} onChange={e => { setEstado(e.target.value); setPage(1); }} options={[
         { value: "", label: "Todos" }, { value: "EJECUTADO", label: "Ejecutado" },
         { value: "PENDIENTE", label: "Pendiente" }, { value: "RECHAZADO", label: "Rechazado" },
+        { value: "CANCELADO", label: "Cancelado" }, { value: "VENCIDO", label: "Vencido" },
       ]} />
       <label className="text-sm">Desde<input aria-label="Desde" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm block border rounded-btn p-2" type="date" value={desde} onChange={e => { setDesde(e.target.value); setPage(1); }} /></label>
       <label className="text-sm">Hasta<input aria-label="Hasta" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm block border rounded-btn p-2" type="date" value={hasta} onChange={e => { setHasta(e.target.value); setPage(1); }} /></label>

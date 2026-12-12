@@ -21,6 +21,16 @@ interface DespachoLinea extends LotLabelData {
   cantidadDevuelta: number; cantidadRetornable: number;
   cantidad: number; unidadPresentacion: string; cantidadPresentacion: number; costoUnitario: string;
 }
+function authorizationText(note: Pick<DespachoHeader, "estado" | "autorizo">): string {
+  switch (note.estado) {
+    case "PENDIENTE": return "Pendiente de autorización";
+    case "RECHAZADO": return `Rechazado${note.autorizo ? ` por ${note.autorizo}` : ""}`;
+    case "CANCELADO": return "No aplica: el solicitante canceló la solicitud";
+    case "VENCIDO": return "No aplica: la solicitud venció sin autorización";
+    default: return note.autorizo ?? "Ejecución directa (sin autorización requerida)";
+  }
+}
+
 export default function DespachoDetalle() {
   const { id } = useParams();
   const phone = usePhoneLayout();
@@ -76,7 +86,7 @@ export default function DespachoDetalle() {
       <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</dd></div>
       <div><dt>Fecha de solicitud</dt><dd>{formatDateTime(note.createdAt)}</dd></div>
       <div><dt>Solicitante</dt><dd>{note.solicitante}</dd></div>
-      <div><dt>Autorizó</dt><dd>{note.estado === "PENDIENTE" ? "Pendiente de autorización" : note.estado === "RECHAZADO" ? `Rechazado${note.autorizo ? ` por ${note.autorizo}` : ""}` : note.autorizo ?? "Ejecución directa (sin autorización requerida)"}</dd></div>
+      <div><dt>Autorizó</dt><dd>{authorizationText(note)}</dd></div>
       <div><dt>Destino</dt><dd>{note.destino || "Sin especificar"}</dd></div>
       <div><dt>Fecha de ejecución</dt><dd>{note.fechaEjecucion ? formatDateTime(note.fechaEjecucion) : "Sin ejecutar"}</dd></div>
     </dl>
