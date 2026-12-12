@@ -685,13 +685,17 @@ class DispatchService:
             today=today,
         )
 
-    async def reject_from_payload(self, payload: dict) -> None:
-        """Mark the linked note rejected inside the alert router's transaction."""
+    async def reject_from_payload(self, payload: dict, estado: str = "RECHAZADO") -> None:
+        """Close the linked pending note inside the caller's transaction.
+
+        ``estado`` mirrors why the request closed: RECHAZADO (an admin rejected it),
+        CANCELADO (the requester cancelled it) or VENCIDO (it expired unattended).
+        """
         despacho = await self.uow.despachos.for_payload(payload)
         if despacho is not None:
             if despacho.estado != "PENDIENTE":
                 raise conflict("Este despacho ya fue procesado.")
-            despacho.estado = "RECHAZADO"
+            despacho.estado = estado
             await self.uow.session.flush()
 
     async def _execute_dispatch(

@@ -357,7 +357,7 @@ async def test_expiry_includes_returned_and_preserves_event(
     assert request.estado == "VENCIDA" and request.id_usuario_resolutor is None
     assert request.fecha_resolucion is not None
     assert uow.solicitudes.return_comment(request) == "Revisar destino"
-    assert (await uow.despachos.get(request.id_despacho)).estado == "RECHAZADO"
+    assert (await uow.despachos.get(request.id_despacho)).estado == "VENCIDO"
     as_user(operator_user)
     assert (
         await client.post(f"/api/v1/solicitudes/{request_id}/versiones", json={"lineas": []})

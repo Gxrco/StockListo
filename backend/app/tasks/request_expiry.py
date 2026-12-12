@@ -23,6 +23,6 @@ async def run_request_expiry() -> None:
                 continue
             if request.tipo == "DESPACHO_PENDIENTE":
                 await DispatchService(uow).reject_from_payload(
-                    await uow.solicitudes.payload_for_alert(request.id)
+                    await uow.solicitudes.payload_for_alert(request.id), "VENCIDO"
                 )
         await uow.commit()

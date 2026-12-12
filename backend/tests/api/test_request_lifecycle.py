@@ -154,7 +154,7 @@ async def test_cancel_author_pending_only_and_archived(
     assert canonical.fecha_resolucion == request.fecha_resolucion
     if note:
         await uow.session.refresh(note)
-        assert note.estado == "RECHAZADO"
+        assert note.estado == "CANCELADO"
     mine = (await client.get("/api/v1/alerts/mine")).json()["data"]
     assert next(r for r in mine if r["id"] == str(request.id))["archivada"]
     as_user(admin_user)
@@ -185,7 +185,7 @@ async def test_expiry_async_body_closes_old_pending_only(uow, operator_user, req
     canonical = await uow.solicitudes.for_alert(old.id)
     assert canonical.estado == old.estado and canonical.fecha_resolucion == old.fecha_resolucion
     assert canonical.id_usuario_resolutor is None
-    assert note.estado == "RECHAZADO"
+    assert note.estado == "VENCIDO"
     assert fresh.estado == "PENDIENTE"
     assert resolved.estado == "APROBADA"
     await run_request_expiry()

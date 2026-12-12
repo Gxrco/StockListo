@@ -100,3 +100,15 @@ it("sets and restores the dispatch PDF filename in the business time zone", asyn
   unmount();
   expect(document.title).toBe("StockListo anterior");
 });
+
+it.each([
+  ["CANCELADO", "Cancelado", "No aplica: el solicitante canceló la solicitud"],
+  ["VENCIDO", "Vencido", "No aplica: la solicitud venció sin autorización"],
+  ["RECHAZADO", "Rechazado", "Rechazado por Luis"],
+])("labels a %s note by why it closed", async (estado, chip, autorizo) => {
+  vi.mocked(api.get).mockResolvedValue({ data: { id: "note", numero: 5, estado, solicitante: "Olga", autorizo: "Luis", destino: "Lab", totalUnidades: 1, totalCosto: "0", createdAt: "2026-12-12T12:00:00Z", lineas: [] } });
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/despachos/note"]}><Routes><Route path="/despachos/:id" element={<DespachoDetalle />} /></Routes></MemoryRouter></QueryClientProvider>);
+  await screen.findByRole("heading", { name: "Nota de despacho #5" });
+  expect(screen.getByText(chip, { selector: "span" })).toBeInTheDocument();
+  expect(screen.getByText(autorizo)).toBeInTheDocument();
+});
