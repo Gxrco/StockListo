@@ -460,7 +460,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 | | `GET /export?format=csv\|xlsx` (same filters, every row) | ADMIN |
 | | `POST /{id}/versiones` — corrected version of a `DEVUELTA` request | the requester |
 | `/api/v1/dispatch-carts` | `POST`, `GET/DELETE /{id}`, `POST /{id}/items`, `DELETE /{id}/items/{line}`, `POST /{id}/checkout` | ADMIN + OPERATOR; cart owner or ADMIN only |
-| `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`), `GET /products/{id}/export?format=csv\|xlsx[&from&to]` (every row, readable Lote + trailing Lote ID) | any role |
+| `/api/v1/kardex` | `GET /products/{id}` (`limit` ≤ 200, `cursor`; `meta.nextCursor`), `GET /products/{id}/export?format=csv\|xlsx[&from&to][&columns=…]` (every row; `columns` picks from fecha, tipo, referencia, lote, usuario, autorizo, cantidad, saldo, costo — fecha/cantidad/saldo always, unknown → 422; signed `Cantidad`, Spanish headers, trailing Lote ID only with lote) | any role |
 | `/api/v1/reports` | `GET /stock`, `/movements`, `/expiry`, `/valuation` (optional `limit`/`cursor`; defaults keep the old page sizes — 500, valuation 1,000 — but `meta.nextCursor` is **always** present, null when complete; valuation's `totalValuacion` is aggregated over the whole matching set, not the page), `/dashboard`, `GET /{report}/export?format=csv\|xlsx` (every row) | ADMIN |
 | | `GET /my-dashboard` — low stock and expiring lots for everyone; today's movements and the caller's request counts and latest five for ADMIN/OPERATOR | any role |
 | `/api/v1/alerts` | `GET /mine` — the caller's own requests, cursor-paginated | any role |
@@ -527,7 +527,8 @@ first) for anything new. Since 2026-12-08 also: `<NumberField>` for integer quan
 costs stay decimal-string `<Input inputMode="decimal">`), `<ExportMenu>` (one "Exportar"
 button, formats inside), `<ActionMenu>` ("⋯" row actions), `<DateCell>` (day, full
 date-time on hover/focus), `<SegmentedControl>` (Tabla/Tarjetas, Básico/Avanzado,
-Automático/Manual), `<Switch>` (on/off, e.g. "Mis solicitudes"), `<InfoTip>`, and
+Automático/Manual), `<Switch>` (on/off, e.g. "Mis solicitudes"), `<InfoTip>`, `<ColumnPicker>` (Kardex "Columnas", stored in `localStorage`
+`stocklisto-kardex-columns`, drives the print view `?cols=` and the export `columns`), and
 `<SidePanel>` (right-anchored drawer with pinned footer — used to register a return from the
 dispatch note's Devoluciones table; transactional side forms go there, never inline). Passing `required` to `Input`,
 `Select`, `Textarea`, `SearchSelect` or `NumberField` draws the red asterisk; labels never
@@ -666,6 +667,11 @@ the guards), an inactive account is logged out.
   the platform zone (`setDisplayTimeZone`, fed from `/auth/me`), `todayIso()` is the business
   date, and a bare `YYYY-MM-DD` is still a calendar date — never `new Date("2027-01-13")`.
   Lists show the day with `<DateCell>` (full date-time on hover/focus).
+- **Export names**: every file download is `stocklisto_<recurso>[_<id>]_<AAAA-MM-DD>_<HHMMSS>.<ext>`
+  in the business zone, built by `core/clock.export_filename` and sent in `Content-Disposition`;
+  the frontend saves through `lib/download.ts`, which honours that header. Printable pages
+  (Kardex, dispatch note) set `document.title` to the same pattern so "Guardar como PDF" names
+  the file, and restore it on unmount.
 - **Money is `Decimal`/`Numeric(14,4)` in Python and a string on the wire.** Do not let a
   cost become a JS `number`. `lib/formatters.ts` provides the tools: `currency(value)`
   formats a decimal string without a float, and `decimalAdd`, `decimalMul`,
@@ -677,7 +683,7 @@ the guards), an inactive account is logged out.
 
 ## Backend — pytest (`backend/tests/`)
 
-442 tests (2026-12-08) in `api/` (one file per router area, RBAC matrix, list paging),
+451 tests (2026-12-12) in `api/` (one file per router area, RBAC matrix, list paging),
 `services/` (ingress, dispatch, lot selection, approval, adjustments, lock order),
 `repositories/`, `core/` (policy), `tasks/` (alert evaluations, expiry), `migrations/`
 (the `0010` JSON → tables conversion) and `test_harness.py`. No markers, no skips.
