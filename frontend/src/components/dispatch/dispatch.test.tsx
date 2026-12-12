@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -234,13 +234,35 @@ it.each([true, false])("shows where to find the record when reviewing later (que
   expect(screen.queryByText("El carrito está vacío")).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Carrito de despacho" })).not.toBeInTheDocument();
   fireEvent.click(later);
-  expect(screen.getByText(queued ? "Puedes consultarla en Solicitudes" : "Puedes consultarla en Notas de despacho")).toBeInTheDocument();
+  expect(screen.getByText(queued ? /Síguelo en Solicitudes/ : /Encuéntrala cuando la necesites en Notas de despacho/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Revisar" })).not.toBeInTheDocument();
-  const reminder = screen.getByRole("dialog", { name: "Constancia de despacho" });
+  const reminder = screen.getByRole("dialog", { name: "Tu constancia queda guardada" });
+  expect(within(reminder).getByRole("checkbox", { name: "No volver a mostrar" })).not.toBeChecked();
   expect(reminder).toHaveClass("max-w-md", "top-1/2");
   expect(within(reminder).getAllByRole("button")).toHaveLength(1);
   await waitFor(() => expect(screen.getByRole("button", { name: "Entendido" })).toHaveFocus());
   fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
-  expect(screen.queryByText("Constancia de despacho")).not.toBeInTheDocument();
+  expect(screen.queryByText("Tu constancia queda guardada")).not.toBeInTheDocument();
   expect(screen.getByTestId("location")).toHaveTextContent("/");
+  expect(localStorage.getItem("stocklisto-hide-dispatch-reminder")).toBeNull();
+});
+
+it("skips the reminder after the user ticks \"No volver a mostrar\"", async () => {
+  localStorage.removeItem("stocklisto-hide-dispatch-reminder");
+  vi.mocked(api.post).mockResolvedValue({ data: { requiresAuthorization: false, despachoId: "note", solicitudId: null } });
+  const checkout = async () => {
+    act(() => useCartStore.setState({ cartId: "cart", items: [item] }));
+    fireEvent.change(await screen.findByLabelText("Destino"), { target: { value: "Bodega" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar despacho" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ver más tarde" }));
+  };
+  const { rerender } = render(<CartDrawer open onClose={vi.fn()} />, { wrapper });
+  await checkout();
+  fireEvent.click(screen.getByRole("checkbox", { name: "No volver a mostrar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+  expect(localStorage.getItem("stocklisto-hide-dispatch-reminder")).toBe("1");
+  rerender(<CartDrawer open onClose={vi.fn()} />);
+  await checkout();
+  expect(screen.queryByRole("dialog", { name: "Tu constancia queda guardada" })).not.toBeInTheDocument();
+  localStorage.removeItem("stocklisto-hide-dispatch-reminder");
 });

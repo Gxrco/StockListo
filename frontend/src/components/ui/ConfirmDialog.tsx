@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "./Button";
 
@@ -13,9 +13,10 @@ export interface ConfirmDialogProps {
   hideCancel?: boolean;
   destructive?: boolean;
   loading?: boolean;
+  children?: ReactNode;
 }
 
-export function ConfirmDialog({ open, onClose, onConfirm, title, description, confirmLabel = "Confirmar", cancelLabel = "Cancelar", hideCancel = false, destructive = false, loading = false }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, onClose, onConfirm, title, description, confirmLabel = "Confirmar", cancelLabel = "Cancelar", hideCancel = false, destructive = false, loading = false, children }: ConfirmDialogProps) {
   const cancelId = useId();
   const confirmId = useId();
   return <Dialog.Root open={open} onOpenChange={value => { if (!value && !loading) onClose(); }}>
@@ -24,6 +25,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
       <Dialog.Content onOpenAutoFocus={event => { event.preventDefault(); document.getElementById(hideCancel ? confirmId : cancelId)?.focus(); }} className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card bg-white p-6 shadow-xl data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none">
         <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
         <Dialog.Description className="mt-3 text-sm text-gray-600">{description}</Dialog.Description>
+        {children}
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           {!hideCancel && <Button id={cancelId} variant="outline" disabled={loading} onClick={onClose}>{cancelLabel}</Button>}
           <Button id={confirmId} variant={destructive ? "destructive" : "primary"} loading={loading} onClick={onConfirm}>{confirmLabel}</Button>
