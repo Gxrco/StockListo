@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
+import { exportFilename } from "@/lib/download";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
@@ -27,6 +28,13 @@ export default function DespachoDetalle() {
   const role = useAuthStore(s => s.user?.rol);
   const writer = role === "ADMIN" || role === "OPERATOR";
   const query = useQuery({ queryKey: ["despachos", id], queryFn: () => api.get<{ data: DespachoHeader & { autoaprobada: boolean; lineas: DespachoLinea[] } }>(`/despachos/${id}`) });
+  const numero = query.data?.data.numero;
+  useEffect(() => {
+    if (numero == null) return;
+    const previous = document.title;
+    document.title = exportFilename("nota-despacho", String(numero));
+    return () => { document.title = previous; };
+  }, [numero]);
   const productIds = [...new Set((query.data?.data.lineas ?? []).map(line => line.productoId).filter(Boolean))];
   const products = useQueries({ queries: productIds.map(productId => ({
     queryKey: ["products", productId],
@@ -55,7 +63,7 @@ export default function DespachoDetalle() {
       #dispatch-note table { width: 100%; font-size: 10pt; }
       #dispatch-note thead { display: table-header-group; }
       #dispatch-note tr { break-inside: avoid; }
-      html, body, #root, #root > div, main { height: auto !important; overflow: visible !important; }
+      html, body, #root, #root > div, main { height: auto !important; overflow: visible !important; background: white !important; }
       @page { margin: 15mm; }
     }`}</style>
     <div className="no-print flex flex-wrap gap-4 items-center"><Link to="/despachos" className="underline pointer-coarse:min-h-11 content-center">Volver a despachos</Link><Button onClick={() => window.print()}>Imprimir</Button></div>

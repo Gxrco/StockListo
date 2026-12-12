@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from pydantic import ConfigDict, Field, ValidationError
 
-from app.core.clock import export_timestamp, load_business_tz
+from app.core.clock import export_disposition, export_filename, export_timestamp, load_business_tz
 from app.core.problems import conflict, forbidden, not_found, validation_error
 from app.core.security import CurrentUser, require_role
 from app.db.uow import AsyncUnitOfWork
@@ -146,6 +146,10 @@ async def export_requests(
     if desde and hasta and desde > hasta:
         raise validation_error("desde debe ser anterior o igual a hasta.")
 
+    async with AsyncUnitOfWork() as uow:
+        tz = await load_business_tz(uow.session)
+    attachment = {"Content-Disposition": export_disposition(export_filename("solicitudes", tz, ext=format))}
+
     def csv_row(values: list) -> str:
         buffer = io.StringIO(newline="")
         csv.writer(buffer).writerow(values)
@@ -178,7 +182,6 @@ async def export_requests(
 
     async def export_rows() -> AsyncIterator[list]:
         async with AsyncUnitOfWork() as uow:
-            tz = await load_business_tz(uow.session)
             page = 1
             while True:
                 rows, total = await uow.solicitudes.page(
@@ -241,7 +244,7 @@ async def export_requests(
         return StreamingResponse(
             output,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": 'attachment; filename="solicitudes.xlsx"'},
+            headers=attachment,
         )
 
     async def content() -> AsyncIterator[str]:
@@ -252,7 +255,7 @@ async def export_requests(
     return StreamingResponse(
         content(),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="solicitudes.csv"'},
+        headers=attachment,
     )
 
 

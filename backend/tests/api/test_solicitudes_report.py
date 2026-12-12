@@ -12,6 +12,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from openpyxl import load_workbook
 
+import app.core.clock as clock
 from app.api.v1.routers import solicitudes
 from app.core.security import CurrentUser, get_current_user
 from app.main import app
@@ -36,6 +37,12 @@ def report_session():
 
 @pytest.fixture
 def report_repo(monkeypatch, report_session):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz: ZoneInfo | None = None) -> datetime:
+            return datetime(2026, 12, 13, 5, 30, 45, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(clock, "datetime", FrozenDateTime)
     supplier_id = uuid.uuid4()
     row = SimpleNamespace(
         id_proveedor=supplier_id,
@@ -103,7 +110,10 @@ async def test_csv_matches_filters_and_preserves_exact_money(report_client, repo
     )
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
-    assert response.headers["content-disposition"] == 'attachment; filename="solicitudes.csv"'
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="stocklisto_solicitudes_2026-12-13_053045.csv"; '
+        "filename*=UTF-8''stocklisto_solicitudes_2026-12-13_053045.csv"
+    )
     rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
     assert len(rows) == 2
     assert rows[1] == [
@@ -163,6 +173,7 @@ async def test_csv_uses_same_configured_zone_for_filters_and_timestamps(
         "/api/v1/solicitudes/export?desde=2026-12-08&hasta=2026-12-08"
     )
     assert response.status_code == 200
+    assert "stocklisto_solicitudes_2026-12-12_233045.csv" in response.headers["content-disposition"]
     rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
     assert rows[0]["Creada"] == rows[0]["Resuelta"] == "2026-12-08T23:30:00-06:00"
     assert repo.page.await_args.kwargs["tz"] == ZoneInfo("America/Guatemala")
@@ -226,7 +237,10 @@ async def test_xlsx_matches_csv_columns_every_row_and_exact_values(report_client
         "/api/v1/solicitudes/export?format=xlsx&numeroFactura=F-33"
     )
     assert response.status_code == 200
-    assert response.headers["content-disposition"] == 'attachment; filename="solicitudes.xlsx"'
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="stocklisto_solicitudes_2026-12-13_053045.xlsx"; '
+        "filename*=UTF-8''stocklisto_solicitudes_2026-12-13_053045.xlsx"
+    )
     assert response.headers["content-type"] == (
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )

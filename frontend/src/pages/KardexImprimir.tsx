@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
-import { currency, formatDate, formatDateTime, formatTime, lotLabel, type LotLabelData } from "@/lib/formatters";
+import { currency, formatDate, formatDateTime, fileTimestamp, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { useAuthStore } from "@/stores/authStore";
+import { exportFilename } from "@/lib/download";
+import { ColumnPicker, kardexColumns, normalizeKardexColumns, saveKardexColumns, type KardexColumn } from "@/components/ui/ColumnPicker";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { KardexMovement, KardexPage } from "./Kardex";
@@ -15,25 +17,31 @@ interface Producto {
 
 type ReportLot = Omit<LotLabelData, "loteId"> & { id: string };
 
-const movementColumns: { id: string; header: string; cell: (row: KardexMovement, lots: Map<string, ReportLot>) => ReactNode }[] = [
-  { id: "fecha", header: "Fecha", cell: row => <time dateTime={row.fecha_movimiento}>{formatDate(row.fecha_movimiento)} {formatTime(row.fecha_movimiento)}</time> },
-  { id: "tipo", header: "Tipo", cell: row => <span className={`movement-type type-${row.tipo.toLowerCase()}`}>{({ INGRESO: "Ingreso", DESPACHO: "Despacho", AJUSTE: "Ajuste", DEVOLUCION: "Devolución" })[row.tipo] ?? row.tipo}</span> },
-  { id: "referencia", header: "Referencia", cell: row => row.referencia ?? "—" },
-  { id: "lote", header: "Lote", cell: (row, lots) => {
+function printDateTime(iso: string): string {
+  const [date, time] = fileTimestamp(new Date(iso)).split("_");
+  return `${date.split("-").reverse().join("/")} ${time.slice(0, 2)}:${time.slice(2, 4)}`;
+}
+
+const movementColumns: { id: KardexColumn; cell: (row: KardexMovement, lots: Map<string, ReportLot>) => ReactNode }[] = [
+  { id: "fecha", cell: row => <time dateTime={row.fecha_movimiento}>{printDateTime(row.fecha_movimiento)}</time> },
+  { id: "tipo", cell: row => <span className={`movement-type type-${row.tipo.toLowerCase()}`}>{({ INGRESO: "Ingreso", DESPACHO: "Despacho", AJUSTE: "Ajuste", DEVOLUCION: "Devolución" })[row.tipo] ?? row.tipo}</span> },
+  { id: "referencia", cell: row => row.referencia ?? "—" },
+  { id: "lote", cell: (row, lots) => {
     const lot = row.id_lote ? lots.get(row.id_lote) : undefined;
     return lot ? lotLabel({ ...lot, loteId: lot.id }) : row.id_lote?.slice(0, 8) ?? "—";
   } },
-  { id: "usuario", header: "Usuario", cell: row => row.usuario_nombre ?? "—" },
-  { id: "autorizo", header: "Autorizó", cell: row => row.autorizador_nombre ?? "—" },
-  { id: "entrada", header: "Entrada", cell: row => row.cantidad > 0 ? row.cantidad : "" },
-  { id: "salida", header: "Salida", cell: row => row.cantidad < 0 ? -row.cantidad : "" },
-  { id: "saldo", header: "Saldo", cell: row => row.saldo_calculado },
-  { id: "costo", header: "Costo unit.", cell: row => row.costo_unitario === null ? "—" : currency(row.costo_unitario) },
+  { id: "usuario", cell: row => row.usuario_nombre ?? "—" },
+  { id: "autorizo", cell: row => row.autorizador_nombre ?? "—" },
+  { id: "cantidad", cell: row => <span className={row.cantidad < 0 ? "quantity-out" : "quantity-in"}>{row.cantidad < 0 ? `−${-row.cantidad}` : `+${row.cantidad}`}</span> },
+  { id: "saldo", cell: row => row.saldo_calculado },
+  { id: "costo", cell: row => row.costo_unitario === null ? "—" : currency(row.costo_unitario) },
 ];
 
 export default function KardexImprimir() {
   const { productoId } = useParams();
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
+  const columns = normalizeKardexColumns(search.has("cols") ? search.get("cols")!.split(",") : null);
+  const visibleColumns = movementColumns.filter(column => columns.includes(column.id));
   const from = search.get("from") ?? "", to = search.get("to") ?? "";
   const user = useAuthStore(s => s.user);
   const [generatedAt] = useState(() => new Date().toISOString());
@@ -68,6 +76,13 @@ export default function KardexImprimir() {
     },
   });
   const report = query.data;
+  const code = report?.product.codigo;
+  useEffect(() => {
+    if (!code) return;
+    const previous = document.title;
+    document.title = exportFilename("kardex", code, undefined, new Date(generatedAt));
+    return () => { document.title = previous; };
+  }, [code, generatedAt]);
   const rows = report?.rows ?? [];
   const entradas = rows.reduce((total, row) => total + Math.max(row.cantidad, 0), 0);
   const salidas = rows.reduce((total, row) => total + Math.max(-row.cantidad, 0), 0);
@@ -87,18 +102,14 @@ export default function KardexImprimir() {
       #kardex-report .report-summary dt { color: #597071; font-size: 11px; }
       #kardex-report .report-summary dd { margin-top: 6px; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
       #kardex-report .report-movements { border: 1px solid var(--report-line); border-radius: 8px; }
-      #kardex-report table { width: 100%; min-width: 1000px; table-layout: fixed; border-collapse: collapse; }
-      #kardex-report th, #kardex-report td { padding: 8px 6px; font-size: 12px; text-align: left; overflow-wrap: anywhere; border-bottom: 1px solid var(--report-line); }
+      #kardex-report table { width: 100%; min-width: 1000px; table-layout: auto; border-collapse: collapse; }
+      #kardex-report th, #kardex-report td { padding: 8px 6px; font-size: 12px; text-align: left; overflow-wrap: normal; white-space: nowrap; border-bottom: 1px solid var(--report-line); }
       #kardex-report th { background: #e5f1f0; color: #214f50; font-size: 10px; font-weight: 700; }
       #kardex-report tbody tr:nth-child(even) { background: #f3f7f7; }
-      #kardex-report .col-fecha { width: 18%; white-space: nowrap; }
-      #kardex-report .col-tipo { width: 9%; }
-      #kardex-report .col-referencia { width: 10%; }
-      #kardex-report .col-lote { width: 17%; }
-      #kardex-report .col-usuario, #kardex-report .col-autorizo { width: 10%; }
-      #kardex-report .col-entrada, #kardex-report .col-salida, #kardex-report .col-saldo { width: 5%; }
-      #kardex-report .col-costo { width: 11%; }
-      #kardex-report .col-entrada, #kardex-report .col-salida, #kardex-report .col-saldo, #kardex-report .col-costo { text-align: right; font-variant-numeric: tabular-nums; }
+      #kardex-report .col-lote, #kardex-report .col-usuario, #kardex-report .col-autorizo { white-space: normal; overflow-wrap: anywhere; min-width: 6ch; }
+      #kardex-report .col-cantidad, #kardex-report .col-saldo, #kardex-report .col-costo { text-align: right; font-variant-numeric: tabular-nums; }
+      #kardex-report .quantity-in { color: #1e614d; }
+      #kardex-report .quantity-out { color: #9b2c2c; }
       #kardex-report td.col-saldo { font-weight: 800; color: #214f50; }
       #kardex-report .movement-type { display: inline-block; border-radius: 4px; padding: 2px 4px; background: #e7edf3; color: #334e68; font-size: 10px; font-weight: 600; }
       #kardex-report .type-ingreso { background: #d9eee7; color: #1e614d; }
@@ -115,29 +126,34 @@ export default function KardexImprimir() {
         #kardex-report, #kardex-report * { visibility: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; box-shadow: none !important; }
         #root aside, #root header:not(#kardex-report header), #kardex-report .no-print { display: none !important; }
         #root > div { display: block !important; }
-        html, body, #root, #root > div, main { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+        html, body, #root, #root > div, main { height: auto !important; min-height: 0 !important; overflow: visible !important; background: white !important; }
         main, main > div { max-width: none !important; padding: 0 !important; }
         #kardex-report { width: 100%; margin: 0; padding: 0; font-size: 11px; }
-        #kardex-report > * + * { margin-top: 12px; }
+        #kardex-report > * + * { margin-top: 8px; }
         #kardex-report .report-header, #kardex-report .report-summary { break-inside: avoid; }
-        #kardex-report .brand-band { padding: 10px 16px; }
-        #kardex-report .brand-band p { font-size: 22px; }
-        #kardex-report .product-block { padding: 12px 16px; }
-        #kardex-report .product-block dl { grid-template-columns: 1fr 1fr 2fr; font-size: 12px; }
-        #kardex-report .report-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-        #kardex-report .report-summary > div { padding: 9px 12px; }
-        #kardex-report .report-summary dd { font-size: 18px; }
+        #kardex-report .brand-band { padding: 6px 12px; }
+        #kardex-report .brand-band p { font-size: 15pt; }
+        #kardex-report .brand-band span { font-size: 9pt; }
+        #kardex-report .product-block { padding: 8px 12px; }
+        #kardex-report .product-block h1 { font-size: 12pt; margin-bottom: 6px; }
+        #kardex-report .product-block dt, #kardex-report .report-summary dt { font-size: 7.5pt; }
+        #kardex-report .product-block dl { grid-template-columns: 1fr 1fr 2fr; font-size: 8.5pt; }
+        #kardex-report .report-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+        #kardex-report .report-summary > div { padding: 6px 8px; }
+        #kardex-report .report-summary dd { font-size: 12pt; margin-top: 3px; }
         #kardex-report .report-movements { overflow: visible !important; border-radius: 0; }
         #kardex-report table { display: table; width: 100%; min-width: 0; }
         #kardex-report thead { display: table-header-group; }
         #kardex-report tr { break-inside: avoid; page-break-inside: avoid; }
-        #kardex-report th, #kardex-report td { padding: 5px 4px; font-size: 11px; }
-        #kardex-report th, #kardex-report .movement-type { font-size: 10px; }
+        #kardex-report th, #kardex-report td { padding: 4px 3px; font-size: 8.25pt; }
+        #kardex-report th, #kardex-report .movement-type { font-size: 7.5pt; }
+        #kardex-report th { text-transform: uppercase; }
         #kardex-report .report-footer { display: none; }
       }
     `}</style>
     <div className="no-print flex flex-wrap items-center gap-3">
       <Link to={`/kardex/${productoId}?${filters}`} className="underline pointer-coarse:min-h-11 content-center">Volver</Link>
+      <ColumnPicker value={columns} onChange={value => { const next = new URLSearchParams(search); next.set("cols", value.join(",")); setSearch(next, { replace: true }); saveKardexColumns(value); }} />
       <Button disabled={!report || query.isFetching || !!query.error} onClick={() => window.print()}>Imprimir / Guardar PDF</Button>
     </div>
     {query.isLoading && <p role="status">Cargando todos los movimientos…</p>}
@@ -159,10 +175,10 @@ export default function KardexImprimir() {
       </dl>
       <section className="report-movements overflow-x-auto rounded-card border" aria-label="Movimientos del Kardex" tabIndex={0}>
         <table className="print:table" aria-label="Movimientos del Kardex">
-          <thead><tr className="border-b bg-gray-50">{movementColumns.map(column => <th key={column.id} scope="col" className={`col-${column.id}`}>{column.header}</th>)}</tr></thead>
+          <thead><tr className="border-b bg-gray-50">{visibleColumns.map(column => <th key={column.id} scope="col" className={`col-${column.id}`}>{kardexColumns.find(item => item.id === column.id)?.label}</th>)}</tr></thead>
           <tbody>{rows.length ? rows.map(row => <tr key={row.id} className="border-b">
-            {movementColumns.map(column => <td key={column.id} className={`col-${column.id}`}>{column.cell(row, report.lots)}</td>)}
-          </tr>) : <tr><td colSpan={movementColumns.length}><EmptyState title="Sin movimientos en el rango seleccionado" /></td></tr>}</tbody>
+            {visibleColumns.map(column => <td key={column.id} className={`col-${column.id}`}>{column.cell(row, report.lots)}</td>)}
+          </tr>) : <tr><td colSpan={visibleColumns.length}><EmptyState title="Sin movimientos en el rango seleccionado" /></td></tr>}</tbody>
         </table>
       </section>
       <footer className="report-footer">{footerText}</footer>

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { fileTimestamp, setDisplayTimeZone } from "@/lib/formatters";
 import { api } from "@/lib/api";
 import userEvent from "@testing-library/user-event";
 import { useAuthStore } from "@/stores/authStore";
@@ -10,7 +11,7 @@ import DespachoDetalle from "./DespachoDetalle";
 
 vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), api:{get:vi.fn(), post:vi.fn()} }));
 vi.mock("@/components/ui/Toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-afterEach(() => { vi.unstubAllGlobals(); useAuthStore.setState({ user: null }); vi.clearAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null }); vi.clearAllMocks(); });
 
 it.each([true, false])("retains all print rows and repeated headers with phone layout %s", async phone => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({matches:phone, addEventListener:vi.fn(), removeEventListener:vi.fn()})));
@@ -84,4 +85,18 @@ it.each(["ADMIN", "OPERATOR"] as const)("opens returns from the table and submit
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(toast.success).toHaveBeenCalledWith(rol === "ADMIN" ? "Devolución registrada" : "Solicitud enviada");
   for (const key of ["despachos", "products", "lots", "kardex", "alerts", "reports", "request-detail"]) expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
+});
+
+
+it("sets and restores the dispatch PDF filename in the business time zone", async () => {
+  setDisplayTimeZone("America/Guatemala");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-13T05:30:45Z"));
+  document.title = "StockListo anterior";
+  vi.mocked(api.get).mockResolvedValue({ data: { numero: 42, estado: "PENDIENTE", lineas: [], totalCosto: "0", createdAt: "2026-12-12T12:00:00Z" } });
+  const { unmount } = render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/despachos/note"]}><Routes><Route path="/despachos/:id" element={<DespachoDetalle />} /></Routes></MemoryRouter></QueryClientProvider>);
+  await screen.findByRole("heading", { name: "Nota de despacho #42" });
+  expect(document.title).toBe(`stocklisto_nota-despacho_42_${fileTimestamp()}`);
+  unmount();
+  expect(document.title).toBe("StockListo anterior");
 });

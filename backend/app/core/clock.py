@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated
 from zoneinfo import ZoneInfo
@@ -76,3 +78,19 @@ def date_range(
 def export_timestamp(value: datetime, tz: ZoneInfo) -> str:
     aware = value.replace(tzinfo=UTC) if value.tzinfo is None else value
     return aware.astimezone(tz).isoformat()
+
+
+def filename_slug(value: str) -> str:
+    ascii_value = "".join(char for char in unicodedata.normalize("NFKD", value) if not unicodedata.combining(char))
+    return re.sub(r"-+", "-", re.sub(r"[^A-Za-z0-9-]+", "-", ascii_value)).strip("-")[:40].rstrip("-")
+
+
+def export_filename(resource: str, tz: ZoneInfo, identifier: str | None = None, ext: str = "csv") -> str:
+    slug = filename_slug(identifier) if identifier else ""
+    identity = f"_{slug}" if slug else ""
+    return f"stocklisto_{filename_slug(resource)}{identity}_{datetime.now(tz):%Y-%m-%d_%H%M%S}.{ext}"
+
+
+def export_disposition(filename: str) -> str:
+    # export_filename emits ASCII; both parameters deliberately identify the same file.
+    return f"attachment; filename=\"{filename}\"; filename*=UTF-8''{filename}"

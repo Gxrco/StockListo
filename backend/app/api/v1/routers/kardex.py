@@ -14,7 +14,14 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
-from app.core.clock import DateFilter, business_tz, date_range, export_timestamp
+from app.core.clock import (
+    DateFilter,
+    business_tz,
+    date_range,
+    export_disposition,
+    export_filename,
+    export_timestamp,
+)
 from app.core.policy import load_policy
 from app.core.problems import not_found, validation_error
 from app.core.security import CurrentUser, get_current_user
@@ -89,6 +96,13 @@ async def get_kardex(
         }
 
 
+_EXPORT_COLUMNS = {
+    "fecha": "Fecha", "tipo": "Tipo", "referencia": "Referencia", "lote": "Lote",
+    "usuario": "Usuario", "autorizo": "Autorizó", "cantidad": "Cantidad", "saldo": "Saldo",
+    "costo": "Costo unitario",
+}
+
+
 @router.get("/products/{product_id}/export")
 async def export_kardex(
     product_id: uuid.UUID,
@@ -96,7 +110,13 @@ async def export_kardex(
     format_: Literal["csv", "xlsx"] = Query(default="csv", alias="format"),
     from_: Annotated[DateFilter | None, Query(alias="from")] = None,
     to: DateFilter | None = None,
+    columns: str | None = None,
 ) -> StreamingResponse:
+    selected = set(_EXPORT_COLUMNS) if columns is None else set(columns.split(","))
+    if selected - _EXPORT_COLUMNS.keys():
+        raise validation_error("Columnas desconocidas en la exportación.")
+    selected.update(("fecha", "cantidad", "saldo"))
+    keys = [key for key in _EXPORT_COLUMNS if key in selected]
     async with AsyncUnitOfWork() as uow:
         product = await uow.productos.find_with_categoria(product_id)
         if not product:
@@ -107,6 +127,7 @@ async def export_kardex(
         end = end or datetime.now(UTC)
         if start > end:
             raise validation_error("from debe ser anterior a to.")
+        filename = export_filename("kardex", tz, product.codigo, format_)
         product_header = [
             ["StockListo", "Kardex"],
             ["Código", product.codigo],
@@ -117,19 +138,9 @@ async def export_kardex(
             ["Hasta", export_timestamp(end, tz)],
         ]
 
-    headers = [
-        "fecha",
-        "tipo",
-        "referencia",
-        "Lote",
-        "usuario",
-        "autorizo",
-        "entrada",
-        "salida",
-        "saldo",
-        "costoUnitario",
-        "Lote ID",
-    ]
+    headers = [_EXPORT_COLUMNS[key] for key in keys]
+    if "lote" in selected:
+        headers.append("Lote ID")
 
     async def rows() -> AsyncIterator[list]:
         # Own the session until streaming finishes; no list-page cap or cursor truncation.
@@ -154,21 +165,16 @@ async def export_kardex(
                         if expiry
                         else f"{identity} · sin vencimiento"
                     )
-                yield [
-                    export_timestamp(row["fecha_movimiento"], tz),
-                    row["tipo"],
-                    row["referencia"] or "",
-                    lot_label,
-                    row["usuario_nombre"] or "",
-                    row["autorizador_nombre"] or "",
-                    max(quantity, 0),
-                    max(-quantity, 0),
-                    row["saldo_calculado"],
-                    str(row["costo_unitario"]),
-                    lot_id,
-                ]
+                values = {
+                    "fecha": export_timestamp(row["fecha_movimiento"], tz),
+                    "tipo": row["tipo"], "referencia": row["referencia"] or "", "lote": lot_label,
+                    "usuario": row["usuario_nombre"] or "", "autorizo": row["autorizador_nombre"] or "",
+                    "cantidad": quantity, "saldo": row["saldo_calculado"],
+                    "costo": str(row["costo_unitario"]),
+                }
+                yield [values[key] for key in keys] + ([lot_id] if "lote" in selected else [])
 
-    attachment = {"Content-Disposition": f'attachment; filename="kardex-{product_id}.{format_}"'}
+    attachment = {"Content-Disposition": export_disposition(filename)}
     if format_ == "csv":
 
         async def chunks() -> AsyncIterator[str]:

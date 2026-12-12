@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import Kardex from "./Kardex";
 import userEvent from "@testing-library/user-event";
 import { useAuthStore } from "@/stores/authStore";
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null, tokens: null }); });
+afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null, tokens: null }); });
 it("appends cursor pages and preserves server balances", async () => {
     const get = vi.spyOn(api, "get").mockImplementation(async path => {
         if (path.startsWith("/products")) return { data: [] };
@@ -59,10 +59,27 @@ it("offers print and file exports to a viewer and passes the selected date range
     for (const [label, format] of [["CSV", "csv"], ["Excel", "xlsx"]]) {
         await user.click(screen.getByRole("button", { name: "Exportar" }));
         await user.click(await screen.findByRole("menuitem", { name: label }));
-        await waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api/v1/kardex/products/p1/export?from=2026-11-01&to=2026-11-30&format=${format}`, { headers: { Authorization: "Bearer token" } }));
+        await waitFor(() => expect(fetch).toHaveBeenCalledWith(`/api/v1/kardex/products/p1/export?from=2026-11-01&to=2026-11-30&format=${format}&columns=fecha%2Ctipo%2Creferencia%2Clote%2Cusuario%2Cautorizo%2Ccantidad%2Csaldo%2Ccosto`, { headers: { Authorization: "Bearer token" } }));
     }
     await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
     await user.click(screen.getByRole("button", { name: "Exportar" }));
     await user.click(await screen.findByRole("menuitem", { name: "Imprimir / PDF" }));
     expect(await screen.findByText("Reporte para imprimir")).toBeInTheDocument();
+});
+
+
+it("persists chosen export columns and includes them in the print URL without changing the ledger table", async () => {
+    localStorage.setItem("stocklisto-kardex-columns", JSON.stringify(["tipo"]));
+    vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/products/") ? { data: { id: "p1", codigo: "P", nombre: "Producto" } } : { data: [], meta: { nextCursor: null } });
+    const Location = () => { const { search } = useLocation(); return <p>{search}</p>; };
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/kardex/p1?from=2026-12-01"]}><Routes><Route path="/kardex/:productId" element={<Kardex />} /><Route path="/kardex/:productId/imprimir" element={<Location />} /></Routes></MemoryRouter></QueryClientProvider>);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Columnas (4/9)" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Tipo" }));
+    expect(JSON.parse(localStorage.getItem("stocklisto-kardex-columns")!)).toEqual(["fecha", "cantidad", "saldo"]);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("columnheader", { name: "Tipo" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Exportar" }));
+    await user.click(screen.getByRole("menuitem", { name: "Imprimir / PDF" }));
+    expect(await screen.findByText("?from=2026-12-01&cols=fecha%2Ccantidad%2Csaldo")).toBeInTheDocument();
 });

@@ -5,11 +5,13 @@ import io
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
+import pytest
 from openpyxl import load_workbook
 from sqlalchemy import select
 
-from app.core.clock import business_today, business_tz
+from app.core.clock import business_today, business_tz, export_filename, filename_slug
 from app.core.policy import POLICY_CACHE_KEY, load_policy
 from app.models.alerta_sistema import AlertaSistema
 from app.models.categoria import Categoria
@@ -178,3 +180,19 @@ async def test_expiry_today_and_alert_day_use_business_date(client, uow, as_user
     report = (await client.get("/api/v1/reports/expiry", params={"withinDays": 0})).json()["data"]
     assert str(lot.id) in {r["loteId"] for r in report}
     assert str(tomorrow.id) not in {r["loteId"] for r in report}
+
+
+def test_export_filename_uses_business_zone_and_bounded_ascii_slug(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.core.clock as clock
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz: ZoneInfo | None = None) -> datetime:
+            return datetime(2026, 12, 13, 5, 30, 45, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(clock, "datetime", FrozenDateTime)
+    assert export_filename("kardex", ZoneInfo("America/Guatemala"), "Café / Ñ-1", "xlsx") == "stocklisto_kardex_Cafe-N-1_2026-12-12_233045.xlsx"
+    assert export_filename("solicitudes", ZoneInfo("UTC")) == "stocklisto_solicitudes_2026-12-13_053045.csv"
+    assert filename_slug("á" * 50) == "a" * 40
+    assert filename_slug(" / ") == ""
+    assert filename_slug("A💊B") == "A-B"

@@ -87,7 +87,8 @@ async def test_kardex_export_complete_range_and_roles(
     filters = {"from": "2026-12-01", "to": "2026-12-01"}
     response = await client.get(f"{url}/export", params={**filters, "format": format_})
     assert response.status_code == 200
-    assert response.headers["content-disposition"].endswith(f'.{format_}"')
+    assert response.headers["content-disposition"].startswith('attachment; filename="stocklisto_kardex_EXP-')
+    assert response.headers["content-disposition"].endswith(f".{format_}")
     if format_ == "csv":
         assert response.headers["content-type"].startswith("text/csv")
         rows = list(csv.DictReader(io.StringIO(response.text)))
@@ -105,24 +106,24 @@ async def test_kardex_export_complete_range_and_roles(
         rows = [dict(zip(values[8], row, strict=True)) for row in values[9:]]
         workbook.close()
     assert len(rows) == 1005
-    assert rows[0]["fecha"] == "2026-12-01T00:00:00-06:00"
-    assert rows[0]["usuario"] == operator_user.nombre
-    assert rows[0]["autorizo"] == admin_user.nombre
+    assert rows[0]["Fecha"] == "2026-12-01T00:00:00-06:00"
+    assert rows[0]["Usuario"] == operator_user.nombre
+    assert rows[0]["Autorizó"] == admin_user.nombre
     assert rows[0]["Lote"] == "Fact. FAC-2026-12 · vence 13/01/2027"
     assert rows[0]["Lote ID"] == str(lot.id)
     assert list(rows[0])[-1] == "Lote ID"
-    assert rows[0]["costoUnitario"] == "2.1234"
-    assert int(rows[0]["entrada"]) == 2
-    assert int(rows[1]["salida"]) == 1
-    assert int(rows[0]["saldo"]) == 22
-    assert [row["referencia"] for row in rows] == [f"REF-{i}" for i in range(1, 1006)]
+    assert rows[0]["Costo unitario"] == "2.1234"
+    assert int(rows[0]["Cantidad"]) == 2
+    assert int(rows[1]["Cantidad"]) == -1
+    assert int(rows[0]["Saldo"]) == 22
+    assert [row["Referencia"] for row in rows] == [f"REF-{i}" for i in range(1, 1006)]
     expected = 20
     for row, quantity in zip(rows, quantities[1:-1], strict=True):
         expected += quantity
-        assert int(row["saldo"]) == expected
+        assert int(row["Saldo"]) == expected
     first_page = (await client.get(url, params=filters)).json()
     assert first_page["meta"]["saldoInicial"] == 20
-    assert first_page["data"][0]["saldo_calculado"] == int(rows[0]["saldo"])
+    assert first_page["data"][0]["saldo_calculado"] == int(rows[0]["Saldo"])
     empty = (await client.get(url, params={"from": "2026-12-03"})).json()
     assert empty["data"] == []
     assert empty["meta"]["saldoInicial"] == balance

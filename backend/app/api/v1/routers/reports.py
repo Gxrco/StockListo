@@ -16,7 +16,14 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
-from app.core.clock import DateFilter, business_tz, date_range, export_timestamp
+from app.core.clock import (
+    DateFilter,
+    business_tz,
+    date_range,
+    export_disposition,
+    export_filename,
+    export_timestamp,
+)
 from app.core.policy import load_policy
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
@@ -138,10 +145,10 @@ _HEADERS = {
 }
 
 
-async def export_rows(report: Report, filters: dict) -> AsyncIterator[dict]:
+async def export_rows(report: Report, filters: dict, tz: ZoneInfo) -> AsyncIterator[dict]:
     # The generator owns its session throughout streaming; JSON caps do not apply.
     async with AsyncUnitOfWork() as uow:
-        repo = ReportRepository(uow.session, business_tz(await load_policy(uow)))
+        repo = ReportRepository(uow.session, tz)
         if report == "movements":
             filters["from_dt"], filters["to_dt"] = date_range(
                 filters.get("from_dt"), filters.get("to_dt"), repo.tz
@@ -178,7 +185,9 @@ async def export_report(
         tz = business_tz(await load_policy(uow))
         filters["from_dt"], filters["to_dt"] = date_range(from_, to, tz)
     headers = _HEADERS[report]
-    attachment = {"Content-Disposition": f'attachment; filename="{report}.{format_}"'}
+    resource = {"stock": "reporte-stock", "movements": "reporte-movimientos",
+                "expiry": "reporte-vencimientos", "valuation": "reporte-valuacion"}[report]
+    attachment = {"Content-Disposition": export_disposition(export_filename(resource, tz, ext=format_))}
     if format_ == "csv":
 
         async def chunks() -> AsyncIterator[str]:
@@ -186,7 +195,7 @@ async def export_report(
             writer = csv.DictWriter(buffer, fieldnames=headers)
             writer.writeheader()
             yield buffer.getvalue()
-            async for row in export_rows(report, filters):
+            async for row in export_rows(report, filters, tz):
                 buffer.seek(0)
                 buffer.truncate(0)
                 writer.writerow(row)
@@ -196,7 +205,7 @@ async def export_report(
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet(report)
     sheet.append(headers)
-    async for row in export_rows(report, filters):
+    async for row in export_rows(report, filters, tz):
         # Explicit string cells preserve money and avoid interpreting names as formulas.
         cells = []
         for key in headers:

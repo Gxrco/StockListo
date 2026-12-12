@@ -4,7 +4,8 @@ import { ExportMenu } from "@/components/ui/ExportMenu";
 import { DateCell } from "@/components/ui/DateCell";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
-import { useAuthStore } from "@/stores/authStore";
+import { downloadFile } from "@/lib/download";
+import { ColumnPicker, readKardexColumns, saveKardexColumns } from "@/components/ui/ColumnPicker";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
@@ -24,37 +25,9 @@ export interface KardexPage {
     meta: { nextCursor: string | null; productoNombre?: string; saldoInicial: number };
 }
 
-async function downloadKardex(productId: string, format: string, filters: URLSearchParams) {
-    const params = new URLSearchParams(filters);
-    params.set("format", format);
-    const request = () => {
-        const token = useAuthStore.getState().tokens?.accessToken;
-        return fetch(`/api/v1/kardex/products/${productId}/export?${params}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    };
-    const originalToken = useAuthStore.getState().tokens?.accessToken;
-    let response = await request();
-    if (response.status === 401 && originalToken) {
-        if (useAuthStore.getState().tokens?.accessToken === originalToken) await api.get("/auth/me");
-        response = await request();
-    }
-    if (!response.ok) {
-        const problem: { type?: string; detail?: unknown } | null = await response.json().catch(() => null);
-        throw new ApiError({ type: problem?.type ?? "http_error", title: "Error", status: response.status,
-            detail: typeof problem?.detail === "string" ? problem.detail : "No se pudo exportar el Kardex." });
-    }
-    const url = URL.createObjectURL(await response.blob());
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `kardex-${productId}.${format}`;
-    document.body.appendChild(anchor);
-    try { anchor.click(); } finally {
-        anchor.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
-}
-
 export default function Kardex() {
     const navigate = useNavigate();
+    const [columns, setColumns] = useState(readKardexColumns);
     const { productId: paramProductId } = useParams<{
         productId?: string;
     }>();
@@ -88,9 +61,14 @@ export default function Kardex() {
     const filters = new URLSearchParams(params);
     filters.delete("limit");
     async function exportLedger(format: string) {
-        if (format === "print") { navigate(`/kardex/${productId}/imprimir?${filters}`); return; }
+        if (format === "print") { const printParams = new URLSearchParams(filters); printParams.set("cols", columns.join(",")); navigate(`/kardex/${productId}/imprimir?${printParams}`); return; }
         setExporting(true);
-        try { await downloadKardex(productId, format, filters); }
+        try {
+            const exportParams = new URLSearchParams(filters);
+            exportParams.set("format", format);
+            exportParams.set("columns", columns.join(","));
+            await downloadFile(`/kardex/products/${productId}/export?${exportParams}`, { resource: "kardex", identifier: (selectedProduct ?? product.data?.data)?.codigo, ext: format });
+        }
         catch (error) { toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo exportar el Kardex."); }
         finally { setExporting(false); }
     }
@@ -106,7 +84,7 @@ export default function Kardex() {
           <h1 className="text-xl font-bold text-gray-800">Kardex</h1>
           {meta?.productoNombre && (<p className="text-sm text-gray-500">{meta.productoNombre}</p>)}
         </div>
-        {productId && <div className="ml-auto"><ExportMenu formats={[{ id: "print", label: "Imprimir / PDF" }, { id: "csv", label: "CSV" }, { id: "xlsx", label: "Excel" }]} onExport={exportLedger} loading={exporting} /></div>}
+        {productId && <div className="ml-auto flex flex-wrap gap-3"><ColumnPicker value={columns} onChange={value => { setColumns(value); saveKardexColumns(value); }} /><ExportMenu formats={[{ id: "print", label: "Imprimir / PDF" }, { id: "csv", label: "CSV" }, { id: "xlsx", label: "Excel" }]} onExport={exportLedger} loading={exporting} /></div>}
       </div>
 
       {/* Filters */}
