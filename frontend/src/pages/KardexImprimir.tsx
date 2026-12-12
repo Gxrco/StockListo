@@ -118,7 +118,6 @@ export default function KardexImprimir() {
       #kardex-report .type-devolucion { background: #dceef8; color: #235b7b; }
       #kardex-report .report-footer { border-top: 1px solid var(--report-line); padding-top: 10px; font-size: 11px; color: #597071; }
       @page { size: A4 landscape; margin: 12mm;
-        @bottom-left { content: ${JSON.stringify(footerText)}; font-size: 8pt; color: #597071; }
         @bottom-right { content: "Página " counter(page) " de " counter(pages); font-size: 8pt; color: #597071; }
       }
       @media print {
@@ -148,7 +147,7 @@ export default function KardexImprimir() {
         #kardex-report th, #kardex-report td { padding: 4px 3px; font-size: 8.25pt; }
         #kardex-report th, #kardex-report .movement-type { font-size: 7.5pt; }
         #kardex-report th { text-transform: uppercase; }
-        #kardex-report .report-footer { display: none; }
+        #kardex-report .report-footer { display: block; margin-top: 10px; padding-top: 6px; font-size: 8pt; break-inside: avoid; }
       }
     `}</style>
     <div className="no-print flex flex-wrap items-center gap-3">
