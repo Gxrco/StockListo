@@ -60,23 +60,26 @@ function Section({
   icon: Icon,
   title,
   description,
+  action,
   children,
 }: {
   icon: React.ElementType;
   title: string;
   description: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className="app-card overflow-hidden">
-      <div className="flex items-start gap-3 border-b border-[hsl(var(--border))] px-5 py-4">
+      <div className="flex flex-wrap items-start gap-3 border-b border-[hsl(var(--border))] px-5 py-4">
         <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary)/0.08)]">
           <Icon size={16} className="text-[hsl(var(--primary))]" />
         </div>
-        <div>
+        <div className="min-w-48 flex-1">
           <h2 className="text-sm font-semibold text-gray-800">{title}</h2>
           <p className="text-xs text-gray-500 mt-0.5">{description}</p>
         </div>
+        {action && <div className="ml-auto shrink-0">{action}</div>}
       </div>
       {children}
     </div>
@@ -349,18 +352,14 @@ function CategoriasSection() {
       icon={Tag}
       title="Categorías"
       description="Organiza tus productos por categorías. Se requiere al menos una al registrar un producto"
-    >
-      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar categoría" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
-      <div className="px-5 py-3 border-b border-gray-50 flex justify-end">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => { setAddOpen(true); setEditId(null); }}
-        >
+      action={
+        <Button variant="outline" size="sm" onClick={() => { setAddOpen(true); setEditId(null); }}>
           <Plus size={13} />
           Nueva categoría
         </Button>
-      </div>
+      }
+    >
+      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar categoría" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
 
       {/* Add form */}
       {addOpen && (
@@ -565,18 +564,14 @@ function ProveedoresSection() {
       icon={Truck}
       title="Proveedores"
       description="Registra los proveedores disponibles para asignarlos en el ingreso de lotes"
-    >
-      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar proveedor" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
-      <div className="px-5 py-3 border-b border-gray-50 flex justify-end">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => { setAddOpen(true); setEditId(null); }}
-        >
+      action={
+        <Button variant="outline" size="sm" onClick={() => { setAddOpen(true); setEditId(null); }}>
           <Plus size={13} />
           Nuevo proveedor
         </Button>
-      </div>
+      }
+    >
+      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar proveedor" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
 
       {/* Add form */}
       {addOpen && (
