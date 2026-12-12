@@ -108,6 +108,8 @@ async def test_mine_scoping_pagination_and_resolution(
         assert row["resolutorNombre"] == admin_user.nombre
         assert row["fechaResolucion"] is not None
         assert row["motivoResolucion"] == "Factura incorrecta"
+        assert row["solicitudReferencia"].startswith("SOL-")
+        assert row["productosCount"] == 1
         if row["tipo"] == "INGRESO_PENDIENTE":
             assert (row["productoNombre"], row["totalUnidades"], row["totalCosto"]) == (
                 "Arroz",
@@ -147,3 +149,21 @@ async def test_mine_roles_and_admin_list(
 
 async def test_mine_requires_authentication(client: AsyncClient) -> None:
     assert (await client.get("/api/v1/alerts/mine")).status_code == 401
+
+
+def test_request_product_names_are_distinct_and_ordered() -> None:
+    from app.api.v1.routers.alerts import _payload_product_names
+
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    payload = {
+        "productoNombre": "Agar, Bolsas, Agar",
+        "lineas": [
+            {"productoId": first, "productoNombre": "Agar"},
+            {"productoId": second, "productoNombre": "Bolsas"},
+            {"productoId": first, "productoNombre": "Agar"},
+            "not a line",
+        ]
+    }
+    assert _payload_product_names(payload) == ["Agar", "Bolsas"]
+    assert _payload_product_names({"productoNombre": "Arroz"}) == ["Arroz"]
+    assert _payload_product_names({}) == []

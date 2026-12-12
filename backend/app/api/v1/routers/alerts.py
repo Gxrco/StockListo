@@ -31,23 +31,27 @@ class ReturnBody(CamelModel):
     comentario: str = Field(min_length=1, max_length=500)
 
 
-def _payload_product_name(a: AlertaSistema, payload: dict) -> str | None:
-    if a.producto:
-        return a.producto.nombre
-    if isinstance(payload.get("productoNombre"), str):
-        return payload["productoNombre"]
+def _payload_product_names(payload: dict) -> list[str]:
+    """Distinct product names of a request, in line order."""
     items = payload.get("items", payload.get("lineas"))
+    names: dict[str, str] = {}
     if isinstance(items, list):
-        names: list[str] = []
         for item in items:
             if not isinstance(item, dict):
                 continue
             nombre = item.get("productoNombre")
             if isinstance(nombre, str):
-                names.append(nombre)
-        if names:
-            return ", ".join(names)
-    return None
+                names.setdefault(str(item.get("productoId") or nombre), nombre)
+    if not names and isinstance(payload.get("productoNombre"), str):
+        return [payload["productoNombre"]]
+    return list(names.values())
+
+
+def _payload_product_name(a: AlertaSistema, payload: dict) -> str | None:
+    if a.producto:
+        return a.producto.nombre
+    names = _payload_product_names(payload)
+    return ", ".join(names) if names else None
 
 
 async def _serialize_alert(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
@@ -82,6 +86,9 @@ async def _serialize_alert(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
         "leida": a.leida,
         "productoId": str(a.id_producto) if a.id_producto else None,
         "productoNombre": _payload_product_name(a, payload),
+        "solicitudReferencia": f"SOL-{request.numero}" if request else None,
+        "productosCount": len(_payload_product_names(payload)) if request else None,
+        "totalUnidades": request.total_unidades if request else None,
         "solicitanteNombre": requester.nombre if requester else None,
         "resolutorId": str(source.id_usuario_resolutor) if source.id_usuario_resolutor else None,
         "resolutorNombre": resolver.nombre if resolver else None,
