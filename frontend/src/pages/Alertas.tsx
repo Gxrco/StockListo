@@ -16,6 +16,7 @@ type Alert = {
   autoaprobada: boolean;
   comentarioDevolucion?: string | null;
   solicitudId: string | null;
+  solicitudReferencia?: string | null; productosCount?: number | null; totalUnidades?: number | null;
   requiereAccion: boolean; leida: boolean; productoNombre: string | null;
   solicitanteNombre: string | null; detalle: string; createdAt: string; motivoResolucion: string | null;
 };
@@ -84,6 +85,14 @@ function EstadoChip({ estado }: { estado: string }) {
   );
 }
 
+// A request can carry dozens of products: summarise it and leave the lines to the review panel.
+export function requestSummary(a: Pick<Alert, "productoNombre" | "productosCount" | "totalUnidades">): string {
+  const count = a.productosCount ?? 0;
+  const products = count === 1 && a.productoNombre ? a.productoNombre : count > 1 ? `${count} productos` : null;
+  const units = a.totalUnidades != null ? `${a.totalUnidades} uds.` : null;
+  return [products, units].filter(Boolean).join(" · ") || "Abre la solicitud para ver el detalle.";
+}
+
 function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
   const navigate = useNavigate();
   const isAuth = AUTH_TIPOS.has(a.tipo);
@@ -95,7 +104,7 @@ function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <p className="text-sm font-medium text-gray-800">
-            {a.productoNombre ?? "Sistema"}
+            {isAuth ? a.solicitudReferencia ?? "Solicitud" : a.productoNombre ?? "Sistema"}
           </p>
           <TipoChip tipo={a.tipo} />
           {a.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}
@@ -103,7 +112,9 @@ function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
             <span className="text-[10px] text-gray-400">por {a.solicitanteNombre}</span>
           )}
         </div>
-        <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap break-words">{a.detalle}</p>
+        {isAuth
+          ? <p className="text-xs text-gray-600 mt-0.5 break-words">{requestSummary(a)}</p>
+          : <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap break-words">{a.detalle}</p>}
         <p className="text-[11px] text-gray-400 mt-1">{formatDateTime(a.createdAt)}</p>
         {a.motivoResolucion && <p className="text-xs">Motivo: {a.motivoResolucion}</p>}
       </div>

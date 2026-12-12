@@ -3,12 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
-import Alertas from "./Alertas";
+import Alertas, { requestSummary } from "./Alertas";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 
 vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("@/components/ui/Toast", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
-const request = { id: "request", solicitudId: "solicitud", tipo: "DESPACHO_PENDIENTE", estado: "PENDIENTE", autoaprobada: false, requiereAccion: true, archivada: false, leida: false, severidad: "INFO", detalle: "Pedido", productoNombre: "Maíz", createdAt: "2026-11-14T00:00:00Z", totalCosto: "2.50", totalUnidades: 2 };
+const request = { id: "request", solicitudId: "solicitud", solicitudReferencia: "SOL-12", productosCount: 18, tipo: "DESPACHO_PENDIENTE", estado: "PENDIENTE", autoaprobada: false, requiereAccion: true, archivada: false, leida: false, severidad: "INFO", detalle: "Despacho pendiente: Maíz, Frijol, Arroz", productoNombre: "Maíz, Frijol, Arroz", createdAt: "2026-11-14T00:00:00Z", totalCosto: "2.50", totalUnidades: 2 };
 function page() {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><MemoryRouter><Routes><Route path="/" element={<Alertas />} /><Route path="/solicitudes" element={<p>Espacio de solicitudes</p>} /></Routes></MemoryRouter></QueryClientProvider>);
 }
@@ -93,4 +93,16 @@ it("continues both tabs with filtered totals and keeps global header counts", as
   expect(screen.getByText("1 de 9")).toBeInTheDocument();
   expect(screen.queryByText("Archivada segunda")).not.toBeInTheDocument();
   expect(screen.getByText("36 esperan autorización")).toBeInTheDocument();
+});
+
+it("summarises a request instead of listing every product", async () => {
+  page();
+  expect(await screen.findByText("SOL-12")).toBeInTheDocument();
+  expect(screen.getByText("18 productos · 2 uds.")).toBeInTheDocument();
+  expect(screen.queryByText(/Frijol/)).not.toBeInTheDocument();
+});
+
+it("names the product when the request has only one", () => {
+  expect(requestSummary({ productoNombre: "Maíz", productosCount: 1, totalUnidades: 5 })).toBe("Maíz · 5 uds.");
+  expect(requestSummary({ productoNombre: null, productosCount: 0, totalUnidades: null })).toBe("Abre la solicitud para ver el detalle.");
 });
