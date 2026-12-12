@@ -8,12 +8,14 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
 from openpyxl import load_workbook
 from sqlalchemy import event
 
+import app.core.clock as clock
 from app.db.uow import AsyncUnitOfWork
 from app.models.categoria import Categoria
 from app.models.lote import Lote
@@ -22,7 +24,10 @@ from app.models.producto import Producto
 from app.models.usuario import Usuario
 
 
-async def seed_reports(uow: AsyncUnitOfWork, user: Usuario) -> tuple[Categoria, list[Producto]]:
+async def seed_reports(
+    uow: AsyncUnitOfWork, user: Usuario, now: datetime | None = None
+) -> tuple[Categoria, list[Producto]]:
+    stamp = now or datetime.now(UTC)
     category = await uow.categorias.add(Categoria(nombre=f"Report-{uuid.uuid4()}"))
     products = []
     for i in range(3):
@@ -45,7 +50,7 @@ async def seed_reports(uow: AsyncUnitOfWork, user: Usuario) -> tuple[Categoria, 
                 cantidad_actual=10,
                 costo_total=Decimal("12.3450"),
                 costo_unitario=Decimal("1.2345"),
-                fecha_vencimiento=datetime.now(UTC).date(),
+                fecha_vencimiento=stamp.date(),
             )
         )
         uow.session.add(
@@ -56,7 +61,7 @@ async def seed_reports(uow: AsyncUnitOfWork, user: Usuario) -> tuple[Categoria, 
                 cantidad=10,
                 costo_unitario=Decimal("1.2345"),
                 saldo_post_movimiento=10,
-                fecha_movimiento=datetime.now(UTC) - timedelta(minutes=i + 1),
+                fecha_movimiento=stamp - timedelta(minutes=i + 1),
             )
         )
     await uow.commit()
@@ -72,9 +77,17 @@ async def test_export_ignores_page_cap(
     admin_user: Usuario,
     report: str,
     format_: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    category, products = await seed_reports(uow, admin_user)
+    category, products = await seed_reports(uow, admin_user, datetime(2026, 12, 13, 5, 30, 45, tzinfo=UTC))
     as_user(admin_user)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz: ZoneInfo | None = None) -> datetime:
+            return datetime(2026, 12, 13, 5, 30, 45, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(clock, "datetime", FrozenDateTime)
     params = {"category": str(category.id)} if report == "stock" else {}
     response = await client.get(f"/api/v1/reports/{report}", params={**params, "limit": 1})
     assert response.status_code == 200
@@ -86,7 +99,11 @@ async def test_export_ignores_page_cap(
         f"/api/v1/reports/{report}/export", params={**params, "format": format_}
     )
     assert response.status_code == 200
-    assert "attachment;" in response.headers["content-disposition"]
+    resource = {"stock": "reporte-stock", "movements": "reporte-movimientos", "expiry": "reporte-vencimientos", "valuation": "reporte-valuacion"}[report]
+    filename = f"stocklisto_{resource}_2026-12-12_233045.{format_}"
+    assert response.headers["content-disposition"] == (
+        f"attachment; filename=\"{filename}\"; filename*=UTF-8''{filename}"
+    )
     if format_ == "csv":
         rows = list(csv.DictReader(io.StringIO(response.text)))
     else:

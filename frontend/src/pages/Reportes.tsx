@@ -7,7 +7,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { useQuery } from "@tanstack/react-query";
 import { DateCell } from "@/components/ui/DateCell";
 import { ExportMenu } from "@/components/ui/ExportMenu";
-import { useAuthStore } from "@/stores/authStore";
+import { downloadFile } from "@/lib/download";
 import { toast } from "@/components/ui/Toast";
 import { api, ApiError } from "@/lib/api";
 import { compareDecimal, currency, formatDate } from "@/lib/formatters";
@@ -41,35 +41,9 @@ type Report = "stock" | "movements" | "expiry" | "valuation";
 async function downloadReport(report: Report, format: "csv" | "xlsx", filters: URLSearchParams) {
     const params = new URLSearchParams(filters);
     params.set("format", format);
-    const request = () => {
-        const token = useAuthStore.getState().tokens?.accessToken;
-        return fetch(`/api/v1/reports/${report}/export?${params}`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-    };
-    const originalToken = useAuthStore.getState().tokens?.accessToken;
-    let response = await request();
-    if (response.status === 401 && originalToken) {
-        // The JSON client owns the single-flight refresh and its one retry.
-        if (useAuthStore.getState().tokens?.accessToken === originalToken) await api.get("/auth/me");
-        response = await request();
-    }
-    if (!response.ok) {
-        const problem = await response.json().catch(() => null);
-        throw new ApiError({ type: "http_error", title: "Error", status: response.status,
-            detail: typeof problem?.detail === "string" ? problem.detail : "No se pudo descargar el reporte." });
-    }
-    const disposition = response.headers.get("Content-Disposition") ?? "";
-    const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `${report}.${format}`;
-    const url = URL.createObjectURL(await response.blob());
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    try { anchor.click(); } finally {
-        anchor.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
+    await downloadFile(`/reports/${report}/export?${params}`, {
+        resource: { stock: "reporte-stock", movements: "reporte-movimientos", expiry: "reporte-vencimientos", valuation: "reporte-valuacion" }[report], ext: format,
+    });
 }
 export default function Reportes() {
     const [movFrom, setMovFrom] = useState("");

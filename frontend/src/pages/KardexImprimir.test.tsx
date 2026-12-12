@@ -4,16 +4,16 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
-import { formatDate, formatTime, lotLabel, setDisplayTimeZone } from "@/lib/formatters";
+import { fileTimestamp, lotLabel, setDisplayTimeZone } from "@/lib/formatters";
 import KardexImprimir from "./KardexImprimir";
 
 const product = { codigo: "P-1", nombre: "Producto de prueba", unidadBase: "unidad", categoria: { nombre: "Medicinas" }, costoPromedioPonderado: "2.1234" };
 const lot = { id: "lote-1", numeroFactura: "FAC-12", fechaIngreso: "2026-10-01T01:00:00Z", fechaVencimiento: "2027-01-13" };
 const movement = { id: "1", fecha_movimiento: "2026-11-01T01:00:00Z", tipo: "INGRESO", cantidad: 8, saldo_calculado: 18, costo_unitario: "2.1234", referencia: "Factura 12", usuario_nombre: "Operadora", autorizador_nombre: "Administradora", id_lote: "lote-1" };
-function show() {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/kardex/p1/imprimir?from=2026-10-31&to=2026-11-02"]}><Routes><Route path="/kardex/:productoId/imprimir" element={<KardexImprimir />} /><Route path="/kardex/:productId" element={<p>Volvió al Kardex</p>} /></Routes></MemoryRouter></QueryClientProvider>);
+function show(cols = "") {
+  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/kardex/p1/imprimir?from=2026-10-31&to=2026-11-02${cols}`]}><Routes><Route path="/kardex/:productoId/imprimir" element={<KardexImprimir />} /><Route path="/kardex/:productId" element={<p>Volvió al Kardex</p>} /></Routes></MemoryRouter></QueryClientProvider>);
 }
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null }); });
+afterEach(() => { vi.useRealTimers(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); useAuthStore.setState({ user: null }); });
 it("loads every cursor page before printing and summarizes the full range in platform time", async () => {
   setDisplayTimeZone("America/Guatemala");
   useAuthStore.setState({ user: { id: "v", nombre: "Lectora", email: "v@example.com", rol: "VIEWER" } });
@@ -40,13 +40,13 @@ it("loads every cursor page before printing and summarizes the full range in pla
   expect(screen.getByText("Factura 12")).toBeInTheDocument();
   expect(screen.getByText("DES-2")).toBeInTheDocument();
   const times = document.querySelectorAll("time");
-  expect(times[0]).toHaveTextContent(`${formatDate(movement.fecha_movimiento)} ${formatTime(movement.fecha_movimiento)}`);
+  expect(times[0]).toHaveTextContent("31/10/2026 19:00");
   expect(get.mock.calls.filter(([path]) => path === "/products/p1/lots?include=all")).toHaveLength(1);
   expect(screen.getAllByText(lotLabel({ ...lot, loteId: lot.id }))).toHaveLength(2);
   expect(screen.queryByText("lote-1")).not.toBeInTheDocument();
   const bodyRows = screen.getByRole("table").querySelectorAll("tbody tr");
-  expect(bodyRows[0].querySelector(".col-salida")).toBeEmptyDOMElement();
-  expect(bodyRows[1].querySelector(".col-entrada")).toBeEmptyDOMElement();
+  expect(bodyRows[0].querySelector(".col-cantidad")).toHaveTextContent("+8");
+  expect(bodyRows[1].querySelector(".col-cantidad")).toHaveTextContent("−3");
   expect(bodyRows[0].querySelector(".col-saldo")).toHaveTextContent("18");
   expect(bodyRows[0].querySelector(".type-ingreso")).toHaveTextContent("Ingreso");
   fireEvent.click(screen.getByRole("button", { name: "Imprimir / Guardar PDF" }));
@@ -93,9 +93,9 @@ it.each([true, false])("prints all rows in a table with repeatable headers with 
   expect(table).not.toBeNull();
   expect(table.querySelectorAll("tbody tr")).toHaveLength(50);
   expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual([
-    "Fecha", "Tipo", "Referencia", "Lote", "Usuario", "Autorizó", "Entrada", "Salida", "Saldo", "Costo unit.",
+    "Fecha", "Tipo", "Referencia", "Lote", "Usuario", "Autorizó", "Cantidad", "Saldo", "Costo unit.",
   ]);
-  expect(table.querySelectorAll('thead th[scope="col"]')).toHaveLength(10);
+  expect(table.querySelectorAll('thead th[scope="col"]')).toHaveLength(9);
   expect(table).toHaveClass("print:table");
   expect(document.querySelector("#kardex-report style")).toHaveTextContent("table { display: table;");
   expect(table).toHaveTextContent("<img src=x onerror=alert(1)>");
@@ -127,8 +127,7 @@ it("uses ingress and expiry labels for historical lots, short IDs for missing lo
   expect(rows[1].querySelector(".col-lote")).toHaveTextContent("12345678");
   expect(rows[2].querySelector(".col-lote")).toHaveTextContent("—");
   for (const row of rows) {
-    expect(row.querySelector(".col-entrada")).toBeEmptyDOMElement();
-    expect(row.querySelector(".col-salida")).toBeEmptyDOMElement();
+    expect(row.querySelector(".col-cantidad")).toHaveTextContent("+0");
   }
 });
 
@@ -140,4 +139,32 @@ it("keeps printing disabled if the historical lots cannot be loaded", async () =
   show();
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Imprimir / Guardar PDF" })).toBeDisabled();
+});
+
+
+it("forces mandatory columns, ignores unknown keys and restores the previous PDF title", async () => {
+  setDisplayTimeZone("America/Guatemala");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-13T05:30:45Z"));
+  document.title = "Título anterior";
+  vi.spyOn(api, "get").mockImplementation(async path => path.includes("/lots?") ? { data: [lot] } : path.startsWith("/products/") ? { data: { ...product, codigo: "Café / Ñ-1" } } : { data: [movement], meta: { saldoInicial: 10, nextCursor: null } });
+  const { unmount } = show("&cols=tipo,desconocida");
+  await screen.findByRole("table");
+  expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Fecha", "Tipo", "Cantidad", "Saldo"]);
+  expect(document.title).toBe(`stocklisto_kardex_Cafe-N-1_${fileTimestamp()}`);
+  unmount();
+  expect(document.title).toBe("Título anterior");
+});
+
+it("updates print columns, URL and browser preference from the toolbar", async () => {
+  vi.spyOn(api, "get").mockImplementation(async path => path.includes("/lots?") ? { data: [lot] } : path.startsWith("/products/") ? { data: product } : { data: [movement], meta: { saldoInicial: 10, nextCursor: null } });
+  show();
+  await screen.findByRole("table");
+  const user = (await import("@testing-library/user-event")).default.setup();
+  await user.click(screen.getByRole("button", { name: "Columnas (9/9)" }));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "Tipo" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("columnheader", { name: "Tipo" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Columnas (8/9)" })).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem("stocklisto-kardex-columns")!)).not.toContain("tipo");
 });

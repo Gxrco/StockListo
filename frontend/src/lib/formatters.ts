@@ -111,3 +111,13 @@ export function lotLabel(lot: LotLabelData): string {
   if (!lot.numeroFactura?.trim() && !lot.fechaIngreso && !lot.fechaVencimiento) return identity;
   return `${identity} · ${lot.fechaVencimiento ? `vence ${formatDate(lot.fechaVencimiento)}` : "sin vencimiento"}`;
 }
+
+/** Timestamp for filenames, in the configured business zone with a 24-hour clock. */
+export function fileTimestamp(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: displayTimeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(p => p.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}_${part("hour")}${part("minute")}${part("second")}`;
+}

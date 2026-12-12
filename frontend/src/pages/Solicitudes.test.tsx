@@ -163,11 +163,13 @@ it("searches products remotely and loads later options only on demand", async ()
 });
 
 function mockDownload() {
-  const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, blob: () => Promise.resolve(new Blob(["CSV"])) });
+  const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers({ "Content-Disposition": "attachment; filename*=UTF-8''stocklisto_solicitudes_2026-12-12_153045.csv" }), blob: () => Promise.resolve(new Blob(["CSV"])) });
   vi.stubGlobal("fetch", fetch);
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:report") });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe("stocklisto_solicitudes_2026-12-12_153045.csv");
+  });
   return { fetch, click };
 }
 
