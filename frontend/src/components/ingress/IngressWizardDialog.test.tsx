@@ -71,7 +71,7 @@ describe("ingress invoice", () => {
     setup();
     await pickProduct();
     fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"3"}});
-    if (mode === "unitario") fireEvent.click(screen.getByRole("radio", {name:"Costo unitario"}));
+    if (mode === "unitario") fireEvent.click(screen.getByRole("button", {name:"Usar costo por unidad"}));
     const cost = screen.getByLabelText(mode === "total" ? "Costo total del lote (Q)" : "Costo por unidad (Q)");
     expect(cost).toBeRequired();
     expect(cost).toBeInvalid();
@@ -299,9 +299,9 @@ it("allows clearing and retyping both counters and costs, keeping each cost mode
   }
   fireEvent.change(screen.getByLabelText("Costo total del lote (Q)"), {target:{value:"100"}});
   expect(screen.getByText(/16 unidades/)).toHaveTextContent("6.25");
-  fireEvent.click(screen.getByRole("radio", {name:"Costo unitario"}));
+  fireEvent.click(screen.getByRole("button", {name:"Usar costo por unidad"}));
   expect(screen.getByLabelText("Costo por unidad (Q)")).toHaveDisplayValue("");
-  fireEvent.click(screen.getByRole("radio", {name:"Costo total"}));
+  fireEvent.click(screen.getByRole("button", {name:"Usar costo total"}));
   expect(screen.getByLabelText("Costo total del lote (Q)")).toHaveDisplayValue("100");
 });
 
@@ -326,4 +326,20 @@ it("closes an open product list with Escape without touching the invoice", async
   await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
   expect(screen.queryByRole("dialog", {name:"¿Descartar la factura?"})).not.toBeInTheDocument();
   expect(close).not.toHaveBeenCalled();
+});
+
+it("starts quick, and Ayuda explains each step without losing what was typed", async () => {
+  setup();
+  await pickProduct();
+  fill("90", "3", "2");
+  expect(screen.queryByText("¿Cuánto llegó?")).not.toBeInTheDocument();
+  const quantity = screen.getByLabelText(/Cantidad/);
+  fireEvent.click(screen.getByRole("button", {name:"Ayuda"}));
+  for (const title of ["¿Qué llegó?", "¿Cuánto llegó?", "¿Cuánto costó?", "Datos del lote"]) expect(screen.getByText(title)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Cantidad/)).toBe(quantity);
+  expect(screen.getByLabelText("Costo total del lote (Q)")).toHaveDisplayValue("90");
+  fireEvent.click(screen.getByRole("button", {name:"Guardar y agregar otro"}));
+  expect(screen.getByText("¿Qué llegó?")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name:"Ocultar ayuda"}));
+  expect(screen.queryByText("¿Qué llegó?")).not.toBeInTheDocument();
 });
