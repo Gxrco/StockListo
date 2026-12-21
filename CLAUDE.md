@@ -290,7 +290,8 @@ It executes all lines in one transaction (one bad line rolls back everything) or
 policy says so (decided once with summed units and amount), creates **one** request whose
 payload is `{"version": 2, "tipo": "INGRESO_LOTE", usuarioId, header, lineas}`.
 `execute_from_payload` replays v1 (single, version-less) and v2 payloads and re-validates
-every line. The wizard builds a multi-line invoice (add/edit/remove lines, totals) and can
+every line. The ingress dialog is one screen per invoice (header, a single line form, the
+lines added so far), blocks sending while a line is half written, asks before discarding, and can
 create a missing product inline via `POST /products`.
 
 ### Dispatch — `POST /api/v1/dispatch-carts/{id}/checkout`
@@ -384,7 +385,7 @@ cantidad, motivo?}`, plus optional `comentario` — validated like a new request
 N+1, `version_actual = N+1`, back to `PENDIENTE`, inbox alert re-opened. Approval always
 executes `version_actual`. Expiry also closes `DEVUELTA` requests. UI: "Devolver para
 corrección" in Alertas; "Corregir" in Mis solicitudes / Solicitudes opens the matching
-editor prefilled (wizard review step, `DispatchRequestEditor`, adjustment form); the
+editor prefilled (ingress dialog, `DispatchRequestEditor`, adjustment form); the
 drawer timeline shows only what changed per version (`changelog.ts`: products added / removed,
 units changed, typed fields changed, comment added — compared per product, because dispatch lots
 are re-resolved on every version).
@@ -433,7 +434,10 @@ either breaks that endpoint.
 
 Dedup (migration `0007`): one `STOCK_MINIMO` alert per product per day, one
 `VENCIMIENTO` alert per **lot** per day (two partial unique indexes, because `id_lote`
-is NULL for stock alerts). A read or resolved alert **re-opens when severity worsens**
+is NULL for stock alerts). **Reading never resolves** a `STOCK_MINIMO`/`VENCIMIENTO` alert: it
+stays active (`estado = PENDIENTE`, `leida = true`) until an evaluation finds the condition gone;
+only `AUTOAPROBACION` notices close when read. A resolved alert re-opens unread if the condition
+returns the same day, and a read alert **turns unread again when severity worsens**
 (`INFO < WARNING < CRITICAL`), never at unchanged severity. Raising today's alert
 resolves the same product/tipo/lot's alerts from earlier days, and alerts for products
 or lots that no longer qualify are resolved — so a product low for ten days holds one
@@ -475,7 +479,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 
 `GET /alerts` filters: `status=unread` only, a single `tipo`, `severidad`, `archived`,
 `limit ≤ 200`, `cursor` (keyset on `created_at desc, id desc`); `meta` carries
-`unreadCount`, `total` (the filtered set) and `nextCursor`. There is no `estado` filter
+`unreadCount`, `total` (the filtered set) and `nextCursor`. Archived means resolved, not read. There is no `estado` filter
 and no requester filter.
 
 ## Frontend layout
@@ -491,7 +495,7 @@ frontend/src/
 │                   DespachoDetalle (printable; Devoluciones table + side panel), Solicitudes (Mis solicitudes switch + full-screen
 │                   review panel), KardexImprimir (printable report)
 ├── components/
-│   ├── ingress/    IngressWizardDialog (lines: producto → lote → costos, then a review
+│   ├── ingress/    IngressWizardDialog (one screen: invoice header, line form, lines and
 │   │               step for the whole invoice; inline product creation)
 │   ├── solicitudes/ SolicitudDrawer, VersionTimeline, changelog (per-product changes between versions)
 │   ├── inventory/  LotPanel (per-product lots; ADMIN edits metadata / (de)activates)
@@ -510,7 +514,9 @@ frontend/src/
 ```
 
 **Tables use `<DataTable>`** (`components/ui/DataTable.tsx`): typed columns
-(`{id, header, cell(row), compare?, priority?}`), skeleton loading, an error state with retry that is
+(`{id, header, cell(row), compare?, sortable?, priority?}`; local `compare` sorting is offered
+only when every row is loaded — for partial lists pass `sort`/`onSortChange` and mark `sortable`
+columns the server can order), skeleton loading, an error state with retry that is
 visibly different from the empty state, decimal-aware sorting (`compareDecimal`), an
 optional text filter, client or server pagination, or "Cargar más" mode (`hasMore`,
 `onLoadMore`, `loadingMore`, `total`; the caller appends rows). **Below `md` it renders
@@ -584,7 +590,7 @@ Tailwind v4, tokens in `styles/globals.css` in two forms:
 
 **Motion** has two engines, on purpose. **GSAP** (`gsap` + `@gsap/react`, imported only through
 `lib/motion.ts`, always behind `motionAllowed()`) drives what we sequence: page entrance
-(`AppLayout` `PageEnter`), wizard steps, Dashboard KPI entrance, `<AnimatedNumber>` (integers
+(`AppLayout` `PageEnter`), Dashboard KPI entrance, `<AnimatedNumber>` (integers
 only, never money), `useBump` (cart badge) and `<SlidingIndicator>` (sidebar, tabs, segmented
 controls). **CSS** drives Radix surfaces, because Radix only waits for CSS animations before
 unmounting. Rules: animate transform/opacity and clear them at the end; never write
@@ -629,6 +635,13 @@ requests (`GET /alerts/mine`).
 boundary. Authorization is enforced server-side by `require_role(...)`. `AppLayout`
 re-reads `GET /auth/me` on mount and every 5 minutes: a role change updates the store (and
 the guards), an inactive account is logged out.
+
+**URL state and policy hints.** Inventario (`q`, `estado`, `pagina`, `lotes=<productId>` opens its
+lots), Kardex (`/kardex/:id?from&to`), Despachos and Reportes (`reporte`) keep their filters in the
+URL through `lib/useUrlFilters`. Solicitudes starts an ADMIN on "Pendiente" when any exist and shows
+applied filters as removable chips. `/auth/me` carries `autorizaciones` (policy flags and
+thresholds); `lib/authorization.needsAuthorization` mirrors the backend rule so ingress and dispatch
+say beforehand that they will queue — keep both in step.
 
 # Security
 
