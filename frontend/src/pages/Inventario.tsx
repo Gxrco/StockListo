@@ -1,3 +1,4 @@
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { useDialogPresence } from "@/lib/useDialogPresence";
 import { Input } from "@/components/ui/Input";
 import { NumberField } from "@/components/ui/NumberField";
@@ -170,12 +171,13 @@ export default function Inventario() {
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
           <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Buscar por nombre o código..." className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 pl-8 pr-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
-        <div className="flex flex-wrap gap-1">
-          {STATUS_OPTIONS.map((opt) => (<button key={opt.value} onClick={() => { setStatus(opt.value); setPage(1); }} className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${status === opt.value
-                ? "bg-[hsl(var(--primary))] text-white"
-                : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
+        <div role="group" aria-label="Filtrar por estado" className="relative flex flex-wrap gap-1 self-center rounded-btn bg-gray-100">
+          {STATUS_OPTIONS.map((opt) => (<button key={opt.value} onClick={() => { setStatus(opt.value); setPage(1); }} aria-pressed={status === opt.value} className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${status === opt.value
+                ? "text-white"
+                : "text-gray-600 hover:bg-gray-200"}`}>
               {opt.label}
             </button>))}
+          <SlidingIndicator value={status} selector='[aria-pressed="true"]' className="rounded-btn bg-[hsl(var(--primary))]" />
         </div>
       </div>
 

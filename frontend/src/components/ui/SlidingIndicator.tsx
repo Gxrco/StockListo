@@ -43,6 +43,7 @@ export function SlidingIndicator({ value, selector, variant = "fill", className 
     let first = true;
     const observer = new ResizeObserver(() => { if (first) { first = false; return; } placeRef.current(false); });
     observer.observe(parent);
+    for (const option of parent.children) if (option !== ref.current) observer.observe(option);
     return () => observer.disconnect();
   }, []);
 

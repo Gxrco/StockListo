@@ -156,8 +156,8 @@ export default function Alertas() {
     return p.toString();
   };
 
-  const activeQuery = useCursorList<Alert>(["alerts", "active", tipo, soloNoLeidas], `/alerts?${buildParams(false)}`, data => data, true, 30_000);
-  const archivedQuery = useCursorList<Alert>(["alerts", "archived", tipo], `/alerts?${buildParams(true)}`, data => data);
+  const activeQuery = useCursorList<Alert>(["alerts", "active", tipo, soloNoLeidas], `/alerts?${buildParams(false)}`, data => data, true, 30_000, true);
+  const archivedQuery = useCursorList<Alert>(["alerts", "archived", tipo], `/alerts?${buildParams(true)}`, data => data, true, undefined, true);
   const counts = useQuery({
     queryKey: ["alerts", "header-counts"],
     queryFn: async () => {
@@ -237,20 +237,22 @@ export default function Alertas() {
 
       {/* Tipo filters */}
       <div className="bg-white rounded-card px-4 py-3 shadow-sm border border-gray-100 flex flex-wrap gap-3 items-center">
-        <div className="flex flex-wrap gap-1">
+        <div role="group" aria-label="Filtrar por tipo" className="relative flex flex-wrap gap-1">
           {TIPO_OPTIONS.map((opt) => (
             <button
               key={opt.value}
               onClick={() => setTipo(opt.value)}
-              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${
+              aria-pressed={tipo === opt.value}
+              className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${
                 tipo === opt.value
-                  ? "bg-[hsl(var(--primary))] text-white"
+                  ? "text-white"
                   : "text-gray-600 hover:bg-gray-100"
               }`}
             >
               {opt.label}
             </button>
           ))}
+          <SlidingIndicator value={tipo} selector='[aria-pressed="true"]' className="rounded-btn bg-[hsl(var(--primary))]" />
         </div>
         <label className="ml-auto flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
           <input type="checkbox" checked={soloNoLeidas} onChange={(e) => setSoloNoLeidas(e.target.checked)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm rounded" />
@@ -303,13 +305,13 @@ export default function Alertas() {
                 <CheckCircle size={32} className="text-green-400 mx-auto mb-2" />
                 <p className="text-sm text-gray-400">Sin alertas activas</p>
               </div>
-            ) : active.map((a: Alert) => (
+            ) : <div aria-busy={activeQuery.isPlaceholderData} className={`divide-y divide-gray-50 transition-opacity duration-150 ${activeQuery.isPlaceholderData ? "opacity-60" : ""}`}>{active.map((a: Alert) => (
               <AlertRow
                 key={a.id}
                 a={a}
                 onMarkRead={() => markRead.mutate(a.id)}
               />
-            ))}
+            ))}</div>}
             {continuation(activeQuery)}
           </Tabs.Content>
 
@@ -318,9 +320,9 @@ export default function Alertas() {
               <div role="status" aria-label="Cargando alertas" className="space-y-4 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-20 w-full" />)}</div>
             ) : archivedError && archived.length === 0 ? null : archived.length === 0 ? (
               <p className="px-5 py-10 text-center text-sm text-gray-400">Sin alertas archivadas</p>
-            ) : archived.map((a: Alert) => (
+            ) : <div aria-busy={archivedQuery.isPlaceholderData} className={`divide-y divide-gray-50 transition-opacity duration-150 ${archivedQuery.isPlaceholderData ? "opacity-60" : ""}`}>{archived.map((a: Alert) => (
               <AlertRow key={a.id} a={a} />
-            ))}
+            ))}</div>}
             {continuation(archivedQuery)}
           </Tabs.Content>
         </div>
