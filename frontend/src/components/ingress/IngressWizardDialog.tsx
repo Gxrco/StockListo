@@ -59,6 +59,14 @@ async function fetchProducts(search: string, page: number) {
   return { items: result.data, total: result.meta.total };
 }
 
+/** One question of the product form: its title beside the fields from `lg`, above them below it. */
+function FieldGroup({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return <div className="grid gap-5 py-8 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
+    <div><h3 className="text-sm font-semibold text-gray-800">{title}</h3><p className="mt-1 text-sm text-gray-600">{hint}</p></div>
+    <div className="min-w-0 space-y-5">{children}</div>
+  </div>;
+}
+
 /** One product of the invoice, on its own screen. The dialog footer submits it, and the parent
  * remounts it (by key) for the next one. */
 function LineForm({ initial, editing, onSave, onStateChange }: {
@@ -89,43 +97,51 @@ function LineForm({ initial, editing, onSave, onStateChange }: {
     ? draft.costMode === "total" ? { unitario: decimalDiv(cost, String(units), 4), total: cost } : { unitario: cost, total: decimalMul(cost, units) }
     : null;
 
-  return <section ref={section} aria-label={editing ? "Editar producto" : "Agregar producto"} className="mx-auto max-w-3xl space-y-4 rounded-card border border-[hsl(var(--border))] p-4">
-    <h2 tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">{creating ? "Crear producto" : editing ? "Editar producto" : "Agregar producto"}</h2>
+  return <section ref={section} aria-label={editing ? "Editar producto" : "Agregar producto"} className={creating ? "space-y-6" : undefined}>
+    <h2 tabIndex={-1} className="outline-none text-lg font-semibold text-gray-800">{creating ? "Crear producto" : editing ? "Editar producto" : "Agregar producto"}</h2>
     {creating ? <InlineProduct onCancel={() => { setCreating(false); setTimeout(() => section.current?.querySelector("h2")?.focus(), 0); }}
       onSelect={producto => { set({ producto }); setCreating(false); setTimeout(() => focusField('input[inputmode="numeric"]'), 0); }} />
-      : <form id={LINE_FORM} className="space-y-4" onSubmit={event => {
+      : <form id={LINE_FORM} className="divide-y divide-gray-200" onSubmit={event => {
         event.preventDefault();
         const { producto, cantidadCajas, unidadesPorCaja } = draft;
         if (!validCost(cost)) { setCostError("Ingresa un costo válido mayor a 0"); return; }
         if (!producto || !cantidadCajas || !unidadesPorCaja) return;
         onSave({ ...draft, producto, cantidadCajas, unidadesPorCaja });
       }}>
+      <FieldGroup title="¿Qué llegó?" hint="Búscalo por nombre o código.">
       <SearchSelect
         openOnFocus={false} required label="Producto" placeholder="Nombre o código del producto..." fetchPage={fetchProducts}
         getKey={productKey} getLabel={productLabel} value={draft.producto} onChange={producto => { set({ producto }); if (producto) setTimeout(() => focusField('input[inputmode="numeric"]'), 0); }}
         emptyContent={<div className="space-y-2"><p>¿No encuentras el producto?</p><Button type="button" variant="outline" onClick={() => setCreating(true)}>Crear nuevo producto</Button></div>}
         renderOption={p => <><p>{p.nombre}</p><p className="text-xs text-gray-500">{p.codigo} · {p.categoria?.nombre ?? "Sin categoría"} · Stock: {p.stockActual ?? "—"}</p></>} />
-      {draft.producto && <div className="space-y-4 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <NumberField label={`Cantidad (${box ? "cajas" : "cajas / unidades"})`} required min={1} placeholder="10"
-          value={draft.cantidadCajas} onValueChange={cantidadCajas => set({ cantidadCajas })} />
-        <NumberField label={`Unidades por ${box ? "caja" : "presentación"}`} required min={1} hint="1 si se ingresa por unidad"
-          value={draft.unidadesPorCaja} onValueChange={unidadesPorCaja => set({ unidadesPorCaja })} />
-        <Input label="Fecha de vencimiento" type="date" className="w-full" value={draft.fechaVencimiento} onChange={e => set({ fechaVencimiento: e.target.value })} />
-      </div>
-      <div className="flex flex-wrap items-end gap-4">
-        <SegmentedControl aria-label="Cómo ingresar el costo" value={draft.costMode} onChange={mode => { set({ costMode: mode as CostMode }); setCostError(""); }}
-          options={[{ value: "total", label: "Costo total" }, { value: "unitario", label: "Costo unitario" }]} />
-        <div className="w-full sm:w-56">
-          <Input key={draft.costMode} label={draft.costMode === "total" ? "Costo total del lote (Q)" : "Costo por unidad (Q)"}
-            required type="number" inputMode="decimal" step="any" min="0" placeholder={draft.costMode === "total" ? "500.00" : "20.00"} error={costError}
-            value={cost} onChange={e => { setCostError(""); set(draft.costMode === "total" ? { costoTotal: e.target.value } : { costoUnitario: e.target.value }); }} />
-        </div>
-        {preview && <p role="status" className="py-2 text-sm text-gray-600">{units} {units === 1 ? "unidad" : "unidades"} · {currency(preview.unitario)} c/u · <strong className="text-[hsl(var(--primary))]">{currency(preview.total)}</strong></p>}
-      </div>
-      {note && <Input label="Descripción" maxLength={255} placeholder="Notas del lote..." value={draft.descripcion} onChange={e => set({ descripcion: e.target.value })} />}
+      </FieldGroup>
+      {draft.producto && <div className="divide-y divide-gray-200 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+        <FieldGroup title="¿Cuánto llegó?" hint="Si viene suelto, deja 1 unidad por presentación.">
+          <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+            <NumberField label={`Cantidad (${box ? "cajas" : "cajas / unidades"})`} required min={1} placeholder="10"
+              value={draft.cantidadCajas} onValueChange={cantidadCajas => set({ cantidadCajas })} />
+            <NumberField label={`Unidades por ${box ? "caja" : "presentación"}`} required min={1}
+              value={draft.unidadesPorCaja} onValueChange={unidadesPorCaja => set({ unidadesPorCaja })} />
+          </div>
+        </FieldGroup>
+        <FieldGroup title="¿Cuánto costó?" hint="Escribe el total del lote o el precio por unidad; el otro se calcula solo.">
+          <SegmentedControl aria-label="Cómo ingresar el costo" value={draft.costMode} onChange={mode => { set({ costMode: mode as CostMode }); setCostError(""); }}
+            options={[{ value: "total", label: "Costo total" }, { value: "unitario", label: "Costo unitario" }]} />
+          <div className="grid items-end gap-x-8 gap-y-5 sm:grid-cols-2">
+            <Input key={draft.costMode} label={draft.costMode === "total" ? "Costo total del lote (Q)" : "Costo por unidad (Q)"}
+              required type="number" inputMode="decimal" step="any" min="0" placeholder={draft.costMode === "total" ? "500.00" : "20.00"} error={costError}
+              value={cost} onChange={e => { setCostError(""); set(draft.costMode === "total" ? { costoTotal: e.target.value } : { costoUnitario: e.target.value }); }} />
+            {preview && <p role="status" className="py-2 text-sm text-gray-600">{units} {units === 1 ? "unidad" : "unidades"} · {currency(preview.unitario)} c/u · <strong className="text-[hsl(var(--primary))]">{currency(preview.total)}</strong></p>}
+          </div>
+        </FieldGroup>
+        <FieldGroup title="Datos del lote" hint="Si el producto no vence, deja la fecha vacía.">
+          <div className="grid items-end gap-x-8 gap-y-5 sm:grid-cols-2">
+            <Input label="Fecha de vencimiento" type="date" className="w-full" value={draft.fechaVencimiento} onChange={e => set({ fechaVencimiento: e.target.value })} />
+            {!note && <Button type="button" variant="outline" className="justify-self-start" onClick={() => { setNote(true); setTimeout(() => section.current?.querySelector<HTMLElement>('input[maxlength="255"]')?.focus(), 0); }}><Plus size={16} aria-hidden="true" />Agregar nota</Button>}
+          </div>
+          {note && <Input label="Descripción" maxLength={255} placeholder="Notas del lote..." value={draft.descripcion} onChange={e => set({ descripcion: e.target.value })} />}
+        </FieldGroup>
       </div>}
-      {draft.producto && !note && <Button type="button" variant="ghost" onClick={() => { setNote(true); setTimeout(() => section.current?.querySelector<HTMLElement>('input[maxlength="255"]')?.focus(), 0); }}>Agregar nota</Button>}
     </form>}
   </section>;
 }
