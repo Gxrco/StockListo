@@ -1,0 +1,25 @@
+# Overlay para nginx en el host. Requiere Compose >= 2.24.4.
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:18080:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  portainer:
+    image: portainer/portainer-ce:lts
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9443:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    networks: [management]
+    logging:
+      driver: local
+volumes:
+  portainer_data:
+networks:
+  management:
