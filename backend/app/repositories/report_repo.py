@@ -169,7 +169,7 @@ class ReportRepository:
         unread = (
             select(func.count())
             .select_from(AlertaSistema)
-            .where(AlertaSistema.leida.is_(False))
+            .where(AlertaSistema.leida.is_(False), AlertaSistema.estado == "PENDIENTE")
             .scalar_subquery()
         )
         result = (
