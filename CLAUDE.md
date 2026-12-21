@@ -647,6 +647,10 @@ and filter buttons with nothing to apply or clear. Row actions go in `<ActionMen
 action after the menu closes (a dialog opened earlier freezes the page). `<SearchSelect
 openOnFocus={false}>` keeps the list closed until a click, typing or an arrow key.
 
+**Cart drawer** (`CartDrawer`): from `lg` it is up to 56rem wide with products on the left and destino,
+observaciones, totals and checkout always visible on the right; below that, one scroll with a pinned
+footer. Each line opens a lot table (lote, vencimiento, cantidad, costo) — never a sentence.
+
 **URL state and policy hints.** Inventario (`q`, `estado`, `pagina`, `lotes=<productId>` opens its
 lots), Kardex (`/kardex/:id?from&to`), Despachos and Reportes (`reporte`) keep their filters in the
 URL through `lib/useUrlFilters`. Solicitudes starts an ADMIN on "Pendiente" when any exist and shows
