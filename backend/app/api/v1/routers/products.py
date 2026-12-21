@@ -30,6 +30,8 @@ async def list_products(
     status: str | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=500, alias="perPage"),
+    sort: Literal["nombre", "codigo", "stock", "costo"] = "nombre",
+    order: Literal["asc", "desc"] = "asc",
 ) -> dict:
     async with AsyncUnitOfWork() as uow:
         skip = (page - 1) * per_page
@@ -39,6 +41,8 @@ async def list_products(
             status=status,
             skip=skip,
             limit=per_page,
+            sort=sort,
+            descending=order == "desc",
         )
         pages = (total + per_page - 1) // per_page
         return {

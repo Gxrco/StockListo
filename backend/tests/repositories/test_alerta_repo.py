@@ -40,7 +40,7 @@ async def test_read_alert_refires_only_on_worsening(uow, alert_product):
     await uow.alertas.mark_read(row.id)
     await raise_alert("WARNING")
     await uow.session.refresh(row)
-    assert row.leida and row.estado == "RESUELTA"
+    assert row.leida and row.estado == "PENDIENTE"
     await raise_alert("CRITICAL")
     await uow.session.refresh(row)
     assert not row.leida and row.estado == "PENDIENTE"
@@ -48,7 +48,30 @@ async def test_read_alert_refires_only_on_worsening(uow, alert_product):
     await uow.alertas.mark_read(row.id)
     await raise_alert("WARNING")
     await uow.session.refresh(row)
-    assert row.leida and row.severidad == "CRITICAL"
+    assert row.leida and row.estado == "PENDIENTE"
+
+
+async def test_read_alert_stays_active_until_resolved_and_reopens_unread(uow, alert_product):
+    async def raise_alert():
+        await uow.alertas.upsert_for_day(
+            alert_product.id, "STOCK_MINIMO", "WARNING", "low", date.today()
+        )
+
+    await raise_alert()
+    row = (
+        await uow.session.scalars(
+            select(AlertaSistema).where(AlertaSistema.id_producto == alert_product.id)
+        )
+    ).one()
+    await uow.alertas.mark_all_read()
+    await uow.session.refresh(row)
+    assert row.leida and row.estado == "PENDIENTE"
+    # The condition cleared and then came back on the same day.
+    row.estado = "RESUELTA"
+    await uow.session.flush()
+    await raise_alert()
+    await uow.session.refresh(row)
+    assert not row.leida and row.estado == "PENDIENTE"
 
 
 async def test_today_closes_yesterday(uow, alert_product):

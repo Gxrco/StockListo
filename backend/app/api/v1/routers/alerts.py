@@ -73,7 +73,7 @@ async def _serialize_alert(uow: AsyncUnitOfWork, a: AlertaSistema) -> dict:
             if request.id_usuario_resolutor
             else None
         )
-    is_archived = source.estado != "PENDIENTE" if is_auth else a.leida or a.estado != "PENDIENTE"
+    is_archived = source.estado != "PENDIENTE"
     return {
         "id": str(a.id),
         "tipo": a.tipo,
@@ -486,7 +486,14 @@ async def run_evaluation(_: AdminOnly) -> dict:
 
     await run_low_stock_evaluation()
     await run_expiring_lots_evaluation()
-    return {"data": {"status": "evaluated"}}
+    async with AsyncUnitOfWork() as uow:
+        return {
+            "data": {
+                "status": "evaluated",
+                "stockBajo": await uow.alertas.count_filtered(tipo="STOCK_MINIMO"),
+                "porVencer": await uow.alertas.count_filtered(tipo="VENCIMIENTO"),
+            }
+        }
 
 
 @router.post("/evaluate", status_code=202)

@@ -39,6 +39,8 @@ class ProductoRepository(BaseRepository[Producto]):
         status: str | None = None,
         skip: int = 0,
         limit: int = 50,
+        sort: str = "nombre",
+        descending: bool = False,
     ) -> tuple[list[Producto], int]:
         stmt = select(Producto).options(selectinload(Producto.categoria))
         if q:
@@ -60,8 +62,18 @@ class ProductoRepository(BaseRepository[Producto]):
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total = (await self.session.execute(count_stmt)).scalar_one()
 
+        column = {
+            "nombre": Producto.nombre,
+            "codigo": Producto.codigo,
+            "stock": Producto.stock_actual,
+            "costo": Producto.costo_promedio_ponderado,
+        }[sort]
         rows = await self.session.execute(
-            stmt.order_by(Producto.nombre, Producto.id).offset(skip).limit(limit)
+            stmt.order_by(
+                column.desc() if descending else column.asc(), Producto.nombre, Producto.id
+            )
+            .offset(skip)
+            .limit(limit)
         )
         return list(rows.scalars().all()), total
 
