@@ -636,6 +636,16 @@ boundary. Authorization is enforced server-side by `require_role(...)`. `AppLayo
 re-reads `GET /auth/me` on mount and every 5 minutes: a role change updates the store (and
 the guards), an inactive account is logged out.
 
+**Show things when they are needed.** A screen opens with only what the next step requires; the rest
+appears on demand and nothing becomes unreachable. Ingress shows the invoice header and the product
+picker, then the line fields once a product is chosen, the note behind "Agregar nota" and the lines
+table with the first line. Kardex shows only the product picker until one is chosen. The dispatch
+dialog lists lots on "Ver lotes" or in Manual, and offers boxes only when a lot has them. The request
+panel omits empty fields and the history of a single version; Solicitudes omits columns with no data
+and filter buttons with nothing to apply or clear. Row actions go in `<ActionMenu>`, which runs the
+action after the menu closes (a dialog opened earlier freezes the page). `<SearchSelect
+openOnFocus={false}>` keeps the list closed until a click, typing or an arrow key.
+
 **URL state and policy hints.** Inventario (`q`, `estado`, `pagina`, `lotes=<productId>` opens its
 lots), Kardex (`/kardex/:id?from&to`), Despachos and Reportes (`reporte`) keep their filters in the
 URL through `lib/useUrlFilters`. Solicitudes starts an ADMIN on "Pendiente" when any exist and shows
