@@ -1,6 +1,7 @@
 import { Plus, ArrowUpFromLine } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/stores/authStore";
+import { greeting } from "@/lib/formatters";
 
 interface Props {
   title: string;
@@ -8,6 +9,7 @@ interface Props {
 
 export function TopHeroCard({ title }: Props) {
   const navigate = useNavigate();
+  const name = useAuthStore(state => state.user?.nombre);
   const canWrite = useAuthStore(state => state.user?.rol === "ADMIN" || state.user?.rol === "OPERATOR");
 
   return (
@@ -17,8 +19,9 @@ export function TopHeroCard({ title }: Props) {
         <div className="absolute right-16 top-9 h-16 w-28 rounded-[1.3rem] border border-white/20" />
         <div className="absolute right-48 bottom-[-1.5rem] h-20 w-32 rounded-[1.5rem] border border-white/15" />
       </div>
-      <div className="relative">
+      <div className="relative min-w-0">
         <h1 className="text-2xl font-medium">{title}</h1>
+        {name && <p className="mt-1 break-words text-sm text-white/90">{greeting()}, {name}</p>}
       </div>
       {canWrite && <div className="relative flex gap-2 shrink-0">
         <button

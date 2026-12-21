@@ -67,6 +67,13 @@ export function setDisplayTimeZone(tz: string): void {
   } catch { /* Keep the configured default when an old session has an invalid zone. */ }
 }
 
+/** "Buenos días" / "Buenas tardes" / "Buenas noches" by the clock of the platform zone. */
+export function greeting(now = new Date()): string {
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: displayTimeZone, hour: "2-digit", hourCycle: "h23" }).format(now));
+  if (hour >= 5 && hour < 12) return "Buenos días";
+  return hour >= 12 && hour < 19 ? "Buenas tardes" : "Buenas noches";
+}
+
 export function todayIso(): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: displayTimeZone, year: "numeric", month: "2-digit", day: "2-digit",
