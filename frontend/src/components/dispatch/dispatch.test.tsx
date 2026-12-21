@@ -18,25 +18,25 @@ beforeEach(() => { vi.resetAllMocks(); useCartStore.getState().clearCart(); vi.m
 it("shows requested boxes separately from resolved units and lot packaging", async () => {
   useCartStore.setState({ cartId: "cart", items: [item] });
   render(<CartDrawer open onClose={() => {}} />, { wrapper });
-  expect(screen.getByText("75 unidades solicitadas")).toBeInTheDocument();
+  expect(screen.getByText("3 cajas · 75 unidades")).toBeInTheDocument();
   expect(screen.queryByText(/Fact\. FAC-001/)).not.toBeInTheDocument();
-  const details = screen.getByRole("button", { name: "Ver detalle" });
+  const details = screen.getByRole("button", { name: "Ver lotes (1)" });
   expect(details).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(details);
   expect(details).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByText("3 cajas solicitadas · 75 unidades resueltas")).toBeInTheDocument();
-  expect(screen.getByText(/75 unidades · 25 uds\/caja · 3 cajas/)).toBeInTheDocument();
-  expect(screen.getByText(/Fact\. FAC-001 · vence 13 ene 2027: 75 unidades/)).toBeInTheDocument();
+  const lots = screen.getByRole("table", { name: "Lotes de Producto" });
+  expect(within(lots).getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Lote", "Vencimiento", "Cantidad", "Costo"]);
+  expect(within(lots).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["Fact. FAC-001", "13 ene 2027", "75 unidades3 cajas de 25", expect.stringMatching(/7\.50.*0\.10 c\/u/)]);
   expect(screen.queryByText("75 cajas")).not.toBeInTheDocument();
   fireEvent.click(details);
   expect(screen.queryByText(/Fact\. FAC-001/)).not.toBeInTheDocument();
 });
 it.each([1, 3])("uses singular or plural requested units for quantity %s", async cantidad => {
-  const line = { ...item, cantidad };
+  const line = { ...item, unit: "unidad", cantidadSolicitada: cantidad, cantidad };
   useCartStore.setState({ cartId: "cart", items: [line] });
   vi.mocked(api.get).mockResolvedValue({ data: { items: [line] } });
   render(<CartDrawer open onClose={vi.fn()} />, { wrapper });
-  expect(await screen.findByText(cantidad === 1 ? "1 unidad solicitada" : "3 unidades solicitadas")).toBeInTheDocument();
+  expect(await screen.findByText(cantidad === 1 ? "1 unidad" : "3 unidades")).toBeInTheDocument();
 });
 
 it("deletes reservations before creating a replacement on Vaciar", async () => {
@@ -70,11 +70,11 @@ it("shows separate conversions for differently packed lots", () => {
   ] };
   useCartStore.setState({ cartId: "cart", items: [mixed] });
   render(<CartDrawer open onClose={() => {}} />, { wrapper });
-  fireEvent.click(screen.getByRole("button", { name: "Ver detalle" }));
-  expect(screen.getByText("3 cajas solicitadas · 65 unidades resueltas")).toBeInTheDocument();
-  expect(screen.getByText(/Lote a: 25 unidades/)).toBeInTheDocument();
-  expect(screen.getByText(/25 unidades · 25 uds\/caja · 1 cajas/)).toBeInTheDocument();
-  expect(screen.getByText(/40 unidades · 20 uds\/caja · 2 cajas/)).toBeInTheDocument();
+  expect(screen.getByText("3 cajas · 65 unidades")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Ver lotes (2)" }));
+  const rows = screen.getAllByRole("row").slice(1);
+  expect(rows[0]).toHaveTextContent(/Lote a.*25 unidades1 caja de 25/);
+  expect(rows[1]).toHaveTextContent(/Lote b.*40 unidades2 cajas de 20/);
 });
 
 
@@ -109,7 +109,7 @@ it("refreshes the cart countdown after removing an item", async () => {
   vi.mocked(api.delete).mockResolvedValue(undefined);
   render(<CartDrawer open onClose={() => {}} />, { wrapper });
   await screen.findByText("Reservado por 01:00");
-  fireEvent.click(screen.getByText("Quitar"));
+  fireEvent.click(screen.getByRole("button", { name: "Quitar Producto" }));
   expect(await screen.findByText("Reservado por 15:00")).toBeInTheDocument();
 });
 
@@ -157,7 +157,7 @@ it("scrolls cart cards, destination and observations together while keeping tota
   expect(footer).toContainElement(screen.getByText("Costo total"));
   expect(footer).toContainElement(screen.getByRole("button", {name:"Confirmar despacho"}));
   expect(footer.closest(".overflow-y-auto")).toBeNull();
-  expect(screen.getByRole("button", {name:"Quitar"})).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:min-w-11");
+  expect(screen.getByRole("button", {name:"Quitar Producto"})).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:min-w-11");
 });
 
 it("uses coarse-pointer stepper targets and phone-size numeric inputs", async () => {

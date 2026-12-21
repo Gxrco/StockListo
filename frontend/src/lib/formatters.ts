@@ -104,10 +104,15 @@ export interface LotLabelData {
   fechaIngreso?: string | null;
 }
 
-export function lotLabel(lot: LotLabelData): string {
-  const identity = lot.numeroFactura?.trim()
+/** The lot without its expiry, for tables that give the expiry its own column. */
+export function lotName(lot: LotLabelData): string {
+  return lot.numeroFactura?.trim()
     ? `Fact. ${lot.numeroFactura.trim()}`
     : lot.fechaIngreso ? `Ingreso ${formatDate(lot.fechaIngreso)}` : `Lote ${lot.loteId.slice(0, 8)}`;
+}
+
+export function lotLabel(lot: LotLabelData): string {
+  const identity = lotName(lot);
   if (!lot.numeroFactura?.trim() && !lot.fechaIngreso && !lot.fechaVencimiento) return identity;
   return `${identity} · ${lot.fechaVencimiento ? `vence ${formatDate(lot.fechaVencimiento)}` : "sin vencimiento"}`;
 }
