@@ -266,3 +266,26 @@ it("skips the reminder after the user ticks \"No volver a mostrar\"", async () =
   expect(screen.queryByRole("dialog", { name: "Tu constancia queda guardada" })).not.toBeInTheDocument();
   localStorage.removeItem("stocklisto-hide-dispatch-reminder");
 });
+
+
+it("hands checkout focus to an accessible confirmation after the drawer exits", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({matches:true, addEventListener:vi.fn(), removeEventListener:vi.fn()})));
+  useCartStore.setState({cartId:"cart", items:[item]});
+  vi.mocked(api.post).mockResolvedValue({data:{requiresAuthorization:false, despachoId:"note"}});
+  function Checkout() {
+    const [open, setOpen] = useState(true);
+    return <CartDrawer open={open} onClose={() => setOpen(false)} />;
+  }
+  try {
+    render(<Checkout />, {wrapper});
+    fireEvent.change(screen.getByLabelText("Destino"), {target:{value:"Bodega"}});
+    fireEvent.click(screen.getByRole("button", {name:"Confirmar despacho"}));
+    const later = await screen.findByRole("button", {name:"Ver más tarde"});
+    const dialog = screen.getByRole("dialog", {name:"¿Deseas revisar la constancia de despacho?"});
+    expect(dialog.closest('[aria-hidden="true"]')).toBeNull();
+    await waitFor(() => expect(later).toHaveFocus());
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.click(later);
+    await waitFor(() => expect(screen.getByRole("button", {name:"Entendido"})).toHaveFocus());
+  } finally { vi.unstubAllGlobals(); }
+});

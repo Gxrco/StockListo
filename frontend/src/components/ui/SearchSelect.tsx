@@ -132,7 +132,7 @@ export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, 
       <ChevronDown aria-hidden="true" size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-600" />
       {clearable && value !== null && !disabled && <button type="button" aria-label={`Limpiar ${label}`} className="absolute right-6 top-1/2 -translate-y-1/2 grid h-8 w-8 place-items-center rounded-btn pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => { onChange(null); setSearch(""); setPage(1); setActive(-1); input.current?.focus(); }}><X size={16} /></button>}
     </div>
-    {open && <div className="absolute top-full left-0 right-0 z-20 mt-1 overflow-hidden rounded-btn border bg-white shadow-lg">
+    {open && <div className="animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none absolute top-full left-0 right-0 z-20 mt-1 overflow-hidden rounded-btn border bg-white shadow-lg">
       <ul id={listId} role="listbox" aria-label={label} aria-busy={waiting} className="max-h-60 overflow-y-auto overscroll-contain">
         {hasOptions && items.map((item, index) => <li role="option" tabIndex={-1} id={`${listId}-${index}`} key={getKey(item)} aria-selected={value !== null && getKey(value) === getKey(item)}
           className={cn("cursor-pointer px-3 py-2 text-sm break-words pointer-coarse:min-h-11", active === index && "bg-[hsl(var(--muted))] outline-2 -outline-offset-2 outline-[hsl(var(--primary))]")}

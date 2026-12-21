@@ -83,3 +83,19 @@ it("persists chosen export columns and includes them in the print URL without ch
     await user.click(screen.getByRole("menuitem", { name: "Imprimir / PDF" }));
     expect(await screen.findByText("?from=2026-12-01&cols=fecha%2Ccantidad%2Csaldo")).toBeInTheDocument();
 });
+
+it("keeps movements for date filters but never for a different product", async () => {
+    vi.spyOn(api, "get").mockImplementation(async path => {
+        if (path.startsWith("/products?")) return { data: [{ id: "p2", nombre: "Segundo", codigo: "P2" }], meta: { total: 1 } };
+        if (path.startsWith("/products/")) return { data: { id: "p1", nombre: "Primero", codigo: "P1" } };
+        if (path.includes("from=") || path.startsWith("/kardex/products/p2")) return new Promise(() => {});
+        return { data: [{ id: "1", fecha_movimiento: "2026-11-01T00:00:00Z", tipo: "INGRESO", cantidad: 1, saldo_calculado: 101, descripcion: "Movimiento del primero" }], meta: { nextCursor: null } };
+    });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/kardex/p1"]}><Routes><Route path="/kardex/:productId" element={<Kardex />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText("Movimiento del primero")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-02" } });
+    expect(screen.getByText("Movimiento del primero")).toBeInTheDocument();
+    fireEvent.focus(screen.getByRole("combobox", { name: "Producto" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Segundo (P2)" }));
+    expect(screen.queryByText("Movimiento del primero")).not.toBeInTheDocument();
+});

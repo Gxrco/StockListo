@@ -1,3 +1,4 @@
+import { useDialogPresence } from "@/lib/useDialogPresence";
 import { Textarea } from "@/components/ui/Textarea";
 import { AdjustmentForm } from "./AdjustmentForm";
 import { useState } from "react";
@@ -27,13 +28,15 @@ const states = {
   INACTIVO: { label: "Inactivo", variant: "neutral" },
 } as const;
 
-export function LotPanel({ product, onClose }: { product: { id: string; nombre: string }; onClose: () => void }) {
+export function LotPanel({ product, onClose, open = true }: { open?: boolean; product: { id: string; nombre: string }; onClose: () => void }) {
   const role = useAuthStore(s => s.user?.rol);
   const admin = role === "ADMIN";
   const writer = admin || role === "OPERATOR";
   const [adjusting, setAdjusting] = useState<{ lot: Lot; writeOff: boolean } | null>(null);
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Lot | null>(null);
+  const adjustment = useDialogPresence(adjusting);
+  const edit = useDialogPresence(editing, lot => lot.id);
   const query = useQuery({ queryKey: ["lots", product.id], queryFn: () => api.get<{ data: Lot[] }>(`/products/${product.id}/lots?include=all`) });
   const mutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Metadata }) => api.patch(`/products/${product.id}/lots/${id}`, data),
@@ -46,7 +49,7 @@ export function LotPanel({ product, onClose }: { product: { id: string; nombre: 
     onError: e => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo actualizar el lote"),
   });
   const renderActions = (l: Lot) => <div className="flex flex-wrap gap-3">{admin && <Button type="button" variant="ghost" size="sm" onClick={() => { setAdjusting(null); setEditing(l); }}>Editar lote</Button>}<Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: false }); }}>Ajustar</Button>{l.estadoLote === "VENCIDO" && l.cantidadActual > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: true }); }}>Dar de baja</Button>}</div>;
-  return <Modal open onClose={onClose}>
+  return <Modal open={open} onClose={onClose}>
     <ModalHeader><ModalTitle>Lotes de {product.nombre}</ModalTitle><ModalDescription>Historial y estado de los lotes del producto.</ModalDescription></ModalHeader>
     <ModalBody>
       <DataTable mobileCard={l => <div className="space-y-3">
@@ -81,17 +84,18 @@ export function LotPanel({ product, onClose }: { product: { id: string; nombre: 
         ...(writer ? [{ id: "edit", priority: "secondary" as const, header: "Acciones", cell: renderActions }] : []),
       ]} />
     </ModalBody>
-      {writer && adjusting && <AdjustmentForm key={`${adjusting.lot.id}-${adjusting.writeOff}`} lot={adjusting.lot} writeOff={adjusting.writeOff} onClose={() => setAdjusting(null)} />}
-      {admin && editing && <Modal open onClose={() => setEditing(null)} onSubmit={e => {
+      {writer && adjustment.item && <AdjustmentForm key={`adjustment-${adjustment.key}`} open={adjustment.open} lot={adjustment.item.lot} writeOff={adjustment.item.writeOff} onClose={() => setAdjusting(null)} />}
+      {admin && edit.item && <Modal key={`edit-${edit.key}`} open={edit.open} onClose={() => setEditing(null)} onSubmit={e => {
         e.preventDefault();
+        if (!editing) return;
         mutation.mutate({ id: editing.id, data: { fechaVencimiento: editing.fechaVencimiento || null, numeroFactura: editing.numeroFactura || null, descripcion: editing.descripcion || null, activo: editing.activo } });
       }}>
         <ModalHeader><ModalTitle>Editar lote</ModalTitle><ModalDescription>Actualiza los datos de este lote.</ModalDescription></ModalHeader>
         <ModalBody className="space-y-4">
-        <Input label="Fecha de vencimiento" type="date" value={editing.fechaVencimiento ?? ""} onChange={e => setEditing({ ...editing, fechaVencimiento: e.target.value })} />
-        <Input label="Número de factura" maxLength={60} value={editing.numeroFactura ?? ""} onChange={e => setEditing({ ...editing, numeroFactura: e.target.value })} />
-        <Textarea label="Descripción" maxLength={255} value={editing.descripcion ?? ""} onChange={e => setEditing({ ...editing, descripcion: e.target.value })} />
-        <label className="flex items-center gap-2 pointer-coarse:min-h-11"><input type="checkbox" className="pointer-coarse:h-6 pointer-coarse:w-6" checked={editing.activo} onChange={e => setEditing({ ...editing, activo: e.target.checked })} /> Lote activo</label>
+        <Input label="Fecha de vencimiento" type="date" value={edit.item.fechaVencimiento ?? ""} onChange={e => setEditing({ ...edit.item!, fechaVencimiento: e.target.value })} />
+        <Input label="Número de factura" maxLength={60} value={edit.item.numeroFactura ?? ""} onChange={e => setEditing({ ...edit.item!, numeroFactura: e.target.value })} />
+        <Textarea label="Descripción" maxLength={255} value={edit.item.descripcion ?? ""} onChange={e => setEditing({ ...edit.item!, descripcion: e.target.value })} />
+        <label className="flex items-center gap-2 pointer-coarse:min-h-11"><input type="checkbox" className="pointer-coarse:h-6 pointer-coarse:w-6" checked={edit.item.activo} onChange={e => setEditing({ ...edit.item!, activo: e.target.checked })} /> Lote activo</label>
         <p className="text-sm text-gray-500">Desmarca para desactivar; marca para reactivar el lote.</p>
         </ModalBody>
         <ModalFooter>

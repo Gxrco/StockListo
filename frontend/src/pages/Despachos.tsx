@@ -1,5 +1,6 @@
+import { useAuthStore } from "@/stores/authStore";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { DateCell } from "@/components/ui/DateCell";
 import { DataTable } from "@/components/ui/DataTable";
@@ -24,12 +25,14 @@ export interface DespachoHeader {
 }
 
 export default function Despachos() {
+  const user = useAuthStore(s => s.user);
   const [estado, setEstado] = useState("");
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
   const [page, setPage] = useState(1);
   const query = useQuery({
-    queryKey: ["despachos", estado, desde, hasta, page],
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === user?.id && previousQuery?.queryKey[2] === user?.rol ? keepPreviousData(previous) : undefined,
+    queryKey: ["despachos", user?.id, user?.rol, estado, desde, hasta, page],
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page), limit: "20" });
       if (estado) params.set("estado", estado);
@@ -52,7 +55,7 @@ export default function Despachos() {
       <label className="text-sm">Desde<input aria-label="Desde" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm block border rounded-btn p-2" type="date" value={desde} onChange={e => { setDesde(e.target.value); setPage(1); }} /></label>
       <label className="text-sm">Hasta<input aria-label="Hasta" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm block border rounded-btn p-2" type="date" value={hasta} onChange={e => { setHasta(e.target.value); setPage(1); }} /></label>
     </div>
-    <DataTable rows={query.data?.data ?? []} rowKey={row => row.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
+    <DataTable rows={query.data?.data ?? []} rowKey={row => row.id} refreshing={query.isPlaceholderData} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
       columns={[
         { id: "numero", header: "Número", priority: "primary", cell: row => <Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center underline" to={`/despachos/${row.id}`}>#{row.numero}</Link> },
         { id: "fecha", header: "Fecha", priority: "secondary", cell: row => <DateCell iso={row.createdAt} /> },

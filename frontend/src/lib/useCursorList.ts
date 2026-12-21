@@ -1,4 +1,4 @@
-import { useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
 
@@ -8,7 +8,7 @@ export interface CursorPage<D> {
 }
 
 /** Accumulated server rows; filters in the key start a fresh cursor chain. */
-export function useCursorList<T, D = T[]>(key: QueryKey, url: string, rowsFromData: (data: D) => T[], enabled = true, refetchInterval?: number) {
+export function useCursorList<T, D = T[]>(key: QueryKey, url: string, rowsFromData: (data: D) => T[], enabled = true, refetchInterval?: number, keepPrevious = false) {
   const query = useInfiniteQuery({
     queryKey: key,
     initialPageParam: "",
@@ -22,6 +22,7 @@ export function useCursorList<T, D = T[]>(key: QueryKey, url: string, rowsFromDa
     getNextPageParam: page => page.meta?.nextCursor ?? undefined,
     enabled,
     refetchInterval,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
   const rows = query.data?.pages.flatMap(page => rowsFromData(page.data)) ?? [];
   const first = query.data?.pages[0];

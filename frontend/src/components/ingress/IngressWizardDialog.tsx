@@ -1,5 +1,7 @@
+import { gsap, motionAllowed, useGSAP } from "@/lib/motion";
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { Title, Description } from "@radix-ui/react-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -55,6 +57,24 @@ interface WizardData {
 
 // ── Step indicator ────────────────────────────────────────────────────────────
 
+function StepTransition({ step, children, focusInput = false }: { step: number; children: React.ReactNode; focusInput?: boolean }) {
+  const scope = useRef<HTMLDivElement>(null);
+  const previous = useRef(step);
+  useGSAP(() => {
+    const before = previous.current;
+    previous.current = step;
+    if (before === step) return;
+    const body = scope.current?.querySelector<HTMLElement>("[data-modal-body]");
+    const fine = window.matchMedia?.("(pointer: fine)").matches;
+    const target = fine && focusInput
+      ? body?.querySelector<HTMLElement>('input:not(:disabled):not([type="hidden"])')
+      : body?.querySelector<HTMLElement>("h2");
+    target?.focus({ preventScroll: true });
+    if (body && motionAllowed()) gsap.fromTo(body, { x: step > before ? 24 : -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.28, clearProps: "all" });
+  }, { scope, dependencies: [step, focusInput], revertOnUpdate: true });
+  return <div ref={scope} className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>;
+}
+
 function StepDots({ current, total }: { current: number; total: number }) {
   const labels = ["Producto", "Lote", "Costos", "Confirmar"];
 
@@ -64,6 +84,7 @@ function StepDots({ current, total }: { current: number; total: number }) {
         <div key={i} className="flex flex-1 items-start last:flex-none">
           <div className="flex flex-col items-center gap-1">
             <span
+              aria-current={i === current ? "step" : undefined}
               className={`grid h-3 w-3 place-items-center rounded-full border-2 transition-colors ${
                 i <= current
                   ? "border-[hsl(var(--accent))] bg-[hsl(var(--accent))]"
@@ -75,7 +96,7 @@ function StepDots({ current, total }: { current: number; total: number }) {
             </span>
           </div>
           {i < total - 1 && (
-            <span className={`mt-1.5 h-px flex-1 ${i < current ? "bg-[hsl(var(--accent))]" : "bg-gray-300"}`} />
+            <span className="mt-1.5 h-px flex-1 bg-gray-300"><span className="block h-full origin-left bg-[hsl(var(--accent))] transition-transform duration-200" style={{ transform: `scaleX(${i < current ? 1 : 0})` }} /></span>
           )}
         </div>
       ))}
@@ -98,11 +119,10 @@ function Step1({ producto, onSelect, onInvoice, onClose, notice }: {
 }) {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Product | null>(producto);
-  if (creating) return <InlineProduct onSelect={onSelect} onCancel={() => setCreating(false)} notice={notice} />;
-  return <>
+  return <StepTransition step={creating ? 1 : 0}>{creating ? <InlineProduct onSelect={onSelect} onCancel={() => setCreating(false)} notice={notice} /> : <>
     <ModalBody className="space-y-4">
       {notice}
-      <h2 className="text-base font-semibold text-gray-800">Buscar producto</h2>
+      <h2 tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">Buscar producto</h2>
       <p className="text-xs text-gray-500">Selecciona el producto al que deseas agregar un lote</p>
       <SearchSelect
         required label="Producto" placeholder="Nombre o código del producto..." fetchPage={fetchProducts}
@@ -115,7 +135,7 @@ function Step1({ producto, onSelect, onInvoice, onClose, notice }: {
       {onInvoice && <Button type="button" variant="ghost" onClick={onInvoice}>Volver a la factura</Button>}
         <Button type="button" disabled={!selected} onClick={() => { if (selected) onSelect(selected); }}>Continuar</Button>
     </ModalFooter>
-  </>;
+  </>}</StepTransition>;
 }
 
 // ── Step 2: Lot details ───────────────────────────────────────────────────────
@@ -148,7 +168,7 @@ function Step2({
       <ModalBody className="space-y-5">
       {notice}
       <div>
-        <h2 className="text-base font-semibold text-gray-800">Detalles del lote</h2>
+        <h2 tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">Detalles del lote</h2>
         <p className="text-xs text-gray-400 mt-0.5">
           Ingresando a: <span className="font-medium text-gray-600">{producto.nombre}</span>
         </p>
@@ -238,32 +258,34 @@ function Step3({
       <ModalBody className="space-y-5">
       {notice}
       <div>
-        <h2 className="text-base font-semibold text-gray-800">Costos del lote</h2>
+        <h2 tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">Costos del lote</h2>
         <p className="text-xs text-gray-400 mt-0.5">
           {totalUnidades} unidades totales ({step2.cantidadCajas} × {step2.unidadesPorCaja})
         </p>
       </div>
 
       {/* Toggle */}
-      <div className="flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
+      <div className="relative flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
         {(["total", "unitario"] as const).map((mode) => (
           <button
             key={mode}
             type="button"
+            aria-pressed={costMode === mode}
             onClick={() => setValue("costMode", mode)}
-            className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors ${
+            className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors ${
               costMode === mode
-                ? "bg-white text-gray-800 shadow-sm"
+                ? "text-gray-800"
                 : "text-gray-500 hover:text-gray-700"
             }`}
           >
             {mode === "total" ? "Costo total" : "Costo unitario"}
           </button>
         ))}
+        <SlidingIndicator value={costMode} selector='[aria-pressed="true"]' className="rounded-[calc(var(--radius-btn)-2px)] bg-white shadow-sm" />
       </div>
 
       {costMode === "total" ? (
-        <Input
+        <Input key="total"
           label="Costo total del lote (Q)"
           required type="number" inputMode="decimal"
           step="any"
@@ -273,7 +295,7 @@ function Step3({
           {...register("costoTotal")}
         />
       ) : (
-        <Input
+        <Input key="unitario"
           label="Costo por unidad (Q)"
           required type="number" inputMode="decimal"
           step="any"
@@ -286,7 +308,7 @@ function Step3({
 
       {/* Live preview */}
       {(compareDecimal(preview.total, "0") > 0 || compareDecimal(preview.unitario, "0") > 0) && (
-        <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="animate-in fade-in-0 duration-200 motion-reduce:animate-none bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <p className="text-[11px] uppercase text-gray-400 font-semibold tracking-wide">Costo unitario</p>
             <p className="text-xl font-bold text-[hsl(var(--primary))] mt-1">
@@ -341,7 +363,7 @@ function InlineProduct({ onSelect, onCancel, notice }: { onSelect: (p: Product) 
       idCategoria: form.get("idCategoria"), unidadBase: form.get("unidadBase"),
       stockMinimo: Number(form.get("stockMinimo"))});
   }}>
-    <h3>Crear producto</h3>
+    <h2 tabIndex={-1} className="outline-none">Crear producto</h2>
     <Input label="Código" name="codigo" required maxLength={60} />
     <Input label="Nombre" name="nombre" required maxLength={200} />
     {isLoading ? <Skeleton className="h-10" /> : <Select label="Categoría" name="idCategoria" required placeholder="Seleccionar categoría"
@@ -363,12 +385,12 @@ function InlineProduct({ onSelect, onCancel, notice }: { onSelect: (p: Product) 
 // ── Main component ────────────────────────────────────────────────────────────
 
 interface Props {
-  open: boolean;
+  open?: boolean;
   onClose: () => void;
   correction?: SolicitudDetail;
 }
 
-export function IngressWizardDialog({ open, onClose, correction }: Props) {
+export function IngressWizardDialog({ open = true, onClose, correction }: Props) {
   const qc = useQueryClient();
   const [step, setStep] = useState(correction ? 3 : 0);
   const [lines, setLines] = useState<CompleteLine[]>(() => correction?.versiones.find(v => v.numero === correction.versionActual)?.lineas.map(l => ({
@@ -447,6 +469,7 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
         </div>
       </ModalHeader>
 
+        <StepTransition step={step} focusInput={step === 1 || step === 2}>
         {step === 0 && (
           <Step1 producto={wizard.producto} notice={correctionNotice} onClose={handleClose} onInvoice={returnToInvoice}
             onSelect={(p) => {
@@ -480,7 +503,7 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
           <ModalBody className="space-y-4">
           {correctionNotice}
           <div>
-            <h2 className="text-base font-semibold text-gray-800">Revisar factura · {lines.length} líneas</h2>
+            <h2 tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">Revisar factura · {lines.length} líneas</h2>
             <p className="text-xs text-gray-400 mt-0.5">Proveedor, factura y líneas del ingreso</p>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
@@ -512,6 +535,7 @@ export function IngressWizardDialog({ open, onClose, correction }: Props) {
             <Button variant="accent" disabled={!lines.length} loading={mutation.isPending} onClick={handleConfirm}>{correction ? "Enviar corrección" : "Confirmar ingreso"}</Button>
           </ModalFooter>
         </>}
+        </StepTransition>
     </Modal>
   );
 }

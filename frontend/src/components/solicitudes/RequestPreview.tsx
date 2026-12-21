@@ -13,8 +13,8 @@ export type ApprovalDetail = {
   previewDisponible: boolean;
   preview: { lines: { lineId: string; productoNombre: string; cambio: boolean; faltante: number; lotesOriginales: PreviewLot[]; lotesActuales: PreviewLot[] }[]; ejecutable: boolean; totalCosto: string } | null;
 };
-export function RequestPreview({ id }: { id: string }) {
-  const query = useQuery({ queryKey: ["request-detail", id], queryFn: () => api.get<{ data: ApprovalDetail }>(`/alerts/${id}/detail`) });
+export function RequestPreview({ id, open = true }: { id: string; open?: boolean }) {
+  const query = useQuery({ enabled: open, queryKey: ["request-detail", id], queryFn: () => api.get<{ data: ApprovalDetail }>(`/alerts/${id}/detail`) });
   const d = query.data?.data;
   return <div className="mt-3 space-y-3">
     {d && <p className="text-xs">Solicitó: {d.solicitante.nombre ?? "—"} · {formatDateTime(d.createdAt)} · Espera: {Math.floor(d.esperaSegundos / 3600)} horas · Total: {currency(d.totalCosto)}</p>}

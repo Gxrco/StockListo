@@ -1,31 +1,18 @@
-import { lazy, Suspense } from "react";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { Suspense } from "react";
 import { createBrowserRouter, Navigate, type RouteObject } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAuth } from "@/routes/RequireAuth";
 import { RequireRole } from "@/routes/RequireRole";
 
-const Login = lazy(() => import("@/pages/Login"));
-const Dashboard = lazy(() => import("@/pages/Dashboard"));
-const Inventario = lazy(() => import("@/pages/Inventario"));
-const Ingreso = lazy(() => import("@/pages/Ingreso"));
-const Despachos = lazy(() => import("@/pages/Despachos"));
-const DespachoDetalle = lazy(() => import("@/pages/DespachoDetalle"));
-const Despacho = lazy(() => import("@/pages/Despacho"));
-const Kardex = lazy(() => import("@/pages/Kardex"));
-const KardexImprimir = lazy(() => import("@/pages/KardexImprimir"));
-const Solicitudes = lazy(() => import("@/pages/Solicitudes"));
-const Alertas = lazy(() => import("@/pages/Alertas"));
-const Reportes = lazy(() => import("@/pages/Reportes"));
-const Usuarios = lazy(() => import("@/pages/Usuarios"));
-const Configuracion = lazy(() => import("@/pages/Configuracion"));
+import { Login, Dashboard, Inventario, Ingreso, Despachos, DespachoDetalle, Despacho, Kardex, KardexImprimir, Solicitudes, Alertas, Reportes, Usuarios, Configuracion } from "@/lib/lazyPage";
+export { preloadRoute } from "@/lib/lazyPage";
 
 export const routes: RouteObject[] = [
-  { path: "/login", element: <Suspense fallback={<Skeleton className="h-96 w-full" />}><Login /></Suspense> },
+  { path: "/login", element: <Suspense fallback={<div role="status" aria-label="Cargando página" className="min-h-screen bg-[hsl(var(--background))]" />}><Login /></Suspense> },
   {
     element: (
       <RequireAuth>
-        <Suspense fallback={<div role="status" aria-label="Cargando página" className="p-5"><Skeleton className="h-96 w-full" /></div>}><AppLayout /></Suspense>
+        <AppLayout />
       </RequireAuth>
     ),
     children: [

@@ -18,7 +18,7 @@ async function fetchProducts(search: string, page: number) {
   return { items: result.data, total: result.meta.total };
 }
 
-export function DispatchRequestEditor({ request, onClose }: { request: SolicitudDetail; onClose: () => void }) {
+export function DispatchRequestEditor({ request, onClose, open = true }: { request: SolicitudDetail; open?: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const [destino, setDestino] = useState(request.destino ?? "");
   const [observaciones, setObservaciones] = useState(request.observaciones ?? "");
@@ -45,7 +45,7 @@ export function DispatchRequestEditor({ request, onClose }: { request: Solicitud
     },
     onError: error => toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo enviar la corrección."),
   });
-  return <Modal open onClose={onClose} onSubmit={event => { event.preventDefault(); if (valid) mutation.mutate(); }}>
+  return <Modal open={open} onClose={onClose} onSubmit={event => { event.preventDefault(); if (valid) mutation.mutate(); }}>
     <ModalHeader><ModalTitle>Corregir solicitud de despacho</ModalTitle><ModalDescription>Modifica las cantidades y la presentación de cada producto.</ModalDescription></ModalHeader>
     <ModalBody className="min-w-0 space-y-4">
       <p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {request.comentarioDevolucion}</p>

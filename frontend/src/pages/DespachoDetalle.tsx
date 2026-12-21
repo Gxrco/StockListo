@@ -1,3 +1,4 @@
+import { useDialogPresence } from "@/lib/useDialogPresence";
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
@@ -35,6 +36,7 @@ export default function DespachoDetalle() {
   const { id } = useParams();
   const phone = usePhoneLayout();
   const [returnLine, setReturnLine] = useState<DespachoLinea | null>(null);
+  const returned = useDialogPresence(returnLine, line => line.id);
   const role = useAuthStore(s => s.user?.rol);
   const writer = role === "ADMIN" || role === "OPERATOR";
   const query = useQuery({ queryKey: ["despachos", id], queryFn: () => api.get<{ data: DespachoHeader & { autoaprobada: boolean; lineas: DespachoLinea[] } }>(`/despachos/${id}`) });
@@ -127,7 +129,7 @@ export default function DespachoDetalle() {
       { id: "pendientes", header: "Pendientes", priority: "secondary", cell: line => <strong>{line.cantidadRetornable}</strong> },
       { id: "accion", header: "Acción", priority: "secondary", cell: line => <Button variant="outline" size="sm" disabled={line.cantidadRetornable <= 0} title={line.cantidadRetornable <= 0 ? "No hay unidades pendientes de devolución" : undefined} onClick={() => setReturnLine(line)}>Registrar devolución</Button> },
     ]} />
-    {returnLine && <ReturnPanel key={returnLine.id} despachoId={note.id} line={{ ...(note.lineas.find(line => line.id === returnLine.id) ?? returnLine), productoCodigo: productCode(returnLine) }} isAdmin={role === "ADMIN"} onClose={() => setReturnLine(null)} />}</section>}
+    {returned.item && <ReturnPanel key={returned.key} open={returned.open} despachoId={note.id} line={{ ...(note.lineas.find(line => line.id === returned.item?.id) ?? returned.item), productoCodigo: productCode(returned.item) }} isAdmin={role === "ADMIN"} onClose={() => setReturnLine(null)} />}</section>}
     <footer className="signatures hidden print:grid grid-cols-2 gap-12 pt-16 text-sm">
       {["Entregado por", "Recibido por"].map(label => <div key={label} className="space-y-3">
         <p className="border-t border-black pt-2 font-semibold">{label}</p>
@@ -142,7 +144,7 @@ function presentation(line: DespachoLinea) {
   return `${line.cantidadPresentacion} ${line.unidadPresentacion === "caja" ? (line.cantidadPresentacion === 1 ? "caja" : "cajas") : (line.cantidadPresentacion === 1 ? "unidad" : "unidades")}`;
 }
 
-function ReturnPanel({ despachoId, line, isAdmin, onClose }: { despachoId: string; line: DespachoLinea; isAdmin: boolean; onClose: () => void }) {
+function ReturnPanel({ despachoId, line, isAdmin, open, onClose }: { open: boolean; despachoId: string; line: DespachoLinea; isAdmin: boolean; onClose: () => void }) {
   const [cantidad, setCantidad] = useState<number | null>(1);
   const [motivo, setMotivo] = useState("");
   const qc = useQueryClient();
@@ -157,7 +159,7 @@ function ReturnPanel({ despachoId, line, isAdmin, onClose }: { despachoId: strin
     onError: e => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo registrar la devolución"),
   });
   const valid = cantidad !== null && Number.isSafeInteger(cantidad) && cantidad >= 1 && cantidad <= remaining;
-  return <SidePanel open onClose={onClose} title="Registrar devolución" description="Indica las unidades que regresan al inventario."
+  return <SidePanel open={open} onClose={onClose} title="Registrar devolución" description="Indica las unidades que regresan al inventario."
     onSubmit={event => { event.preventDefault(); if (valid && !mutation.isPending) mutation.mutate(); }}
     footer={<><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancelar</Button><Button type="submit" disabled={!valid} loading={mutation.isPending}>Confirmar devolución</Button></>}>
     <div className="space-y-5">

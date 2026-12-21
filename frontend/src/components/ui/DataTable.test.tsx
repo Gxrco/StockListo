@@ -127,3 +127,14 @@ describe("phone cards", () => {
         expect(within(screen.getAllByRole("row")[1]).getByRole("cell")).toHaveTextContent("9");
     });
 });
+
+it("keeps previous rows readable and announces refreshing until replacement data arrives", () => {
+    const view = render(<DataTable {...props} rows={[{ id: "a", costo: "12.5000" }]} refreshing />);
+    expect(screen.getByRole("table")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("12.5000")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Cargando datos" })).not.toBeInTheDocument();
+    view.rerender(<DataTable {...props} rows={[{ id: "b", costo: "13.0000" }]} />);
+    expect(screen.getByRole("table")).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByText("13.0000")).toBeInTheDocument();
+    expect(screen.queryByText("12.5000")).not.toBeInTheDocument();
+});

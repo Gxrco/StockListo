@@ -90,3 +90,22 @@ it.each([false,true])("requires product fields and lets stock minimum clear and 
   expect(field).toHaveValue("12");
   expect(field).toBeValid();
 });
+
+it.each(["page", "status", "search"])("retains products while refreshing the %s", async change => {
+  let pending = false;
+  const get = vi.spyOn(api, "get").mockImplementation(async path => {
+    if (path === "/categories") return {data:[]};
+    if (pending) return new Promise<never>(() => {});
+    return {data:[product], meta:{total:51}};
+  });
+  show();
+  await screen.findByText("Primer producto");
+  pending = true;
+  if (change === "page") fireEvent.click(screen.getByRole("button", {name:"Siguiente"}));
+  else if (change === "status") fireEvent.click(screen.getByRole("button", {name:"Bajo stock"}));
+  else fireEvent.change(screen.getByPlaceholderText(/Buscar/), {target:{value:"Arroz"}});
+  const query = change === "page" ? "page=2" : change === "status" ? "status=low" : "q=Arroz";
+  await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining(query)));
+  expect(screen.getByText("Primer producto")).toBeVisible();
+  expect(screen.getByRole("table")).toHaveAttribute("aria-busy", "true");
+});

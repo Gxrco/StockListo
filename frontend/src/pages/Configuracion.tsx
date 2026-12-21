@@ -1,3 +1,6 @@
+import { useDialogPresence } from "@/lib/useDialogPresence";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { useEffect, useState, useId, cloneElement, isValidElement } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -46,7 +49,7 @@ function Toggle({
       <span className={cn("inline-flex h-5 w-9 shrink-0 rounded-full transition-colors duration-200", checked ? "bg-[hsl(var(--primary))]" : "bg-gray-200")}>
         <span
           className={cn(
-            "pointer-events-none inline-block h-4 w-4 translate-y-0.5 rounded-full bg-white shadow-sm transition-transform duration-200",
+            "pointer-events-none inline-block h-4 w-4 translate-y-0.5 rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none",
             checked ? "translate-x-4.5" : "translate-x-0.5",
           )}
         />
@@ -347,6 +350,7 @@ function CategoriasSection() {
     createMut.mutate({ nombre: addNombre.trim(), descripcion: addDesc.trim() || undefined });
   }
 
+  const confirmation = useDialogPresence(confirming, item => item.id);
   return (
     <Section
       icon={Tag}
@@ -359,11 +363,11 @@ function CategoriasSection() {
         </Button>
       }
     >
-      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar categoría" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
+      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar categoría" description={`¿Desactivar «${confirmation.item?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
 
       {/* Add form */}
       {addOpen && (
-        <div className="px-5 py-4 bg-gray-50/60 border-b border-gray-100">
+        <div className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none px-5 py-4 bg-gray-50/60 border-b border-gray-100">
           <div className="flex flex-wrap items-end gap-3">
             <Input
               required label="Nombre"
@@ -398,14 +402,14 @@ function CategoriasSection() {
 
       {/* List */}
       {isLoading ? (
-        <p className="px-5 py-8 text-center text-sm text-gray-400">Cargando...</p>
+        <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
       ) : categorias.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-gray-400">Sin categorías registradas</p>
       ) : (
         <div className="divide-y divide-gray-50">
           {categorias.map((cat) =>
             editId === cat.id ? (
-              <div key={cat.id} className="flex flex-wrap items-end gap-3 px-5 py-3 bg-gray-50/60">
+              <div key={cat.id} className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none flex flex-wrap items-end gap-3 px-5 py-3 bg-gray-50/60">
                 <Input
                   required label="Nombre" value={editNombre}
                   onChange={(e) => setEditNombre(e.target.value)}
@@ -559,6 +563,7 @@ function ProveedoresSection() {
     "focus:ring-[hsl(var(--primary))] focus:border-transparent",
   );
 
+  const confirmation = useDialogPresence(confirming, item => item.id);
   return (
     <Section
       icon={Truck}
@@ -571,11 +576,11 @@ function ProveedoresSection() {
         </Button>
       }
     >
-      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar proveedor" description={`¿Desactivar «${confirming?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
+      <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar proveedor" description={`¿Desactivar «${confirmation.item?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
 
       {/* Add form */}
       {addOpen && (
-        <div className="px-5 py-4 bg-gray-50/60 border-b border-gray-100">
+        <div className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none px-5 py-4 bg-gray-50/60 border-b border-gray-100">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Input
               required label="Nombre"
@@ -619,14 +624,14 @@ function ProveedoresSection() {
 
       {/* List */}
       {isLoading ? (
-        <p className="px-5 py-8 text-center text-sm text-gray-400">Cargando...</p>
+        <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
       ) : proveedores.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-gray-400">Sin proveedores registrados</p>
       ) : (
         <div className="divide-y divide-gray-50">
           {proveedores.map((p) =>
             editId === p.id ? (
-              <div key={p.id} className="px-5 py-3 bg-gray-50/60">
+              <div key={p.id} className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none px-5 py-3 bg-gray-50/60">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                   <Input required label="Nombre"
                     value={editForm.nombre}
@@ -641,7 +646,7 @@ function ProveedoresSection() {
                     placeholder="Contacto"
                     className={cn(inputCls, "w-full")}
                   />
-                  <Input label="Telefono"
+                  <Input label="Teléfono"
                     value={editForm.telefono}
                     onChange={(e) => setEditForm((f) => ({ ...f, telefono: e.target.value }))}
                     placeholder="Teléfono"
@@ -719,11 +724,12 @@ const TIME_ZONES = [
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 const TAB_TRIGGER =
-  "px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors " +
-  "data-[state=active]:border-[hsl(var(--primary))] data-[state=active]:text-[hsl(var(--primary))] " +
+  "relative z-10 px-4 py-3 text-sm font-medium transition-colors " +
+  "data-[state=active]:text-[hsl(var(--primary))] " +
   "border-transparent text-gray-500 hover:text-gray-700";
 
 export default function Configuracion() {
+  const [tab, setTab] = useState("alertas");
   const [resetVersion, setResetVersion] = useState(0);
   const qc = useQueryClient();
 
@@ -768,19 +774,19 @@ export default function Configuracion() {
       </div>
 
       {config && <Section icon={Globe} title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
-        <div className="px-5 py-4">
+        <div className="px-5 py-4"><div className="max-w-sm">
           <Select required label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
             onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
             className="max-w-full sm:max-w-sm" options={[
               ...TIME_ZONES.map(value => ({ value, label: value })),
               ...(config.zonaHoraria && !TIME_ZONES.includes(config.zonaHoraria) ? [{ value: config.zonaHoraria, label: config.zonaHoraria }] : []),
             ]} />
-        </div>
+        </div></div>
       </Section>}
 
-      <Tabs.Root defaultValue="alertas">
+      <Tabs.Root value={tab} onValueChange={setTab}>
         <div className="bg-white rounded-card shadow-sm border border-[hsl(var(--border))] mb-5">
-          <Tabs.List className="flex gap-0 px-4 border-b border-[hsl(var(--border))]">
+          <Tabs.List className="relative flex gap-0 px-4 border-b border-[hsl(var(--border))]">
             <Tabs.Trigger value="alertas" className={TAB_TRIGGER}>
               Alertas
             </Tabs.Trigger>
@@ -793,29 +799,29 @@ export default function Configuracion() {
             <Tabs.Trigger value="proveedores" className={TAB_TRIGGER}>
               Proveedores
             </Tabs.Trigger>
-          </Tabs.List>
+          <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>
 
-          <Tabs.Content value="alertas" className="p-5">
+          <Tabs.Content value="alertas" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
             {isLoading || !config ? (
-              <p className="py-10 text-center text-sm text-gray-400">Cargando...</p>
+              <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
             ) : (
               <AlertasSection key={resetVersion} config={config} onPatch={(p) => patchMut.mutate(p)} />
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="autorizaciones" className="p-5">
+          <Tabs.Content value="autorizaciones" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
             {isLoading || !config ? (
-              <p className="py-10 text-center text-sm text-gray-400">Cargando...</p>
+              <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
             ) : (
               <AutorizacionesSection key={resetVersion} config={config} onPatch={(p) => patchMut.mutate(p)} />
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="categorias" className="p-5">
+          <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
             <CategoriasSection />
           </Tabs.Content>
 
-          <Tabs.Content value="proveedores" className="p-5">
+          <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
             <ProveedoresSection />
           </Tabs.Content>
         </div>

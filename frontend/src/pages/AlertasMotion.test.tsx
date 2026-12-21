@@ -1,0 +1,35 @@
+import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import { gsap } from "@/lib/motion";
+import Alertas from "./Alertas";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+it("rotates only the requested refresh icon and leaves background refreshes still", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+  vi.spyOn(api, "get").mockResolvedValue({ data: [], meta: { total: 0, unreadCount: 0, nextCursor: null } });
+  vi.spyOn(api, "post").mockResolvedValue({ data: {} });
+  const animate = vi.spyOn(gsap, "fromTo");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter><Alertas /></MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText("Sin alertas activas")).toBeInTheDocument();
+  expect(animate).not.toHaveBeenCalled();
+  await act(async () => { await client.invalidateQueries({ queryKey: ["alerts"] }); });
+  expect(animate).not.toHaveBeenCalled();
+  const refresh = screen.getByRole("button", { name: "Actualizar alertas" });
+  fireEvent.click(refresh);
+  await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
+  expect(animate.mock.calls[0][0]).toBe(refresh.querySelector("svg"));
+  expect(refresh.style.transform).toBe("");
+  expect(animate.mock.calls[0][2]).toMatchObject({ rotation: 360, duration: 0.5 });
+  let finish = () => {};
+  vi.mocked(api.post).mockReturnValue(new Promise(resolve => { finish = () => resolve({ data: {} }); }));
+  const evaluate = screen.getByRole("button", { name: "Evaluar" });
+  fireEvent.click(evaluate);
+  await waitFor(() => expect(evaluate.querySelector("svg")).toHaveClass("animate-spin"));
+  finish();
+  await waitFor(() => expect(evaluate.querySelector("svg")).not.toHaveClass("animate-spin"));
+  expect(animate).toHaveBeenCalledTimes(1);
+});

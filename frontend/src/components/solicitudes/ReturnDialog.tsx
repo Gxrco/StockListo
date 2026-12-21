@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
 
-export function ReturnDialog({ alertId, onClose }: { alertId: string; onClose: () => void }) {
+export function ReturnDialog({ alertId, open = true, onClose }: { alertId: string; open?: boolean; onClose: () => void }) {
   const [comentario, setComentario] = useState("");
   const qc = useQueryClient();
   const mutation = useMutation({
@@ -17,7 +17,7 @@ export function ReturnDialog({ alertId, onClose }: { alertId: string; onClose: (
     },
     onError: error => toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo devolver la solicitud."),
   });
-  return <Modal open onClose={() => { if (!mutation.isPending) onClose(); }} onSubmit={event => { event.preventDefault(); if (comentario.trim()) mutation.mutate(); }}>
+  return <Modal open={open} onClose={() => { if (!mutation.isPending) onClose(); }} onSubmit={event => { event.preventDefault(); if (comentario.trim()) mutation.mutate(); }}>
     <ModalHeader><ModalTitle>Devolver para corrección</ModalTitle><ModalDescription>Indica qué debe corregir el solicitante antes de volver a enviarla.</ModalDescription></ModalHeader>
     <ModalBody className="space-y-4">
         <Textarea label="Comentario" required maxLength={500} rows={5} value={comentario} onChange={e => setComentario(e.target.value)} />
