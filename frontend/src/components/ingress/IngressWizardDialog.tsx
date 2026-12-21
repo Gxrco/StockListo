@@ -1,5 +1,6 @@
 import { Title, Description } from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
+import { PackagePlus, Plus } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -16,10 +17,12 @@ import { useAuthStore } from "@/stores/authStore";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Select } from "@/components/ui/Select";
 import { DataTable } from "@/components/ui/DataTable";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { SolicitudDetail } from "@/components/solicitudes/types";
 
 const MAX_LINES = 100;
+const LINE_FORM = "ingress-line";
 type Product = { id: string; nombre: string; codigo: string; unidadBase: string; categoria?: { nombre: string }; stockActual?: number };
 type Envelope<T> = { data: T };
 type CostMode = "total" | "unitario";
@@ -34,6 +37,8 @@ interface LineDraft {
   costoTotal: string;
   costoUnitario: string;
 }
+/** `ready`: a product is chosen, so the line can be saved. */
+type LineState = { dirty: boolean; ready: boolean };
 type InvoiceLine = LineDraft & { key: number; producto: Product; cantidadCajas: number; unidadesPorCaja: number };
 
 const emptyLine = (costMode: CostMode = "total"): LineDraft => ({
@@ -54,10 +59,11 @@ async function fetchProducts(search: string, page: number) {
   return { items: result.data, total: result.meta.total };
 }
 
-/** One invoice line on a single form. The parent remounts it (by key) for the next line. */
-function LineForm({ initial, editing, full, focusOnMount, onSave, onDiscard, onDirtyChange }: {
-  initial: LineDraft; editing: boolean; full: boolean; focusOnMount: boolean;
-  onSave: (line: Omit<InvoiceLine, "key">) => void; onDiscard: () => void; onDirtyChange: (dirty: boolean) => void;
+/** One product of the invoice, on its own screen. The dialog footer submits it, and the parent
+ * remounts it (by key) for the next one. */
+function LineForm({ initial, editing, onSave, onStateChange }: {
+  initial: LineDraft; editing: boolean;
+  onSave: (line: Omit<InvoiceLine, "key">) => void; onStateChange: (state: LineState) => void;
 }) {
   const [draft, setDraft] = useState(initial);
   const [creating, setCreating] = useState(false);
@@ -72,8 +78,9 @@ function LineForm({ initial, editing, full, focusOnMount, onSave, onDiscard, onD
   };
   const dirty = creating || editing || !!draft.producto || draft.cantidadCajas !== null || draft.unidadesPorCaja !== 1
     || !!(draft.fechaVencimiento || draft.descripcion || draft.costoTotal || draft.costoUnitario);
-  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
-  useEffect(() => { if (focusOnMount) focusField('[role="combobox"]'); }, [focusOnMount]);
+  const ready = !!draft.producto && !creating;
+  useEffect(() => { onStateChange({ dirty, ready }); }, [dirty, ready, onStateChange]);
+  useEffect(() => { focusField('[role="combobox"]'); }, []);
 
   const box = draft.producto?.unidadBase === "caja";
   const cost = draft.costMode === "total" ? draft.costoTotal : draft.costoUnitario;
@@ -82,15 +89,15 @@ function LineForm({ initial, editing, full, focusOnMount, onSave, onDiscard, onD
     ? draft.costMode === "total" ? { unitario: decimalDiv(cost, String(units), 4), total: cost } : { unitario: cost, total: decimalMul(cost, units) }
     : null;
 
-  return <section ref={section} aria-label={editing ? "Editar línea" : "Agregar línea"} className="space-y-4 rounded-card border border-[hsl(var(--border))] p-4">
-    <h2 tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">{creating ? "Crear producto" : editing ? "Editar línea" : "Agregar línea"}</h2>
+  return <section ref={section} aria-label={editing ? "Editar producto" : "Agregar producto"} className="mx-auto max-w-3xl space-y-4 rounded-card border border-[hsl(var(--border))] p-4">
+    <h2 tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">{creating ? "Crear producto" : editing ? "Editar producto" : "Agregar producto"}</h2>
     {creating ? <InlineProduct onCancel={() => { setCreating(false); setTimeout(() => section.current?.querySelector("h2")?.focus(), 0); }}
       onSelect={producto => { set({ producto }); setCreating(false); setTimeout(() => focusField('input[inputmode="numeric"]'), 0); }} />
-      : <form className="space-y-4" onSubmit={event => {
+      : <form id={LINE_FORM} className="space-y-4" onSubmit={event => {
         event.preventDefault();
         const { producto, cantidadCajas, unidadesPorCaja } = draft;
         if (!validCost(cost)) { setCostError("Ingresa un costo válido mayor a 0"); return; }
-        if (!producto || !cantidadCajas || !unidadesPorCaja || full) return;
+        if (!producto || !cantidadCajas || !unidadesPorCaja) return;
         onSave({ ...draft, producto, cantidadCajas, unidadesPorCaja });
       }}>
       <SearchSelect
@@ -118,12 +125,7 @@ function LineForm({ initial, editing, full, focusOnMount, onSave, onDiscard, onD
       </div>
       {note && <Input label="Descripción" maxLength={255} placeholder="Notas del lote..." value={draft.descripcion} onChange={e => set({ descripcion: e.target.value })} />}
       </div>}
-      {(draft.producto || dirty) && <div className="flex flex-wrap items-center justify-end gap-3">
-        {draft.producto && !note && <Button type="button" variant="ghost" className="mr-auto" onClick={() => { setNote(true); setTimeout(() => section.current?.querySelector<HTMLElement>('input[maxlength="255"]')?.focus(), 0); }}>Agregar nota</Button>}
-        {full && !editing && <p className="text-sm text-gray-600">Una factura admite hasta {MAX_LINES} líneas.</p>}
-        {dirty && <Button type="button" variant="ghost" onClick={onDiscard}>{editing ? "Cancelar edición" : "Limpiar línea"}</Button>}
-        {draft.producto && <Button type="submit" disabled={full && !editing}>{editing ? "Guardar línea" : "Agregar línea"}</Button>}
-      </div>}
+      {draft.producto && !note && <Button type="button" variant="ghost" onClick={() => { setNote(true); setTimeout(() => section.current?.querySelector<HTMLElement>('input[maxlength="255"]')?.focus(), 0); }}>Agregar nota</Button>}
     </form>}
   </section>;
 }
@@ -148,7 +150,7 @@ function InlineProduct({ onSelect, onCancel }: { onSelect: (p: Product) => void;
       idCategoria: form.get("idCategoria"), unidadBase: form.get("unidadBase"),
       stockMinimo: Number(form.get("stockMinimo"))});
   }}>
-    <p className="text-sm text-gray-600">Crea el producto y sigue con la línea.</p>
+    <p className="text-sm text-gray-600">Crea el producto y sigue con la factura.</p>
     <div className="grid gap-4 sm:grid-cols-2">
     <Input label="Código" name="codigo" required maxLength={60} />
     <Input label="Nombre" name="nombre" required maxLength={200} />
@@ -185,18 +187,17 @@ function correctionLines(correction?: SolicitudDetail): InvoiceLine[] {
   })) ?? [];
 }
 
-/** Two screens per invoice: entry (header and one line at a time) and summary (lines, total, send). */
+/** The invoice (header, its products, total, send) is home; adding a product is a screen of its own. */
 export function IngressWizardDialog({ open = true, onClose, correction }: Props) {
   const qc = useQueryClient();
   const queued = useAuthStore(state => needsAuthorization(state.user, "INGRESO")) === true;
   const [initialLines] = useState(() => correctionLines(correction));
   const [lines, setLines] = useState(initialLines);
-  const [form, setForm] = useState<{ key: number; editing: number | null; initial: LineDraft; focus: boolean }>({ key: 0, editing: null, initial: emptyLine(), focus: false });
-  // A returned request already has its lines: start by showing them.
-  const [step, setStep] = useState<"entry" | "summary">(correction ? "summary" : "entry");
-  const header = useRef<HTMLElement>(null);
-  const summaryTitle = useRef<HTMLHeadingElement>(null);
-  const [lineDirty, setLineDirty] = useState(false);
+  const [form, setForm] = useState<{ key: number; editing: number | null; initial: LineDraft }>({ key: 0, editing: null, initial: emptyLine() });
+  const [step, setStep] = useState<"invoice" | "line">("invoice");
+  const productsTitle = useRef<HTMLHeadingElement>(null);
+  const addAnother = useRef(false);
+  const [line, setLine] = useState<LineState>({ dirty: false, ready: false });
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [proveedorId, setProveedorId] = useState(correction?.proveedorId ?? "");
   const [numeroFactura, setNumeroFactura] = useState(correction?.numeroFactura ?? "");
@@ -204,31 +205,26 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
   const [comentario, setComentario] = useState("");
   const suppliers = useQuery({queryKey: ["suppliers"], queryFn: () => api.get<Envelope<{id: string; nombre: string}[]>>("/suppliers")});
 
-  const openForm = (initial: LineDraft, editing: number | null = null, focus = true) =>
-    setForm(current => ({ key: current.key + 1, editing, initial, focus }));
+  const openForm = (initial: LineDraft = emptyLine(lines.at(-1)?.costMode), editing: number | null = null) => {
+    setForm(current => ({ key: current.key + 1, editing, initial })); setStep("line");
+  };
+  const showInvoice = () => { setLine({ dirty: false, ready: false }); setStep("invoice"); setTimeout(() => productsTitle.current?.focus(), 0); };
 
   useEffect(() => {
     if (open) return;
     const timer = setTimeout(() => {
       setLines([]); setProveedorId(""); setNumeroFactura(""); setFecha(""); setComentario("");
-      openForm(emptyLine(), null, false); setStep("entry");
+      setLine({ dirty: false, ready: false }); setStep("invoice");
     }, 350);
     return () => clearTimeout(timer);
   }, [open]);
 
-  const showSummary = () => { setLineDirty(false); setStep("summary"); setTimeout(() => summaryTitle.current?.focus(), 0); };
-  const showEntry = (initial: LineDraft = emptyLine(lines.at(-1)?.costMode), editing: number | null = null) => { openForm(initial, editing); setStep("entry"); };
-  const editHeader = () => {
-    openForm(emptyLine(lines.at(-1)?.costMode), null, false); setStep("entry");
-    setTimeout(() => header.current?.querySelector("select")?.focus(), 0);
-  };
-  const removeLine = (line: InvoiceLine) => {
-    const rest = lines.filter(item => item !== line);
-    setLines(rest);
-    if (rest.length) summaryTitle.current?.focus(); else showEntry();
+  const removeLine = (removed: InvoiceLine) => {
+    setLines(lines.filter(item => item !== removed));
+    productsTitle.current?.focus();
   };
 
-  const unsaved = lineDirty || !!comentario || (correction ? lines !== initialLines : lines.length > 0)
+  const unsaved = line.dirty || !!comentario || (correction ? lines !== initialLines : lines.length > 0)
     || proveedorId !== (correction?.proveedorId ?? "") || numeroFactura !== (correction?.numeroFactura ?? "") || fecha !== (correction?.fechaDocumento ?? "");
   const requestClose = () => { if (unsaved) setConfirmDiscard(true); else onClose(); };
 
@@ -244,15 +240,18 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
     onError: (e) => toast.error(e instanceof ApiError ? e.problem.detail : "Error al registrar el ingreso"),
   });
 
-  const saveLine = (line: Omit<InvoiceLine, "key">) => {
-    setLines(old => form.editing === null ? [...old, { ...line, key: form.key }] : old.map(l => l.key === form.editing ? { ...line, key: l.key } : l));
-    openForm(emptyLine(line.costMode));
-    if (form.editing !== null) showSummary();
+  const saveLine = (saved: Omit<InvoiceLine, "key">) => {
+    setLines(old => form.editing === null ? [...old, { ...saved, key: form.key }] : old.map(l => l.key === form.editing ? { ...saved, key: l.key } : l));
+    if (addAnother.current) openForm(emptyLine(saved.costMode)); else showInvoice();
+    addAnother.current = false;
   };
-  const discardLine = () => {
-    const editing = form.editing !== null;
-    openForm(emptyLine(form.initial.costMode));
-    if (editing) showSummary();
+  const saveAndAddAnother = () => {
+    const element = document.getElementById(LINE_FORM) as HTMLFormElement | null;
+    if (!element?.reportValidity()) return;
+    addAnother.current = true;
+    element.requestSubmit();
+    // A rejected cost keeps the form open: the next save must not inherit this choice.
+    addAnother.current = false;
   };
   const handleConfirm = () => {
     if (!lines.length) return;
@@ -271,67 +270,67 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
     <Modal open={open} onClose={requestClose}>
       <ModalHeader>
         <Title className="text-lg font-semibold">{correction ? "Corregir solicitud de ingreso" : "Nuevo ingreso de productos"}</Title>
-        <Description className="mt-1 text-sm text-gray-500">{step === "entry" ? "Completa los datos de la factura y agrega los productos uno por uno." : "Revisa la factura antes de enviarla."}</Description>
+        <Description className="mt-1 text-sm text-gray-500">{step === "line" ? "Al guardar, el producto queda en la factura." : "Completa los datos de la factura y agrega sus productos."}</Description>
       </ModalHeader>
       <ModalBody className="space-y-6">
         {correction?.comentarioDevolucion && <p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {correction.comentarioDevolucion}</p>}
-        {step === "entry" ? <div key="entry" className="space-y-6 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
-          <section ref={header} aria-label="Datos de la factura" className="grid gap-4 md:grid-cols-3">
-            <div>
-              <Select label="Proveedor" value={proveedorId} onChange={e => setProveedorId(e.target.value)}
-                placeholder="Sin proveedor" options={(suppliers.data?.data ?? []).map(p => ({value:p.id, label:p.nombre}))} />
-              {suppliers.isError && <Button onClick={() => void suppliers.refetch()}>Reintentar proveedores</Button>}
+        {step === "line" ? <div key="line" className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+          <LineForm key={form.key} initial={form.initial} editing={form.editing !== null} onSave={saveLine} onStateChange={setLine} />
+        </div> : <div key="invoice" className="space-y-6 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+          <section aria-label="Datos de la factura">
+            <fieldset disabled={mutation.isPending} className="grid min-w-0 gap-4 md:grid-cols-3">
+              <div>
+                <Select label="Proveedor" value={proveedorId} onChange={e => setProveedorId(e.target.value)}
+                  placeholder="Sin proveedor" options={(suppliers.data?.data ?? []).map(p => ({value:p.id, label:p.nombre}))} />
+                {suppliers.isError && <Button onClick={() => void suppliers.refetch()}>Reintentar proveedores</Button>}
+              </div>
+              <Input label="N° Factura" maxLength={60} value={numeroFactura} onChange={e => setNumeroFactura(e.target.value)} />
+              <Input label="Fecha de ingreso" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+            </fieldset>
+          </section>
+          <section aria-label="Productos de la factura" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 ref={productsTitle} tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">Productos de la factura{lines.length > 0 && ` (${lines.length})`}</h2>
+              {lines.length > 0 && <Button disabled={mutation.isPending || lines.length >= MAX_LINES} onClick={() => openForm()}><Plus size={16} aria-hidden="true" />Agregar producto</Button>}
             </div>
-            <Input label="N° Factura" maxLength={60} value={numeroFactura} onChange={e => setNumeroFactura(e.target.value)} />
-            <Input label="Fecha de ingreso" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
-          </section>
-
-          <LineForm key={form.key} initial={form.initial} editing={form.editing !== null} full={lines.length >= MAX_LINES} focusOnMount={form.focus}
-            onSave={saveLine} onDiscard={discardLine} onDirtyChange={setLineDirty} />
-        </div> : <div key="summary" className="space-y-6 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
-          <section aria-label="Datos de la factura" className="flex flex-wrap items-start justify-between gap-4 rounded-card border border-[hsl(var(--border))] p-4">
-            <dl className="grid min-w-0 flex-1 gap-4 text-sm sm:grid-cols-3">
-              {[["Proveedor", suppliers.data?.data.find(item => item.id === proveedorId)?.nombre ?? (proveedorId ? "—" : "Sin proveedor")], ["N° Factura", numeroFactura || "Sin número"], ["Fecha de ingreso", fecha ? formatDate(fecha) : "Hoy"]]
-                .map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-gray-600">{label}</dt><dd className="break-words font-medium text-gray-800">{value}</dd></div>)}
-            </dl>
-            <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={editHeader}>Editar datos</Button>
-          </section>
-          <section aria-label="Líneas de la factura" className="space-y-3">
-            <h2 ref={summaryTitle} tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">Líneas de la factura ({lines.length})</h2>
-            <DataTable rowKey={l => l.key} rows={lines} columns={[
+            {lines.length >= MAX_LINES && <p className="text-sm text-gray-600">Una factura admite hasta {MAX_LINES} productos.</p>}
+            {lines.length === 0 ? <div className="rounded-card border border-dashed border-gray-300">
+              <EmptyState title="Esta factura aún no tiene productos" description="Agrega el primero y aparecerá aquí."
+                action={<Button onClick={() => openForm()}><PackagePlus size={16} aria-hidden="true" />Agregar producto</Button>} />
+            </div> : <DataTable rowKey={l => l.key} rows={lines} columns={[
               {id:"producto", priority:"primary", header:"Producto", cell:l => l.producto.nombre},
               {id:"unidades", priority:"secondary", header:"Unidades", cell:l => lineUnits(l)},
               {id:"presentacion", priority:"secondary", header:"Presentación", cell:l => `${l.cantidadCajas} × ${l.unidadesPorCaja} u./caja`},
               {id:"vencimiento", priority:"secondary", header:"Vencimiento", cell:l => l.fechaVencimiento ? formatDate(l.fechaVencimiento) : "Sin vencimiento"},
               {id:"unitario", header:"Costo unitario", cell:l => <span className="whitespace-nowrap">{currency(decimalDiv(lineTotal(l), String(lineUnits(l)), 4))}</span>},
               {id:"total", priority:"secondary", header:"Total", cell:l => <span className="whitespace-nowrap">{currency(lineTotal(l))}</span>},
-              {id:"acciones", priority:"secondary", header:"Acciones", cell:l => <div className="flex justify-end gap-2">
-                <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={() => showEntry(l, l.key)}>Editar</Button>
+              {id:"acciones", priority:"secondary", header:"Acciones", cell:l => <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={mutation.isPending} onClick={() => openForm(l, l.key)}>Editar</Button>
                 <Button variant="outline" size="sm" className="text-[hsl(var(--error))]" disabled={mutation.isPending} onClick={() => removeLine(l)}>Quitar</Button>
               </div>},
-            ]} />
+            ]} />}
           </section>
           {correction && <Input label="Comentario de la corrección" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
         </div>}
       </ModalBody>
       <ModalFooter>
         <div className="mr-auto min-w-0 space-y-1 text-sm">
-          {lines.length > 0 && <p role="status" className="font-semibold text-gray-800">{lines.length === 1 ? "1 línea" : `${lines.length} líneas`} · Total factura: {currency(lines.reduce((sum,l) => decimalAdd(sum, lineTotal(l)), "0"))}</p>}
-          {step === "entry" && lines.length > 0 && lineDirty && <p className="text-amber-900">{form.editing !== null ? "Guarda o cancela la edición para volver al resumen." : "Termina o limpia la línea en curso para continuar."}</p>}
-          {step === "summary" && queued && !correction && <p className="text-gray-600">Un administrador debe aprobar este ingreso antes de que sume al stock.</p>}
+          {lines.length > 0 && <p role="status" className="font-semibold text-gray-800">{lines.length === 1 ? "1 producto" : `${lines.length} productos`} · Total factura: {currency(lines.reduce((sum,l) => decimalAdd(sum, lineTotal(l)), "0"))}</p>}
+          {step === "invoice" && lines.length > 0 && queued && !correction && <p className="text-gray-600">Un administrador debe aprobar este ingreso antes de que sume al stock.</p>}
         </div>
-        {step === "entry" ? <>
-          <Button variant="outline" onClick={requestClose}>Cancelar</Button>
-          <Button variant="primary" disabled={!lines.length || lineDirty} onClick={showSummary}>Ver resumen</Button>
+        {step === "line" ? <>
+          <Button variant="outline" onClick={showInvoice}>{line.dirty ? "Cancelar" : "Volver a la factura"}</Button>
+          {line.ready && form.editing === null && lines.length < MAX_LINES - 1 && <Button variant="outline" onClick={saveAndAddAnother}>Guardar y agregar otro</Button>}
+          {line.ready && <Button type="submit" form={LINE_FORM}>{form.editing === null ? "Agregar a la factura" : "Guardar cambios"}</Button>}
         </> : <>
-          <Button variant="outline" disabled={mutation.isPending || lines.length >= MAX_LINES} onClick={() => showEntry()}>Agregar otro producto</Button>
+          <Button variant="outline" disabled={mutation.isPending} onClick={requestClose}>Cancelar</Button>
           <Button variant="accent" disabled={!lines.length} loading={mutation.isPending} onClick={handleConfirm}>{correction ? "Enviar corrección" : queued ? "Enviar a autorización" : "Confirmar ingreso"}</Button>
         </>}
       </ModalFooter>
     </Modal>
     <ConfirmDialog open={open && confirmDiscard} onClose={() => setConfirmDiscard(false)} destructive
       title={correction ? "¿Descartar la corrección?" : "¿Descartar la factura?"}
-      description={lines.length ? `Se perderán los cambios sin enviar${correction ? "" : `, incluidas ${lines.length === 1 ? "1 línea" : `${lines.length} líneas`}`}.` : "Se perderán los datos que ya escribiste."}
+      description={lines.length ? `Se perderán los cambios sin enviar${correction ? "" : `, incluidos ${lines.length === 1 ? "1 producto" : `${lines.length} productos`}`}.` : "Se perderán los datos que ya escribiste."}
       confirmLabel="Descartar" cancelLabel="Seguir editando" onConfirm={() => { setConfirmDiscard(false); onClose(); }} />
   </>;
 }

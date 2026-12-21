@@ -76,16 +76,13 @@ it("prefills all latest ingress lines at review, including supplier, invoice, co
   const request = detail("INGRESO");
   mockRequest(request);
   show(<CorrectionDialog id="request" onClose={vi.fn()} />);
-  expect(await screen.findByText("Líneas de la factura (2)")).toBeVisible();
+  expect(await screen.findByText("Productos de la factura (2)")).toBeVisible();
   expect(screen.getByText("Arroz")).toBeInTheDocument();
   expect(screen.getByText("Frijol")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Editar datos" }));
   await waitFor(() => expect(screen.getByLabelText("Proveedor")).toHaveValue("supplier"));
-  await waitFor(() => expect(screen.getByLabelText("Proveedor")).toHaveFocus());
   expect(screen.getByLabelText("N° Factura")).toHaveValue("INV-32");
   expect(screen.getByLabelText("Fecha de ingreso")).toHaveValue("2026-11-14");
   fireEvent.change(screen.getByLabelText("N° Factura"), { target: { value: "INV-CORREGIDA" } });
-  fireEvent.click(screen.getByRole("button", { name: "Ver resumen" }));
   fireEvent.click(screen.getByRole("button", { name: "Enviar corrección" }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith("/solicitudes/request/versiones", {
     comentario: null, header: { proveedorId: "supplier", numeroFactura: "INV-CORREGIDA", fecha: "2026-11-14" },
