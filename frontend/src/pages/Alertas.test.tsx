@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { toast } from "@/components/ui/Toast";
 import { useAuthStore } from "@/stores/authStore";
 import Alertas, { requestSummary } from "./Alertas";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
@@ -105,4 +106,33 @@ it("summarises a request instead of listing every product", async () => {
 it("names the product when the request has only one", () => {
   expect(requestSummary({ productoNombre: "Maíz", productosCount: 1, totalUnidades: 5 })).toBe("Maíz · 5 uds.");
   expect(requestSummary({ productoNombre: null, productosCount: 0, totalUnidades: null })).toBe("Abre la solicitud para ver el detalle.");
+});
+
+it("keeps read stock alerts visible, links to the product and drops the read action", async () => {
+  const stock = { ...request, solicitudId: null, requiereAccion: false, productoId: "p1", productoNombre: "Maíz", detalle: "Stock 0 / mínimo 5" };
+  vi.mocked(api.get).mockImplementation(async url => ({
+    data: url.includes("archived=true") ? [] : [{ ...stock, id: "a", tipo: "STOCK_MINIMO", leida: true }, { ...stock, id: "b", tipo: "VENCIMIENTO", leida: false }],
+    meta: { unreadCount: 1, total: url.includes("tipo=") ? 0 : 2, nextCursor: null },
+  }));
+  page();
+  expect(await screen.findByText("Leída")).toBeInTheDocument();
+  expect(screen.getAllByText("Marcar leída")).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "Ver producto" })).toHaveAttribute("href", "/inventario?q=Ma%C3%ADz");
+  expect(screen.getByRole("link", { name: "Ver lotes" })).toHaveAttribute("href", "/inventario?q=Ma%C3%ADz&lotes=p1");
+});
+
+it("reports the result or the failure of a stock check", async () => {
+  vi.mocked(api.post).mockResolvedValueOnce({ data: { status: "evaluated", stockBajo: 3, porVencer: 1 } });
+  page();
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar stock ahora" }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Revisión completada: 3 con stock bajo, 1 por vencer"));
+  vi.mocked(api.post).mockRejectedValueOnce(new ApiError({ type: "rate_limited", title: "Límite", status: 429, detail: "Intenta más tarde" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar stock ahora" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Intenta más tarde"));
+});
+
+it("disables mark-all when only authorization requests are unread", async () => {
+  page();
+  await screen.findByText("SOL-12");
+  expect(screen.getByRole("button", { name: "Marcar todas leídas" })).toBeDisabled();
 });

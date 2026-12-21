@@ -13,6 +13,8 @@ import { api, ApiError } from "@/lib/api";
 import { currency, decimalAdd, decimalMul, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { toast } from "@/components/ui/Toast";
+import { useAuthStore } from "@/stores/authStore";
+import { needsAuthorization } from "@/lib/authorization";
 
 type StoredLine = ReturnType<typeof useCartStore.getState>["items"][number];
 type DispatchLine = Omit<StoredLine, "lotes"> & {
@@ -76,12 +78,6 @@ type CheckoutResult = { despachoId: string } & (
   { requiresAuthorization: true; solicitudId: string } | { requiresAuthorization: false; solicitudId?: null }
 );
 
-const HIDE_REMINDER_KEY = "stocklisto-hide-dispatch-reminder";
-
-function reminderHidden() {
-  try { return localStorage.getItem(HIDE_REMINDER_KEY) === "1"; } catch { return false; }
-}
-
 // ── Cart drawer ───────────────────────────────────────────────────────────────
 
 interface Props {
@@ -100,14 +96,7 @@ export function CartDrawer({ open, onClose }: Props) {
     return () => window.clearTimeout(timer);
   }, [checkoutResult]);
   const drawerOpen = open && !checkoutResult;
-  const [reminder, setReminder] = useState(false);
-  const [dontShowAgain, setDontShowAgain] = useState(false);
-  function closeReminder() {
-    if (dontShowAgain) {
-      try { localStorage.setItem(HIDE_REMINDER_KEY, "1"); } catch { /* The reminder just shows again. */ }
-    }
-    setCheckoutResult(null);
-  }
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [destino, setDestino] = useState("");
   const [observaciones, setObservaciones] = useState("");
   const { cartId, items, removeItem, clearCart } = useCartStore();
@@ -115,6 +104,8 @@ export function CartDrawer({ open, onClose }: Props) {
   const { setCartId, setItems } = useCartStore();
   const totalCosto = items.reduce((sum, item) => decimalAdd(sum, lineCost(item)), "0");
   const totalUnidades = items.reduce((sum, item) => sum + item.cantidad, 0);
+  const user = useAuthStore(state => state.user);
+  const queued = needsAuthorization(user, "DESPACHO", totalUnidades, totalCosto) === true;
 
   const resetMutation = useMutation({
     mutationFn: async () => {
@@ -172,8 +163,6 @@ export function CartDrawer({ open, onClose }: Props) {
       const data = res.data;
       onClose();
       setCheckoutResult(data);
-      setReminder(false);
-      setDontShowAgain(false);
       clearCart();
       setDestino("");
       setObservaciones("");
@@ -181,11 +170,6 @@ export function CartDrawer({ open, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
-      if (data.requiresAuthorization) {
-        toast.info("Despacho enviado para autorización del administrador");
-      } else {
-        toast.success("Despacho confirmado exitosamente");
-      }
     },
     onError: handleError,
   });
@@ -250,7 +234,7 @@ export function CartDrawer({ open, onClose }: Props) {
               <Input label="Destino" required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} />
               <Textarea label="Observaciones" maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} />
               <Button variant="destructive" loading={resetMutation.isPending} className="w-full" size="sm"
-                onClick={() => resetMutation.mutate()}
+                onClick={() => setConfirmEmpty(true)}
                 disabled={resetMutation.isPending || checkoutMutation.isPending}
               >
                 Vaciar carrito
@@ -270,6 +254,7 @@ export function CartDrawer({ open, onClose }: Props) {
                 <span className="text-xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</span>
               </div>
 
+              {queued && <p className="rounded-btn bg-amber-50 px-3 py-2 text-xs text-amber-900">Este despacho necesita autorización. El stock no cambia hasta que un administrador lo apruebe.</p>}
               <Button
                 variant="accent"
                 className="w-full"
@@ -278,7 +263,7 @@ export function CartDrawer({ open, onClose }: Props) {
                 disabled={!destino.trim() || expired || !!cartError || resetMutation.isPending || resetMutation.isError || items.length === 0}
               >
                 <CheckCircle2 size={16} />
-                Confirmar despacho
+                {queued ? "Enviar a autorización" : "Confirmar despacho"}
               </Button>
 
 
@@ -287,29 +272,23 @@ export function CartDrawer({ open, onClose }: Props) {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    <ConfirmDialog open={drawerOpen && confirmEmpty} onClose={() => setConfirmEmpty(false)} destructive
+      title="¿Vaciar el carrito?" description={`Se quitarán ${items.length === 1 ? "el producto" : `los ${items.length} productos`} y se liberarán sus reservas.`}
+      confirmLabel="Vaciar carrito" onConfirm={() => { setConfirmEmpty(false); resetMutation.mutate(); }} />
     <ConfirmDialog
-      key={reminder ? "reminder" : "review"}
       open={!!checkoutResult && confirmationReady}
-      onClose={() => reminder ? closeReminder() : reminderHidden() ? setCheckoutResult(null) : setReminder(true)}
-      title={reminder ? "Tu constancia queda guardada" : "¿Deseas revisar la constancia de despacho?"}
-      description={reminder
-        ? checkoutResult?.requiresAuthorization
-          ? "Tu despacho espera autorización. Síguelo en Solicitudes, en el menú lateral; cuando se apruebe, su nota aparecerá en Notas de despacho."
-          : "Encuéntrala cuando la necesites en Notas de despacho, en el menú lateral. Desde ahí puedes imprimirla o registrar devoluciones."
-        : checkoutResult?.requiresAuthorization ? "El despacho fue enviado para autorización." : "El despacho se confirmó exitosamente."}
-      confirmLabel={reminder ? "Entendido" : "Revisar"}
-      cancelLabel="Ver más tarde"
-      hideCancel={reminder}
+      onClose={() => setCheckoutResult(null)}
+      title={checkoutResult?.requiresAuthorization ? "Despacho enviado a autorización" : "Despacho confirmado"}
+      description={checkoutResult?.requiresAuthorization
+        ? "Un administrador debe aprobarlo. Puedes seguirlo en Solicitudes."
+        : "La nota quedó guardada en Notas de despacho, donde puedes imprimirla o registrar devoluciones."}
+      confirmLabel={checkoutResult?.requiresAuthorization ? "Ver solicitud" : "Ver nota"}
+      cancelLabel="Seguir despachando"
       onConfirm={() => {
         if (!checkoutResult) return;
-        if (reminder) { closeReminder(); return; }
         const path = checkoutResult.requiresAuthorization ? `/solicitudes?id=${checkoutResult.solicitudId}` : `/despachos/${checkoutResult.despachoId}`;
         setCheckoutResult(null); navigate(path);
       }}
-    >
-      {reminder && <label className="mt-4 flex w-fit items-center gap-2 text-sm text-gray-700 pointer-coarse:min-h-11">
-        <input type="checkbox" className="h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6" checked={dontShowAgain} onChange={event => setDontShowAgain(event.target.checked)} />No volver a mostrar
-      </label>}
-    </ConfirmDialog></>
+    /></>
   );
 }

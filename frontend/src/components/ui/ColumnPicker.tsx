@@ -36,7 +36,7 @@ export function ColumnPicker({ value, onChange }: { value: readonly KardexColumn
   const selected = normalizeKardexColumns(value);
   return <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild><Button type="button" variant="outline"><Columns3 size={16} aria-hidden="true" />Columnas ({selected.length}/{kardexColumns.length})</Button></DropdownMenu.Trigger>
-    <MenuContent aria-label="Columnas de exportación">
+    <MenuContent aria-label="Columnas visibles y de exportación">
       {kardexColumns.map(column => <DropdownMenu.CheckboxItem key={column.id} checked={selected.includes(column.id)}
         disabled={"required" in column && column.required} onSelect={event => event.preventDefault()}
         onCheckedChange={checked => onChange(normalizeKardexColumns(checked ? [...selected, column.id] : selected.filter(id => id !== column.id)))}

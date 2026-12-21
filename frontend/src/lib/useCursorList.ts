@@ -4,7 +4,7 @@ import { toast } from "@/components/ui/Toast";
 
 export interface CursorPage<D> {
   data: D;
-  meta: { nextCursor: string | null; total: number; unreadCount?: number };
+  meta: { nextCursor: string | null; total: number; unreadCount?: number; withinDays?: number };
 }
 
 /** Accumulated server rows; filters in the key start a fresh cursor chain. */

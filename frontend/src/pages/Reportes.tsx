@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useQuery } from "@tanstack/react-query";
+import { useUrlFilters } from "@/lib/useUrlFilters";
 import { DateCell } from "@/components/ui/DateCell";
 import { ExportMenu } from "@/components/ui/ExportMenu";
 import { downloadFile } from "@/lib/download";
@@ -47,7 +48,9 @@ async function downloadReport(report: Report, format: "csv" | "xlsx", filters: U
     });
 }
 export default function Reportes() {
-  const [tab, setTab] = useState("stock");
+  const { get, update } = useUrlFilters();
+  const requested = get("reporte");
+  const tab = ["movements", "expiry", "valuation"].includes(requested) ? requested : "stock";
     const [movFrom, setMovFrom] = useState("");
     const [movTo, setMovTo] = useState("");
     const [stockCategory, setStockCategory] = useState("");
@@ -71,7 +74,8 @@ export default function Reportes() {
         stockParams.set("category_id", stockCategory);
     const stock = useCursorList<ProductoReporte>(["reports", "stock", stockCategory], `/reports/stock?${stockParams}`, data => data);
     const movements = useCursorList<Movimiento>(["reports", "movements", movFrom, movTo], `/reports/movements?${movParams}`, data => data);
-    const expiry = useCursorList<Lote>(["reports", "expiry"], "/reports/expiry?withinDays=30", data => data);
+    const expiry = useCursorList<Lote>(["reports", "expiry"], "/reports/expiry", data => data);
+    const expiryWindow = expiry.first?.meta?.withinDays;
     const valuation = useCursorList<ProductoReporte, { detalle: ProductoReporte[]; productos: number; totalValuacion: string }>(
         ["reports", "valuation"], "/reports/valuation", data => data.detalle);
     const [exporting, setExporting] = useState(false);
@@ -79,7 +83,7 @@ export default function Reportes() {
         setExporting(true);
         try {
             const filters = report === "stock" ? stockParams : report === "movements" ? movParams
-                : new URLSearchParams(report === "expiry" ? { withinDays: "30" } : {});
+                : new URLSearchParams();
             await downloadReport(report, format, filters);
         } catch (error) {
             toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo descargar el reporte.");
@@ -90,7 +94,7 @@ export default function Reportes() {
     return (<div className="space-y-4">
       <h1 className="text-xl font-bold text-gray-800">Reportes</h1>
 
-      <Tabs.Root value={tab} onValueChange={setTab} className="space-y-4">
+      <Tabs.Root value={tab} onValueChange={value => update({ reporte: value === "stock" ? null : value })} className="space-y-4">
         <Tabs.List className="relative flex flex-wrap gap-1 bg-white p-1 rounded-btn border border-gray-200 w-fit">
           {[
             { value: "stock", label: "Stock" },
@@ -148,7 +152,8 @@ export default function Reportes() {
         {/* Expiry Tab */}
         <Tabs.Content value="expiry" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
           <div className="space-y-3">
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-gray-600">{expiryWindow !== undefined && `Lotes con existencias que vencen en los próximos ${expiryWindow} días, según Configuración → Alertas.`}</p>
               {exportButtons("expiry")}
             </div>
             <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">

@@ -8,9 +8,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, CheckCircle, RefreshCw } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { api, ApiError } from "@/lib/api";
+import { toast } from "@/components/ui/Toast";
 import { useAlertStore } from "@/stores/alertStore";
 import { formatDateTime } from "@/lib/formatters";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 
@@ -20,7 +21,7 @@ type Alert = {
   comentarioDevolucion?: string | null;
   solicitudId: string | null;
   solicitudReferencia?: string | null; productosCount?: number | null; totalUnidades?: number | null;
-  requiereAccion: boolean; leida: boolean; productoNombre: string | null;
+  requiereAccion: boolean; leida: boolean; productoId?: string | null; productoNombre: string | null;
   solicitanteNombre: string | null; detalle: string; createdAt: string; motivoResolucion: string | null;
 };
 type AlertPage = { data: Alert[]; meta: { unreadCount: number; total: number; nextCursor: string | null } };
@@ -100,13 +101,18 @@ function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
   const navigate = useNavigate();
   const isAuth = AUTH_TIPOS.has(a.tipo);
   const isArchived = Boolean(a.archivada);
+  const read = !isAuth && !isArchived && a.leida;
+  // Low stock leads to the product; expiry leads straight to its lots.
+  const productPath = !isAuth && a.productoId && a.productoNombre
+    ? `/inventario?${new URLSearchParams({ q: a.productoNombre, ...(a.tipo === "VENCIMIENTO" ? { lotes: a.productoId } : {}) })}` : null;
 
   return (
     <div className={`flex flex-wrap items-start gap-3 px-3 sm:px-5 py-4 transition-colors ${isArchived ? "bg-gray-50" : "hover:bg-gray-50"}`}>
       <SeverityIcon severidad={a.severidad} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <p className="text-sm font-medium text-gray-800">
+          {!isAuth && !isArchived && !a.leida && <span className="h-2 w-2 shrink-0 rounded-full bg-[hsl(var(--primary))]"><span className="sr-only">Sin leer</span></span>}
+          <p className={`text-sm ${read ? "text-gray-600" : "font-medium text-gray-800"}`}>
             {isAuth ? a.solicitudReferencia ?? "Solicitud" : a.productoNombre ?? "Sistema"}
           </p>
           <TipoChip tipo={a.tipo} />
@@ -124,9 +130,10 @@ function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
 
       <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:max-w-full">
         {isAuth && a.solicitudId && <Button variant="outline" size="sm" onClick={() => navigate(`/solicitudes?id=${a.solicitudId}`)}>Revisar solicitud</Button>}
+        {productPath && !isArchived && <Link to={productPath} className="inline-flex h-8 items-center rounded-btn border border-[hsl(var(--border))] bg-white px-3 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 pointer-coarse:min-h-11">{a.tipo === "VENCIMIENTO" ? "Ver lotes" : "Ver producto"}</Link>}
         {isArchived ? <EstadoChip estado={a.estado} /> : !isAuth && !a.leida && onMarkRead ? (
           <button onClick={onMarkRead} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] text-[hsl(var(--primary))] hover:underline">Marcar leída</button>
-        ) : null}
+        ) : read ? <span className="text-[11px] text-gray-500">Leída</span> : null}
       </div>
     </div>
   );
@@ -170,19 +177,28 @@ export default function Alertas() {
   const { isLoading: loadingArchived, error: archivedError } = archivedQuery;
   const refetch = () => qc.invalidateQueries({ queryKey: ["alerts"] });
 
+  const showError = (error: Error) => toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo completar la acción. Intenta de nuevo.");
   const markRead = useMutation({
+    onError: showError,
     mutationFn: (id: string) => api.post(`/alerts/${id}/read`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["alerts"] }),
   });
 
   const markAllRead = useMutation({
+    onError: showError,
     mutationFn: () => api.post("/alerts/mark-all-read"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["alerts"] }),
   });
 
   const runEvaluation = useMutation({
-    mutationFn: () => api.post("/alerts/evaluate"),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["alerts"] }),
+    mutationFn: () => api.post<{ data?: { stockBajo?: number; porVencer?: number } }>("/alerts/evaluate"),
+    onSuccess: res => {
+      const { stockBajo, porVencer } = res?.data ?? {};
+      toast.success(stockBajo === undefined || porVencer === undefined ? "Revisión completada"
+        : `Revisión completada: ${stockBajo} con stock bajo, ${porVencer} por vencer`);
+      return qc.invalidateQueries({ queryKey: ["alerts"] });
+    },
+    onError: showError,
   });
 
   useEffect(() => {
@@ -195,7 +211,7 @@ export default function Alertas() {
   const archivedTotal = archivedQuery.first?.meta.total;
   const unread = counts.data?.unread;
   const pendingAuth = counts.data?.pending;
-  const unreadNonAuth = counts.data ? counts.data.total - counts.data.pending : 0;
+  const unreadNonAuth = counts.data ? Math.max(0, counts.data.unread - counts.data.pending) : 0;
   const continuation = (query: typeof activeQuery) => <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-gray-600">
     <span role="status">{query.rows.length} de {query.first?.meta.total ?? "—"}</span>
     {query.isError && <Button variant="outline" onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}>Reintentar</Button>}
@@ -215,15 +231,16 @@ export default function Alertas() {
               <span className="text-orange-700 font-medium">{pendingAuth} esperan autorización</span>
             )}
           </p>
+          <p className="text-xs text-gray-500 mt-0.5">Las alertas de stock y vencimiento siguen activas, aunque estén leídas, hasta que se resuelva la causa.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => runEvaluation.mutate()}
             disabled={runEvaluation.isPending}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 border border-gray-200 rounded-btn px-3 py-1.5 transition-colors disabled:opacity-50"
           >
             <RefreshCw size={12} aria-hidden="true" className={runEvaluation.isPending ? "animate-spin motion-reduce:animate-none" : ""} />
-            Evaluar
+            {runEvaluation.isPending ? "Revisando…" : "Revisar stock ahora"}
           </button>
           <button
             onClick={() => markAllRead.mutate()}
@@ -303,7 +320,7 @@ export default function Alertas() {
             ) : activeError && active.length === 0 ? null : active.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <CheckCircle size={32} className="text-green-400 mx-auto mb-2" />
-                <p className="text-sm text-gray-400">Sin alertas activas</p>
+                <p className="text-sm text-gray-600">{soloNoLeidas ? "Sin alertas por leer" : "Sin alertas activas"}</p>
               </div>
             ) : <div aria-busy={activeQuery.isPlaceholderData} className={`divide-y divide-gray-50 transition-opacity duration-150 ${activeQuery.isPlaceholderData ? "opacity-60" : ""}`}>{active.map((a: Alert) => (
               <AlertRow

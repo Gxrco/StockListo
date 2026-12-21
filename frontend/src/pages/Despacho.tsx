@@ -6,11 +6,11 @@ import { ShoppingCart, Search, Package } from "lucide-react";
 
 import { ProductDispatchDialog, type Product } from "@/components/dispatch/ProductDispatchDialog";
 import { CartDrawer } from "@/components/dispatch/CartDrawer";
-import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
+import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/DataTable";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { api, ApiError } from "@/lib/api";
-import { currency, compareDecimal } from "@/lib/formatters";
+import { currency } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
@@ -25,6 +25,7 @@ export default function Despacho() {
   const debouncedQ = useDebouncedValue(q.trim(), 300);
   const [selectedCategory, setSelectedCategory] = useState("");
   const [showWithoutStock, setShowWithoutStock] = useState(false);
+  const [sort, setSort] = useState<DataTableSort | null>(null);
   const [view, setView] = useState(() => {
     try { return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "table"; }
     catch { return "table"; }
@@ -93,7 +94,7 @@ export default function Despacho() {
   }, [user?.id, cartId, setCartId, setItems, clearCart]);
 
   const { data: productsData, isLoading, isPlaceholderData, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
-    queryKey: ["products", "dispatch", debouncedQ, selectedCategory, showWithoutStock],
+    queryKey: ["products", "dispatch", debouncedQ, selectedCategory, showWithoutStock, sort],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({
@@ -103,6 +104,7 @@ export default function Despacho() {
         perPage: "50",
       });
       if (selectedCategory) params.set("category", selectedCategory);
+      if (sort) { params.set("sort", sort.id); params.set("order", sort.descending ? "desc" : "asc"); }
       return api.get<ProductPage>(`/products?${params.toString()}`);
     },
     getNextPageParam: (lastPage, pages) => pages.length < lastPage.meta.pages ? pages.length + 1 : undefined,
@@ -125,11 +127,11 @@ export default function Despacho() {
   };
 
   const columns: DataTableColumn<DispatchProduct>[] = [
-    { id: "codigo", header: "Código", cell: product => product.codigo, priority: "secondary" },
-    { id: "nombre", header: "Producto", cell: product => <span className="font-medium break-words">{product.nombre}</span>, priority: "primary", compare: (a, b) => a.nombre.localeCompare(b.nombre) },
+    { id: "codigo", header: "Código", cell: product => product.codigo, priority: "secondary", sortable: true },
+    { id: "nombre", header: "Producto", cell: product => <span className="font-medium break-words">{product.nombre}</span>, priority: "primary", sortable: true },
     { id: "categoria", header: "Categoría", cell: product => product.categoria?.nombre ?? "Sin categoría" },
-    { id: "stock", header: "Stock", cell: product => <div className="flex flex-wrap items-center gap-2"><span>{product.stockActual} uds.</span>{stockBadge(product.stockActual, product.stockMinimo)}</div>, priority: "secondary", compare: (a, b) => a.stockActual - b.stockActual },
-    { id: "costo", header: "Costo prom.", cell: product => currency(product.costoPromedioPonderado ?? "0"), compare: (a, b) => compareDecimal(a.costoPromedioPonderado ?? "0", b.costoPromedioPonderado ?? "0") },
+    { id: "stock", header: "Stock", cell: product => <div className="flex flex-wrap items-center gap-2"><span>{product.stockActual} uds.</span>{stockBadge(product.stockActual, product.stockMinimo)}</div>, priority: "secondary", sortable: true },
+    { id: "costo", header: "Costo prom.", cell: product => currency(product.costoPromedioPonderado ?? "0"), sortable: true },
     { id: "agregar", header: "Acción", cell: product => <Button size="sm" aria-label={`Agregar ${product.nombre}`} disabled={product.stockActual <= 0} onClick={() => setSelectedProduct(product)}>Agregar</Button>, priority: "secondary" },
   ];
 
@@ -189,7 +191,7 @@ export default function Despacho() {
       {error && (view === "cards" || products.length > 0) && <div role="alert" className="text-sm text-red-700">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar los productos."}<Button variant="outline" onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Reintentar</Button></div>}
       {/* Product grid */}
       <div key={view} className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">
-      {view === "table" ? <DataTable refreshing={isPlaceholderData} columns={columns} rows={products} rowKey={product => product.id} loading={isLoading} error={products.length === 0 ? error : undefined} onRetry={() => void refetch()}
+      {view === "table" ? <DataTable sort={sort} onSortChange={setSort} refreshing={isPlaceholderData} columns={columns} rows={products} rowKey={product => product.id} loading={isLoading} error={products.length === 0 ? error : undefined} onRetry={() => void refetch()}
         empty={<div className="p-8 text-center text-sm text-gray-600">{showWithoutStock ? "Sin productos activos" : "Sin productos disponibles"}</div>}
         hasMore={hasNextPage} onLoadMore={() => void fetchNextPage()} loadingMore={isFetchingNextPage} total={productsData?.pages[0].meta.total} /> : isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">

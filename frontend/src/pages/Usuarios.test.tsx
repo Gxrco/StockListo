@@ -81,6 +81,10 @@ it("shows create and edit problem details and confirms edit-form deactivation", 
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ana@test.dev" } });
   fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Test1234!" } });
   fireEvent.click(screen.getByText("Crear usuario"));
+  expect(await screen.findByText("Mínimo 10 caracteres")).toBeInTheDocument();
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Test12345!" } });
+  fireEvent.click(screen.getByText("Crear usuario"));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Cambio rechazado"));
   fireEvent.click(screen.getByText("Cancelar"));
   fireEvent.click(await screen.findByRole("button", { name: "Editar Ana" }));

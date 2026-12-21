@@ -109,3 +109,17 @@ it.each(["page", "status", "search"])("retains products while refreshing the %s"
   expect(screen.getByText("Primer producto")).toBeVisible();
   expect(screen.getByRole("table")).toHaveAttribute("aria-busy", "true");
 });
+
+it("restores filters from the URL, sorts on the server and opens linked lots", async () => {
+  const get = mockProducts(product, 51);
+  useAuthStore.setState({ user: { id: "user", nombre: "Ana", email: "ana@test.dev", rol: "ADMIN" } });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/?q=Primer&estado=low&lotes=first"]}><Inventario /></MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText("Lotes de Primer producto")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Buscar producto" })).toHaveValue("Primer");
+  expect(screen.getByRole("button", { name: "Bajo stock" })).toHaveAttribute("aria-pressed", "true");
+  expect(get).toHaveBeenCalledWith("/products?q=Primer&page=1&perPage=50&status=low");
+  fireEvent.click(screen.getByRole("button", { name: /^Stock/ }));
+  await waitFor(() => expect(get).toHaveBeenCalledWith("/products?q=Primer&page=1&perPage=50&status=low&sort=stock&order=asc"));
+  fireEvent.click(screen.getByRole("button", { name: /^Stock/ }));
+  await waitFor(() => expect(get).toHaveBeenCalledWith("/products?q=Primer&page=1&perPage=50&status=low&sort=stock&order=desc"));
+});

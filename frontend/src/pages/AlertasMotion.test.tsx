@@ -26,7 +26,7 @@ it("rotates only the requested refresh icon and leaves background refreshes stil
   expect(animate.mock.calls[0][2]).toMatchObject({ rotation: 360, duration: 0.5 });
   let finish = () => {};
   vi.mocked(api.post).mockReturnValue(new Promise(resolve => { finish = () => resolve({ data: {} }); }));
-  const evaluate = screen.getByRole("button", { name: "Evaluar" });
+  const evaluate = screen.getByRole("button", { name: "Revisar stock ahora" });
   fireEvent.click(evaluate);
   await waitFor(() => expect(evaluate.querySelector("svg")).toHaveClass("animate-spin"));
   finish();

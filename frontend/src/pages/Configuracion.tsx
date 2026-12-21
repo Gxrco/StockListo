@@ -758,7 +758,10 @@ export default function Configuracion() {
       qc.setQueryData(["config"], res);
       setDisplayTimeZone(res.data.zonaHoraria);
       const session = useAuthStore.getState();
-      if (session.user) session.setUser({ ...session.user, zonaHoraria: res.data.zonaHoraria });
+      if (session.user) session.setUser({ ...session.user, zonaHoraria: res.data.zonaHoraria, autorizaciones: {
+        ingresoOperador: res.data.requerirAuthIngresoOperador, despacho: res.data.requerirAuthDespacho,
+        umbralUnidades: res.data.despachoAuthUmbralUnidades, umbralMonto: String(res.data.despachoAuthUmbralMonto),
+      } });
       void qc.invalidateQueries({ predicate: query => query.queryKey[0] !== "config" });
       toast.success("Configuración guardada");
     },
