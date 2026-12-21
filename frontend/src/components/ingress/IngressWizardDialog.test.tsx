@@ -22,6 +22,7 @@ function setup() {
 }
 const form = () => screen.getByRole("region", {name:/^(Agregar|Editar) línea$/});
 const table = () => screen.getByRole("region", {name:"Líneas de la factura"});
+const summary = () => fireEvent.click(screen.getByRole("button", {name:"Ver resumen"}));
 const save = () => fireEvent.click(within(form()).getByRole("button", {name:/^(Agregar|Guardar) línea$/}));
 async function pickProduct() {
   fireEvent.click(screen.getByRole("combobox", {name:"Producto"}));
@@ -78,6 +79,7 @@ describe("ingress invoice", () => {
     expect(screen.getByText("Ingresa un costo válido mayor a 0")).toBeInTheDocument();
     fireEvent.change(cost, {target:{value:"2.1250"}});
     save();
+    summary();
     fireEvent.click(screen.getByRole("button", {name:"Confirmar ingreso"}));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     const body = vi.mocked(api.post).mock.calls[0][1] as {lineas: Record<string, unknown>[]};
@@ -92,13 +94,18 @@ describe("ingress invoice", () => {
     fireEvent.change(screen.getByLabelText("Proveedor"), {target:{value:"supplier-1"}});
     await addLine("0.10");
     await addLine("0.20");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    summary();
+    expect(screen.queryByRole("combobox", {name:"Producto"})).not.toBeInTheDocument();
+    const data = screen.getByRole("region", {name:"Datos de la factura"});
+    for (const text of ["Proveedor", "INV-1", "Hoy"]) expect(data).toHaveTextContent(text);
     expect(screen.getByRole("heading", {name:"Líneas de la factura (2)"})).toBeInTheDocument();
     expect(screen.getByText(/Total factura:/)).toHaveTextContent("0.30");
     fireEvent.click(within(table()).getAllByRole("button", {name:"Editar"})[0]);
     expect(within(form()).getByRole("heading", {name:"Editar línea"})).toBeInTheDocument();
     expect(screen.getByRole("combobox", {name:"Producto"})).toBeInTheDocument();
     expect(screen.getByLabelText("Costo total del lote (Q)")).toHaveDisplayValue("0.10");
-    expect(screen.getByRole("button", {name:"Confirmar ingreso"})).toBeDisabled();
+    expect(screen.getByRole("button", {name:"Ver resumen"})).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Costo total del lote (Q)"), {target:{value:"0.40"}});
     save();
     fireEvent.click(within(table()).getAllByRole("button", {name:"Quitar"})[1]);
@@ -114,7 +121,7 @@ describe("ingress invoice", () => {
   it("blocks confirming while a line is half written, until it is added or cleared", async () => {
     setup();
     await addLine("1");
-    const confirm = screen.getByRole("button", {name:"Confirmar ingreso"});
+    const confirm = screen.getByRole("button", {name:"Ver resumen"});
     expect(confirm).toBeEnabled();
     await pickProduct();
     fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"9"}});
@@ -140,8 +147,13 @@ describe("ingress invoice", () => {
     fireEvent.change(screen.getByLabelText("Descripción"), {target:{value:"Frágil"}});
     fill("1");
     save();
+    summary();
     fireEvent.click(within(table()).getByRole("button", {name:"Editar"}));
     expect(screen.getByLabelText("Descripción")).toHaveValue("Frágil");
+    fireEvent.click(screen.getByRole("button", {name:"Cancelar edición"}));
+    fireEvent.click(within(table()).getByRole("button", {name:"Quitar"}));
+    expect(screen.getByRole("combobox", {name:"Producto"})).toBeInTheDocument();
+    expect(screen.getByRole("button", {name:"Ver resumen"})).toBeDisabled();
   });
 
   it("creates a product inline, keeps the line in progress and submits it", async () => {
@@ -157,6 +169,7 @@ describe("ingress invoice", () => {
     expect(await screen.findByLabelText(/Cantidad/)).toHaveValue("7");
     fireEvent.change(screen.getByLabelText("Costo total del lote (Q)"), {target:{value:"3.30"}});
     save();
+    summary();
     fireEvent.click(screen.getByRole("button", {name:"Confirmar ingreso"}));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/stock-ingress/batch", expect.anything()));
     const body = vi.mocked(api.post).mock.calls.at(-1)?.[1] as {lineas: {productoId: string}[]};
@@ -197,7 +210,7 @@ describe("closing the invoice", () => {
     expect(close).not.toHaveBeenCalled();
     fireEvent.click(within(ask).getByRole("button", {name:"Seguir editando"}));
     expect(close).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", {name:"Líneas de la factura (1)"})).toBeInTheDocument();
+    expect(screen.getByText(/^1 línea/)).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog", {name:"Nuevo ingreso de productos"}), {key:"Escape"});
     fireEvent.click(await screen.findByRole("button", {name:"Descartar"}));
     expect(close).toHaveBeenCalledOnce();
@@ -208,7 +221,9 @@ it("names the outcome before sending when the operator needs authorization", asy
   useAuthStore.setState({user:{id:"o", nombre:"Olga", email:"o@test.dev", rol:"OPERATOR",
     autorizaciones:{ingresoOperador:true, despacho:true, umbralUnidades:1, umbralMonto:"1"}}});
   setup();
-  expect(screen.getByRole("button", {name:"Enviar a autorización"})).toBeDisabled();
+  await addLine("1");
+  summary();
+  expect(screen.getByRole("button", {name:"Enviar a autorización"})).toBeEnabled();
   expect(screen.getByText(/Un administrador debe aprobar este ingreso/)).toBeInTheDocument();
 });
 

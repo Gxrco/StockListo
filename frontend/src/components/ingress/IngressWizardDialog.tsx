@@ -185,13 +185,17 @@ function correctionLines(correction?: SolicitudDetail): InvoiceLine[] {
   })) ?? [];
 }
 
-/** One screen per invoice: header, line form and the lines added so far. */
+/** Two screens per invoice: entry (header and one line at a time) and summary (lines, total, send). */
 export function IngressWizardDialog({ open = true, onClose, correction }: Props) {
   const qc = useQueryClient();
   const queued = useAuthStore(state => needsAuthorization(state.user, "INGRESO")) === true;
   const [initialLines] = useState(() => correctionLines(correction));
   const [lines, setLines] = useState(initialLines);
   const [form, setForm] = useState<{ key: number; editing: number | null; initial: LineDraft; focus: boolean }>({ key: 0, editing: null, initial: emptyLine(), focus: false });
+  // A returned request already has its lines: start by showing them.
+  const [step, setStep] = useState<"entry" | "summary">(correction ? "summary" : "entry");
+  const header = useRef<HTMLElement>(null);
+  const summaryTitle = useRef<HTMLHeadingElement>(null);
   const [lineDirty, setLineDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [proveedorId, setProveedorId] = useState(correction?.proveedorId ?? "");
@@ -207,10 +211,22 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
     if (open) return;
     const timer = setTimeout(() => {
       setLines([]); setProveedorId(""); setNumeroFactura(""); setFecha(""); setComentario("");
-      openForm(emptyLine(), null, false);
+      openForm(emptyLine(), null, false); setStep("entry");
     }, 350);
     return () => clearTimeout(timer);
   }, [open]);
+
+  const showSummary = () => { setLineDirty(false); setStep("summary"); setTimeout(() => summaryTitle.current?.focus(), 0); };
+  const showEntry = (initial: LineDraft = emptyLine(lines.at(-1)?.costMode), editing: number | null = null) => { openForm(initial, editing); setStep("entry"); };
+  const editHeader = () => {
+    openForm(emptyLine(lines.at(-1)?.costMode), null, false); setStep("entry");
+    setTimeout(() => header.current?.querySelector("select")?.focus(), 0);
+  };
+  const removeLine = (line: InvoiceLine) => {
+    const rest = lines.filter(item => item !== line);
+    setLines(rest);
+    if (rest.length) summaryTitle.current?.focus(); else showEntry();
+  };
 
   const unsaved = lineDirty || !!comentario || (correction ? lines !== initialLines : lines.length > 0)
     || proveedorId !== (correction?.proveedorId ?? "") || numeroFactura !== (correction?.numeroFactura ?? "") || fecha !== (correction?.fechaDocumento ?? "");
@@ -231,9 +247,15 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
   const saveLine = (line: Omit<InvoiceLine, "key">) => {
     setLines(old => form.editing === null ? [...old, { ...line, key: form.key }] : old.map(l => l.key === form.editing ? { ...line, key: l.key } : l));
     openForm(emptyLine(line.costMode));
+    if (form.editing !== null) showSummary();
+  };
+  const discardLine = () => {
+    const editing = form.editing !== null;
+    openForm(emptyLine(form.initial.costMode));
+    if (editing) showSummary();
   };
   const handleConfirm = () => {
-    if (!lines.length || lineDirty) return;
+    if (!lines.length) return;
     mutation.mutate({
       ...(correction ? { comentario: comentario.trim() || null } : {}),
       header: { proveedorId: proveedorId || null, numeroFactura: numeroFactura || null, fecha: fecha || null },
@@ -249,48 +271,62 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
     <Modal open={open} onClose={requestClose}>
       <ModalHeader>
         <Title className="text-lg font-semibold">{correction ? "Corregir solicitud de ingreso" : "Nuevo ingreso de productos"}</Title>
-        <Description className="mt-1 text-sm text-gray-500">Completa los datos de la factura y agrega una línea por producto.</Description>
+        <Description className="mt-1 text-sm text-gray-500">{step === "entry" ? "Completa los datos de la factura y agrega los productos uno por uno." : "Revisa la factura antes de enviarla."}</Description>
       </ModalHeader>
       <ModalBody className="space-y-6">
         {correction?.comentarioDevolucion && <p className="rounded-card bg-amber-50 p-3 text-sm text-amber-900 break-words">Comentario del administrador: {correction.comentarioDevolucion}</p>}
-        <section aria-label="Datos de la factura" className="grid gap-4 md:grid-cols-3">
-          <div>
-            <Select label="Proveedor" value={proveedorId} onChange={e => setProveedorId(e.target.value)}
-              placeholder="Sin proveedor" options={(suppliers.data?.data ?? []).map(p => ({value:p.id, label:p.nombre}))} />
-            {suppliers.isError && <Button onClick={() => void suppliers.refetch()}>Reintentar proveedores</Button>}
-          </div>
-          <Input label="N° Factura" maxLength={60} value={numeroFactura} onChange={e => setNumeroFactura(e.target.value)} />
-          <Input label="Fecha de ingreso" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
-        </section>
+        {step === "entry" ? <div key="entry" className="space-y-6 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+          <section ref={header} aria-label="Datos de la factura" className="grid gap-4 md:grid-cols-3">
+            <div>
+              <Select label="Proveedor" value={proveedorId} onChange={e => setProveedorId(e.target.value)}
+                placeholder="Sin proveedor" options={(suppliers.data?.data ?? []).map(p => ({value:p.id, label:p.nombre}))} />
+              {suppliers.isError && <Button onClick={() => void suppliers.refetch()}>Reintentar proveedores</Button>}
+            </div>
+            <Input label="N° Factura" maxLength={60} value={numeroFactura} onChange={e => setNumeroFactura(e.target.value)} />
+            <Input label="Fecha de ingreso" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+          </section>
 
-        <LineForm key={form.key} initial={form.initial} editing={form.editing !== null} full={lines.length >= MAX_LINES} focusOnMount={form.focus}
-          onSave={saveLine} onDiscard={() => openForm(emptyLine(form.initial.costMode))} onDirtyChange={setLineDirty} />
-
-        {lines.length > 0 && <section aria-label="Líneas de la factura" className="space-y-3">
-          <h2 className="text-base font-semibold text-gray-800">Líneas de la factura ({lines.length})</h2>
-          <DataTable rowKey={l => l.key} rows={lines} columns={[
-            {id:"producto", priority:"primary", header:"Producto", cell:l => l.producto.nombre},
-            {id:"unidades", priority:"secondary", header:"Unidades", cell:l => lineUnits(l)},
-            {id:"presentacion", priority:"secondary", header:"Presentación", cell:l => `${l.cantidadCajas} × ${l.unidadesPorCaja} u./caja`},
-            {id:"vencimiento", priority:"secondary", header:"Vencimiento", cell:l => l.fechaVencimiento ? formatDate(l.fechaVencimiento) : "Sin vencimiento"},
-            {id:"unitario", header:"Costo unitario", cell:l => currency(decimalDiv(lineTotal(l), String(lineUnits(l)), 4))},
-            {id:"total", priority:"secondary", header:"Total", cell:l => currency(lineTotal(l))},
-            {id:"acciones", priority:"secondary", header:"Acciones", cell:l => l.key === form.editing ? <span className="text-xs text-gray-600">En edición</span> : <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" disabled={mutation.isPending || lineDirty} onClick={() => openForm(l, l.key)}>Editar</Button>
-              <Button variant="outline" size="sm" className="text-[hsl(var(--error))]" disabled={mutation.isPending} onClick={() => setLines(old => old.filter(item => item !== l))}>Quitar</Button>
-            </div>},
-          ]} />
-        </section>}
-        {correction && <Input label="Comentario de la corrección" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
+          <LineForm key={form.key} initial={form.initial} editing={form.editing !== null} full={lines.length >= MAX_LINES} focusOnMount={form.focus}
+            onSave={saveLine} onDiscard={discardLine} onDirtyChange={setLineDirty} />
+        </div> : <div key="summary" className="space-y-6 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+          <section aria-label="Datos de la factura" className="flex flex-wrap items-start justify-between gap-4 rounded-card border border-[hsl(var(--border))] p-4">
+            <dl className="grid min-w-0 flex-1 gap-4 text-sm sm:grid-cols-3">
+              {[["Proveedor", suppliers.data?.data.find(item => item.id === proveedorId)?.nombre ?? (proveedorId ? "—" : "Sin proveedor")], ["N° Factura", numeroFactura || "Sin número"], ["Fecha de ingreso", fecha ? formatDate(fecha) : "Hoy"]]
+                .map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-gray-600">{label}</dt><dd className="break-words font-medium text-gray-800">{value}</dd></div>)}
+            </dl>
+            <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={editHeader}>Editar datos</Button>
+          </section>
+          <section aria-label="Líneas de la factura" className="space-y-3">
+            <h2 ref={summaryTitle} tabIndex={-1} className="outline-none text-base font-semibold text-gray-800">Líneas de la factura ({lines.length})</h2>
+            <DataTable rowKey={l => l.key} rows={lines} columns={[
+              {id:"producto", priority:"primary", header:"Producto", cell:l => l.producto.nombre},
+              {id:"unidades", priority:"secondary", header:"Unidades", cell:l => lineUnits(l)},
+              {id:"presentacion", priority:"secondary", header:"Presentación", cell:l => `${l.cantidadCajas} × ${l.unidadesPorCaja} u./caja`},
+              {id:"vencimiento", priority:"secondary", header:"Vencimiento", cell:l => l.fechaVencimiento ? formatDate(l.fechaVencimiento) : "Sin vencimiento"},
+              {id:"unitario", header:"Costo unitario", cell:l => <span className="whitespace-nowrap">{currency(decimalDiv(lineTotal(l), String(lineUnits(l)), 4))}</span>},
+              {id:"total", priority:"secondary", header:"Total", cell:l => <span className="whitespace-nowrap">{currency(lineTotal(l))}</span>},
+              {id:"acciones", priority:"secondary", header:"Acciones", cell:l => <div className="flex justify-end gap-2">
+                <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={() => showEntry(l, l.key)}>Editar</Button>
+                <Button variant="outline" size="sm" className="text-[hsl(var(--error))]" disabled={mutation.isPending} onClick={() => removeLine(l)}>Quitar</Button>
+              </div>},
+            ]} />
+          </section>
+          {correction && <Input label="Comentario de la corrección" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
+        </div>}
       </ModalBody>
       <ModalFooter>
         <div className="mr-auto min-w-0 space-y-1 text-sm">
           {lines.length > 0 && <p role="status" className="font-semibold text-gray-800">{lines.length === 1 ? "1 línea" : `${lines.length} líneas`} · Total factura: {currency(lines.reduce((sum,l) => decimalAdd(sum, lineTotal(l)), "0"))}</p>}
-          {lines.length > 0 && lineDirty ? <p className="text-amber-900">Termina o limpia la línea en curso para continuar.</p>
-            : queued && !correction && <p className="text-gray-600">Un administrador debe aprobar este ingreso antes de que sume al stock.</p>}
+          {step === "entry" && lines.length > 0 && lineDirty && <p className="text-amber-900">{form.editing !== null ? "Guarda o cancela la edición para volver al resumen." : "Termina o limpia la línea en curso para continuar."}</p>}
+          {step === "summary" && queued && !correction && <p className="text-gray-600">Un administrador debe aprobar este ingreso antes de que sume al stock.</p>}
         </div>
-        <Button variant="outline" disabled={mutation.isPending} onClick={requestClose}>Cancelar</Button>
-        <Button variant="accent" disabled={!lines.length || lineDirty} loading={mutation.isPending} onClick={handleConfirm}>{correction ? "Enviar corrección" : queued ? "Enviar a autorización" : "Confirmar ingreso"}</Button>
+        {step === "entry" ? <>
+          <Button variant="outline" onClick={requestClose}>Cancelar</Button>
+          <Button variant="primary" disabled={!lines.length || lineDirty} onClick={showSummary}>Ver resumen</Button>
+        </> : <>
+          <Button variant="outline" disabled={mutation.isPending || lines.length >= MAX_LINES} onClick={() => showEntry()}>Agregar otro producto</Button>
+          <Button variant="accent" disabled={!lines.length} loading={mutation.isPending} onClick={handleConfirm}>{correction ? "Enviar corrección" : queued ? "Enviar a autorización" : "Confirmar ingreso"}</Button>
+        </>}
       </ModalFooter>
     </Modal>
     <ConfirmDialog open={open && confirmDiscard} onClose={() => setConfirmDiscard(false)} destructive
