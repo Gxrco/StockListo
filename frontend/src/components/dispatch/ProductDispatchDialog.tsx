@@ -40,6 +40,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
   const [cantidad, setCantidad] = useState<number | null>(1);
   const [automatico, setAutomatico] = useState(true);
   const [picks, setPicks] = useState<Record<string, number | null>>({});
+  const [showLots, setShowLots] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
   const { setCartId, addItem, clearCart } = useCartStore();
 
@@ -53,6 +54,8 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
   // Preview follows FEFO and each lot's own packaging. Reservations remain authoritative.
   const availableLots = lots.filter((l) => !l.fechaVencimiento || l.fechaVencimiento >= todayIso())
     .sort((a, b) => (a.fechaVencimiento ?? "9999").localeCompare(b.fechaVencimiento ?? "9999"));
+  // Boxes only mean something when a lot holds more than one unit per box.
+  const hasBoxes = availableLots.some(l => l.unidadesPorCaja > 1);
   let remaining = cantidad ?? 0;
   let resolvedUnits = 0;
   let totalCosto = "0";
@@ -148,66 +151,11 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
       </ModalHeader>
 
       <ModalBody className="space-y-5">
-        {/* Stock summary */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-gray-50 rounded-btn p-3 text-center">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Stock</p>
-            <p className="text-xl font-bold text-gray-800 mt-0.5">{product.stockActual}</p>
-            <p className="text-xs text-gray-400">unidades</p>
-          </div>
-          <div className="bg-gray-50 rounded-btn p-3 text-center">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Lotes activos</p>
-            <p className="text-xl font-bold text-gray-800 mt-0.5">{lots.length}</p>
-          </div>
-          <div className="bg-gray-50 rounded-btn p-3 text-center">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo prom.</p>
-            <p className="text-lg font-bold text-[hsl(var(--primary))] mt-0.5">
-              {currency(product.costoPromedioPonderado ?? "0")}
-            </p>
-          </div>
-        </div>
+        <p className="text-sm text-gray-600"><strong className="text-base text-gray-800">{product.stockActual} unidades</strong> en {lots.length === 1 ? "1 lote" : `${lots.length} lotes`} · costo promedio {currency(product.costoPromedioPonderado ?? "0")}</p>
 
         {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-gray-700">FEFO</span>
-          <InfoTip aria-label="¿Qué es FEFO?">Primero en vencer, primero en salir: se despachan primero los lotes con vencimiento más próximo. En modo manual puedes elegir los lotes y sus unidades.</InfoTip>
-          <SegmentedControl aria-label="FEFO" value={automatico ? "automatico" : "manual"} onChange={value => setAutomatico(value === "automatico")} options={[{ value: "automatico", label: "Automático" }, { value: "manual", label: "Manual" }]} />
-        </div>
-        {/* Lots FEFO */}
-        {lots.length > 0 && (
-          <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lotes disponibles (FEFO)</p>
-            <div className="divide-y divide-gray-50 border border-gray-100 rounded-btn">
-              {availableLots.map((l) => (
-                <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
-                  <div>
-                    <p className="text-xs font-medium text-gray-700">{l.cantidadActual} uds disponibles · {l.unidadesPorCaja} uds/caja</p>
-                    <p className="text-[11px] text-gray-400">
-                      {l.fechaVencimiento ? `Vence: ${formatDate(l.fechaVencimiento)}` : "Sin vencimiento"}
-                    </p>
-                  </div>
-                  {!automatico && <NumberField
-                    aria-label={`Unidades del lote ${l.id}`} min={0} max={l.cantidadActual} required
-                    value={picks[l.id] === undefined ? 0 : picks[l.id]}
-                    onValueChange={value => setPicks({ ...picks, [l.id]: value })}
-                    className="w-20 border border-gray-200 rounded-btn px-2 py-1 text-base md:text-sm pointer-coarse:min-h-11"
-                  />}
-                  <span className="text-xs font-semibold text-[hsl(var(--primary))]">
-                    {currency(l.costoUnitario)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {!automatico && <>
-          <p className="text-sm text-gray-700">Total seleccionado: {resolvedUnits} unidades. Las reservas se confirman al agregar.</p>
-          {availableLots.some((lot, index) => (picks[lot.id] ?? 0) < lot.cantidadActual && availableLots.slice(index + 1).some((later) => (picks[later.id] ?? 0) > 0 && (lot.fechaVencimiento ?? "9999") < (later.fechaVencimiento ?? "9999"))) &&
-            <p role="alert" className="text-sm text-yellow-800">La selección omite unidades de un lote que vence antes.</p>}
-        </>}
         {/* Unit toggle */}
-        {automatico && <><div>
+        {automatico && <>{hasBoxes && <div>
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Unidad de despacho</p>
           <div className="relative flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
             {(["unidad", "caja"] as const).map((u) => (
@@ -225,7 +173,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
             ))}
             <SlidingIndicator value={unit} selector='[aria-pressed="true"]' className="rounded-[calc(var(--radius-btn)-2px)] bg-white shadow-sm" />
           </div>
-        </div>
+        </div>}
 
         {/* Quantity */}
         <div>
@@ -256,6 +204,45 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
           </div>
         </div>
 
+        </>}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium text-gray-700">FEFO</span>
+          <InfoTip aria-label="¿Qué es FEFO?">Primero en vencer, primero en salir: se despachan primero los lotes con vencimiento más próximo. En modo manual puedes elegir los lotes y sus unidades.</InfoTip>
+          <SegmentedControl aria-label="FEFO" value={automatico ? "automatico" : "manual"} onChange={value => setAutomatico(value === "automatico")} options={[{ value: "automatico", label: "Automático" }, { value: "manual", label: "Manual" }]} />
+          {automatico && availableLots.length > 0 && <Button type="button" variant="ghost" size="sm" aria-expanded={showLots} onClick={() => setShowLots(value => !value)}>{showLots ? "Ocultar lotes" : `Ver lotes (${availableLots.length})`}</Button>}
+        </div>
+        {/* Lots FEFO */}
+        {availableLots.length > 0 && (!automatico || showLots) && (
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lotes disponibles (FEFO)</p>
+            <div className="divide-y divide-gray-50 border border-gray-100 rounded-btn">
+              {availableLots.map((l) => (
+                <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
+                  <div>
+                    <p className="text-xs font-medium text-gray-700">{l.cantidadActual} uds disponibles · {l.unidadesPorCaja} uds/caja</p>
+                    <p className="text-[11px] text-gray-400">
+                      {l.fechaVencimiento ? `Vence: ${formatDate(l.fechaVencimiento)}` : "Sin vencimiento"}
+                    </p>
+                  </div>
+                  {!automatico && <NumberField
+                    aria-label={`Unidades del lote ${l.id}`} min={0} max={l.cantidadActual} required
+                    value={picks[l.id] === undefined ? 0 : picks[l.id]}
+                    onValueChange={value => setPicks({ ...picks, [l.id]: value })}
+                    className="w-20 border border-gray-200 rounded-btn px-2 py-1 text-base md:text-sm pointer-coarse:min-h-11"
+                  />}
+                  <span className="text-xs font-semibold text-[hsl(var(--primary))]">
+                    {currency(l.costoUnitario)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!automatico && <>
+          <p className="text-sm text-gray-700">Total seleccionado: {resolvedUnits} unidades. Las reservas se confirman al agregar.</p>
+          {availableLots.some((lot, index) => (picks[lot.id] ?? 0) < lot.cantidadActual && availableLots.slice(index + 1).some((later) => (picks[later.id] ?? 0) > 0 && (lot.fechaVencimiento ?? "9999") < (later.fechaVencimiento ?? "9999"))) &&
+            <p role="alert" className="text-sm text-yellow-800">La selección omite unidades de un lote que vence antes.</p>}
         </>}
         {/* Cost preview */}
         <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-1 sm:grid-cols-2 items-center gap-4">

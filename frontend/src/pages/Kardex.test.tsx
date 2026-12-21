@@ -103,11 +103,14 @@ it("keeps movements for date filters but never for a different product", async (
 it("keeps the product and date range in the URL", async () => {
     vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/products?") ? { data: [{ id: "p2", nombre: "Segundo", codigo: "P2" }], meta: { total: 1 } } : { data: [], meta: { nextCursor: null } });
     const Where = () => { const { pathname, search } = useLocation(); return <output>{pathname}{search}</output>; };
-    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/kardex"]}><Where /><Routes><Route path="/kardex/:productId?" element={<Kardex />} /></Routes></MemoryRouter></QueryClientProvider>);
-    fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-02" } });
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/kardex?from=2026-11-02"]}><Where /><Routes><Route path="/kardex/:productId?" element={<Kardex />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(screen.getByText("Selecciona un producto para ver su kardex")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     fireEvent.focus(screen.getByRole("combobox", { name: "Producto" }));
     fireEvent.click(await screen.findByRole("option", { name: "Segundo (P2)" }));
     expect(screen.getByText("/kardex/p2?from=2026-11-02")).toBeInTheDocument();
+    expect(screen.getByLabelText("Desde")).toHaveValue("2026-11-02");
     fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));
     expect(screen.getByText("/kardex/p2")).toBeInTheDocument();
 });

@@ -61,6 +61,7 @@ export default function Solicitudes() {
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === user?.id && previousQuery?.queryKey[2] === user?.rol ? keepPreviousData(previous) : undefined,
     queryFn: () => api.get<{ data: SolicitudHeader[]; meta: { total: number } }>(`/solicitudes?${filterQuery}${filterQuery ? "&" : ""}page=${page}&limit=20`),
   });
+  const rows = query.data?.data ?? [];
   const nothingPending = startPending && !query.isPlaceholderData && query.data?.meta.total === 0;
   useEffect(() => {
     if (!nothingPending) return;
@@ -81,6 +82,11 @@ export default function Solicitudes() {
     : key === "producto" ? selectedProduct?.nombre ?? value
     : key === "desde" || key === "hasta" ? formatDate(value) : value;
   const activeFilters = (Object.keys(filterLabels) as (keyof Filters)[]).filter(key => filters[key] && (key !== "solicitante" || !mine));
+  const draftChanged = (Object.keys(draft) as (keyof Filters)[]).some(key => draft[key] !== filters[key]);
+  const canClear = draftChanged || Object.values(filters).some(Boolean);
+  // These buttons leave the page once used: keep the keyboard inside the filters.
+  const filterForm = useRef<HTMLFormElement>(null);
+  const keepFocus = () => { if (document.activeElement instanceof HTMLButtonElement) filterForm.current?.querySelector("select")?.focus(); };
   function removeFilter(key: keyof Filters) {
     if (key === "producto") setSelectedProduct(null);
     if (key === "solicitante") setSelectedUser(null);
@@ -102,12 +108,12 @@ export default function Solicitudes() {
         <Switch label="Mis solicitudes" checked={mine} onCheckedChange={checked => { setSearchParams(current => { const next = new URLSearchParams(current); if (checked) next.set("vista", "mias"); else next.delete("vista"); return next; }, { preventScrollReset: true }); if (startPending) { setStartPending(false); setDraft(current => ({ ...current, estado: "" })); } setPage(1); }} />
       </div>}
     </div>
-    <form aria-label="Filtros de solicitudes" className="space-y-4 rounded-card border border-gray-200 p-4" onSubmit={event => {
+    <form ref={filterForm} aria-label="Filtros de solicitudes" className="space-y-4 rounded-card border border-gray-200 p-4" onSubmit={event => {
       event.preventDefault();
       if (draft.desde && draft.hasta && draft.desde > draft.hasta) { setDateError("Desde debe ser anterior o igual a Hasta."); return; }
       // Supplier and invoice only exist on ingresses, and their fields are hidden for the other types.
       const invoice = !draft.tipo || draft.tipo === "INGRESO";
-      setDateError(""); applyFilters({ ...draft, solicitante: isAdmin ? draft.solicitante : "", ...(invoice ? {} : { proveedor: "", numeroFactura: "" }) });
+      setDateError(""); applyFilters({ ...draft, solicitante: isAdmin ? draft.solicitante : "", ...(invoice ? {} : { proveedor: "", numeroFactura: "" }) }); keepFocus();
     }}>
       <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_auto]">
       <div className="justify-self-end xl:col-start-2 xl:row-start-1"><SegmentedControl aria-label="Modo de filtros" value={advanced} onChange={setAdvanced} options={[{ value: "basic", label: "Básico" }, { value: "advanced", label: "Avanzado" }]} /></div>
@@ -128,7 +134,7 @@ export default function Solicitudes() {
       </div>
       {dateError && <p role="alert" className="text-sm text-red-700">{dateError}</p>}
       {optionError && <div role="alert" className="space-y-2 text-sm text-red-700"><p>No se pudieron cargar algunas opciones de los filtros.</p><Button type="button" variant="outline" onClick={() => { void suppliers.refetch(); }}>Reintentar filtros</Button></div>}
-      <div className="flex flex-wrap gap-2"><Button type="submit">Aplicar filtros</Button><Button type="button" variant="outline" onClick={() => { setSelectedProduct(null); setSelectedUser(null); setDraft(emptyFilters); applyFilters(emptyFilters); setDateError(""); }}>Limpiar filtros</Button></div>
+      {canClear && <div className="flex flex-wrap gap-2">{draftChanged && <Button type="submit">Aplicar filtros</Button>}<Button type="button" variant="outline" onClick={() => { keepFocus(); setSelectedProduct(null); setSelectedUser(null); setDraft(emptyFilters); applyFilters(emptyFilters); setDateError(""); }}>Limpiar filtros</Button></div>}
     </form>
     {activeFilters.length > 0 && <div role="group" aria-label="Filtros activos" className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
       <span>Mostrando solo</span>
@@ -136,19 +142,19 @@ export default function Solicitudes() {
         className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-[hsl(var(--border))] bg-white px-3 py-1 text-xs text-gray-700 transition-colors hover:bg-gray-50 pointer-coarse:min-h-11">
         <span className="truncate">{filterLabels[key]}: {filterValue(key, filters[key])}</span><X size={12} aria-hidden="true" className="shrink-0" /></button>)}
     </div>}
-    <DataTable rows={query.data?.data ?? []} rowKey={r => r.id} refreshing={query.isPlaceholderData} loading={query.isLoading || nothingPending || (query.isPlaceholderData && query.data?.data.length === 0)} error={query.error} onRetry={() => void query.refetch()}
+    <DataTable rows={rows} rowKey={r => r.id} refreshing={query.isPlaceholderData} loading={query.isLoading || nothingPending || (query.isPlaceholderData && query.data?.data.length === 0)} error={query.error} onRetry={() => void query.refetch()}
       empty={<EmptyState title="Sin solicitudes" description="No hay solicitudes para los filtros aplicados." />}
       pagination={{ mode: "server", page, pageSize: 20, total: query.data?.meta.total ?? 0, onPageChange: setPage }} columns={[
         { id: "numero", header: "Solicitud", priority: "primary", cell: r => r.referencia },
         { id: "tipo", header: "Tipo", priority: "secondary", cell: r => solicitudTipos[r.tipo] ?? r.tipo },
         { id: "estado", header: "Estado", priority: "secondary", cell: r => <div className="flex flex-wrap gap-1"><StatusChip {...solicitudEstado(r.estado)} />{r.autoaprobada && <StatusChip variant="warning" label="Autoaprobada" />}</div> },
         { id: "solicitante", header: "Solicitante", priority: "detail", cell: r => r.solicitanteNombre ?? r.solicitanteId },
-        { id: "proveedor", header: "Proveedor / factura", priority: "secondary", cell: r => <><p>{r.proveedorId ? supplierName(r.proveedorId) : "—"}</p><p>{r.numeroFactura ?? "—"}</p></> },
+        ...(rows.some(r => r.proveedorId || r.numeroFactura) ? [{ id: "proveedor", header: "Proveedor / factura", priority: "secondary" as const, cell: (r: SolicitudHeader) => <><p>{r.proveedorId ? supplierName(r.proveedorId) : "—"}</p><p>{r.numeroFactura ?? "—"}</p></> }] : []),
         { id: "unidades", header: "Unidades", priority: "secondary", cell: r => r.totalUnidades },
         { id: "costo", header: "Costo total", priority: "detail", cell: r => r.totalCosto === null ? "—" : currency(r.totalCosto) },
         { id: "creada", header: "Creada", priority: "secondary", cell: r => <DateCell iso={r.createdAt} /> },
-        { id: "resuelta", header: "Resuelta", priority: "detail", cell: r => r.fechaResolucion ? <DateCell iso={r.fechaResolucion} /> : "—" },
-        ...(query.data?.data.some(r => r.estado === "DEVUELTA") ? [{ id: "correccion", header: "Corrección", priority: "detail" as const, cell: (r: SolicitudHeader) => r.estado === "DEVUELTA" ? <p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">{r.comentarioDevolucion}</p> : "—" }] : []),
+        ...(rows.some(r => r.fechaResolucion) ? [{ id: "resuelta", header: "Resuelta", priority: "detail" as const, cell: (r: SolicitudHeader) => r.fechaResolucion ? <DateCell iso={r.fechaResolucion} /> : "—" }] : []),
+        ...(rows.some(r => r.estado === "DEVUELTA") ? [{ id: "correccion", header: "Corrección", priority: "detail" as const, cell: (r: SolicitudHeader) => r.estado === "DEVUELTA" ? <p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">{r.comentarioDevolucion}</p> : "—" }] : []),
         { id: "acciones", header: "Acciones", priority: "secondary", cell: r => <div className="flex gap-2"><Button variant="ghost" size="sm" className="w-8 p-0" aria-label={`Revisar ${r.referencia}`} onClick={event => { detailTrigger.current = event.currentTarget; openDetail(r.id); }}><Eye size={18} aria-hidden="true" /></Button><RequestActions request={r} /></div> },
       ]} />
     {detail.item && <SolicitudDrawer key={detail.key} open={detail.open} id={detail.item} onClose={() => { setSearchParams(current => { const next = new URLSearchParams(current); next.delete("id"); return next; }, { preventScrollReset: true }); setTimeout(() => detailTrigger.current?.focus(), DIALOG_EXIT_MS); }} supplierName={supplierName} authorName={authorName} />}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 import { IngressWizardDialog } from "./IngressWizardDialog";
@@ -24,12 +24,14 @@ const form = () => screen.getByRole("region", {name:/^(Agregar|Editar) línea$/}
 const table = () => screen.getByRole("region", {name:"Líneas de la factura"});
 const save = () => fireEvent.click(within(form()).getByRole("button", {name:/^(Agregar|Guardar) línea$/}));
 async function pickProduct() {
-  fireEvent.focus(screen.getByRole("combobox", {name:"Producto"}));
+  fireEvent.click(screen.getByRole("combobox", {name:"Producto"}));
   fireEvent.click(await screen.findByRole("option", {name:/Arroz/}));
+  // Choosing a product moves focus on the next tick.
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
 }
 async function openCreate() {
   const picker = screen.getByRole("combobox", {name:"Producto"});
-  fireEvent.focus(picker);
+  fireEvent.click(picker);
   fireEvent.change(picker, {target:{value:"Nuevo"}});
   expect(await screen.findByText("¿No encuentras el producto?")).toBeVisible();
   fireEvent.click(screen.getByRole("button", {name:"Crear nuevo producto"}));
@@ -114,17 +116,38 @@ describe("ingress invoice", () => {
     await addLine("1");
     const confirm = screen.getByRole("button", {name:"Confirmar ingreso"});
     expect(confirm).toBeEnabled();
+    await pickProduct();
     fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"9"}});
     expect(confirm).toBeDisabled();
     expect(screen.getByText("Termina o limpia la línea en curso para continuar.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name:"Limpiar línea"}));
     expect(confirm).toBeEnabled();
+    expect(screen.queryByLabelText(/Cantidad/)).not.toBeInTheDocument();
+    await pickProduct();
     expect(screen.getByLabelText(/Cantidad/)).toHaveValue("");
+  });
+
+  it("starts with the product only and reveals the rest as it is needed", async () => {
+    setup();
+    expect(screen.getByLabelText("N° Factura")).toBeInTheDocument();
+    for (const label of [/Cantidad/, /Unidades por/, "Fecha de vencimiento", "Descripción", "Costo total del lote (Q)"]) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name:"Agregar línea"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", {name:"Líneas de la factura"})).not.toBeInTheDocument();
+    await pickProduct();
+    expect(screen.getByLabelText("Fecha de vencimiento")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Descripción")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Agregar nota"}));
+    fireEvent.change(screen.getByLabelText("Descripción"), {target:{value:"Frágil"}});
+    fill("1");
+    save();
+    fireEvent.click(within(table()).getByRole("button", {name:"Editar"}));
+    expect(screen.getByLabelText("Descripción")).toHaveValue("Frágil");
   });
 
   it("creates a product inline, keeps the line in progress and submits it", async () => {
     setup();
     await addLine("1.10");
+    await pickProduct();
     fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"7"}});
     await openCreate();
     await inlineProduct();
@@ -204,13 +227,14 @@ it("continues past the first product page and sends server-side searches", async
   });
   setup();
   const picker = screen.getByRole("combobox", {name:"Producto"});
-  fireEvent.focus(picker);
+  fireEvent.click(picker);
   expect(await screen.findByText("20 de 21")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", {name:"Cargar más"}));
   fireEvent.click(await screen.findByRole("option", {name:/Arroz/}));
   expect(picker).toHaveValue("Arroz · A");
+  await waitFor(() => expect(screen.getByRole("heading", {name:"Agregar línea"})).toHaveFocus());
   expect(api.get).toHaveBeenCalledWith("/products?status=active&search=&page=2&perPage=20");
-  fireEvent.focus(picker);
+  fireEvent.click(picker);
   fireEvent.change(picker, {target:{value:"Arroz & sal"}});
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/products?status=active&search=Arroz%20%26%20sal&page=1&perPage=20"));
 });
@@ -267,7 +291,10 @@ it("closes an open product list with Escape without touching the invoice", async
   await addLine("1");
   const picker = screen.getByRole("combobox", {name:"Producto"});
   picker.focus();
+  expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  fireEvent.change(picker, {target:{value:"Arr"}});
   await screen.findByRole("option", {name:/Arroz/});
+  expect(picker).toHaveValue("Arr");
   fireEvent.keyDown(picker, {key:"Escape"});
   await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
   expect(screen.queryByRole("dialog", {name:"¿Descartar la factura?"})).not.toBeInTheDocument();

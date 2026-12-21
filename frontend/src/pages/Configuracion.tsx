@@ -773,19 +773,8 @@ export default function Configuracion() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold text-gray-800">Configuración</h1>
-        <p className="text-xs text-gray-500 mt-0.5">Administra alertas, autorizaciones, categorías y proveedores</p>
+        <p className="text-xs text-gray-500 mt-0.5">Administra alertas, autorizaciones, categorías, proveedores y zona horaria</p>
       </div>
-
-      {config && <Section icon={Globe} title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
-        <div className="px-5 py-4"><div className="max-w-sm">
-          <Select required label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
-            onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
-            className="max-w-full sm:max-w-sm" options={[
-              ...TIME_ZONES.map(value => ({ value, label: value })),
-              ...(config.zonaHoraria && !TIME_ZONES.includes(config.zonaHoraria) ? [{ value: config.zonaHoraria, label: config.zonaHoraria }] : []),
-            ]} />
-        </div></div>
-      </Section>}
 
       <Tabs.Root value={tab} onValueChange={setTab}>
         <div className="bg-white rounded-card shadow-sm border border-[hsl(var(--border))] mb-5">
@@ -801,6 +790,9 @@ export default function Configuracion() {
             </Tabs.Trigger>
             <Tabs.Trigger value="proveedores" className={TAB_TRIGGER}>
               Proveedores
+            </Tabs.Trigger>
+            <Tabs.Trigger value="regional" className={TAB_TRIGGER}>
+              Regional
             </Tabs.Trigger>
           <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>
 
@@ -826,6 +818,19 @@ export default function Configuracion() {
 
           <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
             <ProveedoresSection />
+          </Tabs.Content>
+
+          <Tabs.Content value="regional" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+            {config && <Section icon={Globe} title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
+              <div className="px-5 py-4"><div className="max-w-sm">
+                <Select required label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
+                  onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
+                  className="max-w-full sm:max-w-sm" options={[
+                    ...TIME_ZONES.map(value => ({ value, label: value })),
+                    ...(config.zonaHoraria && !TIME_ZONES.includes(config.zonaHoraria) ? [{ value: config.zonaHoraria, label: config.zonaHoraria }] : []),
+                  ]} />
+              </div></div>
+            </Section>}
           </Tabs.Content>
         </div>
       </Tabs.Root>

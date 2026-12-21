@@ -11,6 +11,8 @@ import { StatusChip } from "@/components/ui/StatusChip";
 import { Modal, ModalBody, ModalHeader, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { ActionMenu } from "@/components/ui/ActionMenu";
+import { DateCell } from "@/components/ui/DateCell";
 import { toast } from "@/components/ui/Toast";
 import { useAuthStore } from "@/stores/authStore";
 
@@ -48,7 +50,12 @@ export function LotPanel({ product, onClose, open = true }: { open?: boolean; pr
     },
     onError: e => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo actualizar el lote"),
   });
-  const renderActions = (l: Lot) => <div className="flex flex-wrap gap-3">{admin && <Button type="button" variant="ghost" size="sm" onClick={() => { setAdjusting(null); setEditing(l); }}>Editar lote</Button>}<Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: false }); }}>Ajustar</Button>{l.estadoLote === "VENCIDO" && l.cantidadActual > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setAdjusting({ lot: l, writeOff: true }); }}>Dar de baja</Button>}</div>;
+  const lotActions = (l: Lot) => [
+    ...(admin ? [{ label: "Editar lote", onSelect: () => { setAdjusting(null); setEditing(l); } }] : []),
+    { label: "Ajustar", onSelect: () => { setEditing(null); setAdjusting({ lot: l, writeOff: false }); } },
+    ...(l.estadoLote === "VENCIDO" && l.cantidadActual > 0 ? [{ label: "Dar de baja", destructive: true, onSelect: () => { setEditing(null); setAdjusting({ lot: l, writeOff: true }); } }] : []),
+  ];
+  const renderActions = (l: Lot) => <div className="flex flex-wrap gap-3">{lotActions(l).map(action => <Button key={action.label} type="button" variant="ghost" size="sm" onClick={action.onSelect}>{action.label}</Button>)}</div>;
   return <Modal open={open} onClose={onClose}>
     <ModalHeader><ModalTitle>Lotes de {product.nombre}</ModalTitle><ModalDescription>Historial y estado de los lotes del producto.</ModalDescription></ModalHeader>
     <ModalBody>
@@ -72,16 +79,13 @@ export function LotPanel({ product, onClose, open = true }: { open?: boolean; pr
           </dl>
         </details>
       </div>} rows={query.data?.data ?? []} rowKey={l => l.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} empty={<EmptyState title="Sin lotes" />} columns={[
-        { id: "supplier", priority: "primary", header: "Proveedor", cell: l => l.proveedorNombre ?? "—" },
-        { id: "invoice", header: "Factura", cell: l => l.numeroFactura ?? "—" },
-        { id: "entry", header: "Ingreso", cell: l => formatDateTime(l.fechaIngreso) },
+        { id: "supplier", priority: "primary", header: "Proveedor / factura", cell: l => <><p>{l.proveedorNombre ?? "Sin proveedor"}</p>{l.numeroFactura && <p className="text-gray-600">Fact. {l.numeroFactura}</p>}{l.descripcion && <p className="max-w-80 break-words text-xs text-gray-600">{l.descripcion}</p>}</> },
+        { id: "entry", header: "Ingreso", cell: l => <DateCell iso={l.fechaIngreso} /> },
         { id: "expiry", priority: "secondary", header: "Vencimiento", cell: l => l.fechaVencimiento ? formatDate(`${l.fechaVencimiento}T12:00:00`) : "Sin vencimiento" },
-        { id: "initial", header: "Cantidad inicial", cell: l => l.cantidadInicial },
-        { id: "current", priority: "secondary", header: "Cantidad actual", cell: l => l.cantidadActual },
+        { id: "current", priority: "secondary", header: "Quedan", cell: l => <>{l.cantidadActual} <span className="text-gray-600">de {l.cantidadInicial}</span></> },
         { id: "cost", header: "Costo unitario", cell: l => currency(l.costoUnitario) },
-        { id: "description", header: "Descripción", cell: l => l.descripcion ?? "—" },
         { id: "state", priority: "secondary", header: "Estado", cell: l => <StatusChip {...states[l.estadoLote]} /> },
-        ...(writer ? [{ id: "edit", priority: "secondary" as const, header: "Acciones", cell: renderActions }] : []),
+        ...(writer ? [{ id: "edit", priority: "secondary" as const, header: "", cell: (l: Lot) => <ActionMenu label={`Acciones del lote ${l.numeroFactura ?? l.id.slice(0, 8)}`} items={lotActions(l)} /> }] : []),
       ]} />
     </ModalBody>
       {writer && adjustment.item && <AdjustmentForm key={`adjustment-${adjustment.key}`} open={adjustment.open} lot={adjustment.item.lot} writeOff={adjustment.item.writeOff} onClose={() => setAdjusting(null)} />}

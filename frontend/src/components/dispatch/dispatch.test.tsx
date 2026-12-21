@@ -55,7 +55,7 @@ it("deletes reservations before creating a replacement on Vaciar", async () => {
 it("resets presentation and quantity when switching products", async () => {
   const product = { id: "p", nombre: "Uno", codigo: "1", stockActual: 100, unidadBase: "unidad", costoPromedioPonderado: "0.1" };
   const view = render(<ProductDispatchDialog product={product} cartId="cart" onClose={() => {}} />, { wrapper });
-  await screen.findByText(/100 uds disponibles/);
+  await screen.findByRole("button", { name: /^Ver lotes/ });
   fireEvent.click(screen.getByText("Caja (según lote)"));
   fireEvent.change(screen.getByRole("textbox", { name: "Cantidad" }), { target: { value: "3" } });
   view.rerender(<ProductDispatchDialog product={{ ...product, id: "p2", nombre: "Dos" }} cartId="cart" onClose={() => {}} />);
@@ -124,7 +124,7 @@ it("sends a manual two-lot selection in base units and warns about skipped FEFO"
   ] };
   vi.mocked(api.post).mockResolvedValue({ data: manual });
   render(<ProductDispatchDialog product={{ id: "p", nombre: "Producto", codigo: "1", stockActual: 180, unidadBase: "unidad", costoPromedioPonderado: "0.1" }} cartId="cart" onClose={() => {}} />, { wrapper });
-  await screen.findByText(/100 uds disponibles/);
+  await screen.findByRole("button", { name: /^Ver lotes/ });
   expect(screen.getByRole("radiogroup", { name: "FEFO" })).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "Automático" })).toHaveAttribute("aria-checked", "true");
   fireEvent.click(screen.getByRole("button", { name: "¿Qué es FEFO?" }));
@@ -163,7 +163,7 @@ it("scrolls cart cards, destination and observations together while keeping tota
 it("uses coarse-pointer stepper targets and phone-size numeric inputs", async () => {
   const product = {id:"p", nombre:"Uno", codigo:"1", stockActual:100, unidadBase:"unidad", costoPromedioPonderado:"0.1"};
   render(<ProductDispatchDialog product={product} cartId="cart" onClose={vi.fn()} />, {wrapper});
-  await screen.findByText(/100 uds disponibles/);
+  await screen.findByRole("button", { name: /^Ver lotes/ });
   expect(screen.getByRole("textbox", { name: "Cantidad" })).toHaveAttribute("inputmode", "numeric");
   expect(screen.getByRole("textbox", { name: "Cantidad" })).toHaveClass("text-base", "md:text-sm", "pointer-coarse:min-h-11");
   for (const name of ["−", "+"]) expect(screen.getByRole("button", {name})).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:min-w-11");
@@ -172,7 +172,7 @@ it("uses coarse-pointer stepper targets and phone-size numeric inputs", async ()
 
 it("allows empty and invalid quantities without adding until corrected", async () => {
   render(<ProductDispatchDialog product={{ id: "p", nombre: "Producto", codigo: "1", stockActual: 100, unidadBase: "unidad", costoPromedioPonderado: "0.1" }} cartId="cart" onClose={vi.fn()} />, { wrapper });
-  await screen.findByText(/100 uds disponibles/);
+  await screen.findByRole("button", { name: /^Ver lotes/ });
   const quantity = screen.getByRole("textbox", { name: "Cantidad" });
   const submit = screen.getByRole("button", { name: "Agregar al carrito" });
   for (const value of ["", "0", "-1", "1.5", "101"]) {
@@ -273,4 +273,14 @@ it("hands checkout focus to an accessible confirmation after the drawer exits", 
     await waitFor(() => expect(later).toHaveFocus());
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("shows the lots on demand and the box option only when a lot has boxes", async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: [{ id: "lot", unidadesPorCaja: 1, cantidadActual: 100, fechaVencimiento: null, costoUnitario: "0.1" }] });
+  render(<ProductDispatchDialog product={{ id: "single", nombre: "Uno", codigo: "1", stockActual: 100, unidadBase: "unidad", costoPromedioPonderado: "0.1" }} cartId="cart" onClose={vi.fn()} />, { wrapper });
+  const toggle = await screen.findByRole("button", { name: "Ver lotes (1)" });
+  expect(screen.queryByText("Caja (según lote)")).not.toBeInTheDocument();
+  expect(screen.queryByText(/uds disponibles/)).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(screen.getByText(/100 uds disponibles/)).toBeInTheDocument();
 });

@@ -1,5 +1,6 @@
 import { useDialogPresence } from "@/lib/useDialogPresence";
 import { useAuthStore } from "@/stores/authStore";
+import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Button } from "@/components/ui/Button";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useState } from "react";
@@ -7,7 +8,7 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tansta
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { UserPlus, Pencil, UserX } from "lucide-react";
+import { KeyRound, UserPlus, Pencil, UserX } from "lucide-react";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Select } from "@/components/ui/Select";
@@ -180,11 +181,11 @@ export default function Usuarios() {
           { id: "email", header: "Email", priority: "detail", cell: (u) => u.email },
           { id: "rol", header: "Rol", priority: "secondary", cell: (u) => <RolChip rol={u.rol} /> },
           { id: "estado", header: "Estado", priority: "secondary", cell: (u) => u.activo ? "Activo" : "Inactivo" },
-          { id: "acciones", header: "Acciones", priority: "secondary", cell: (u) => <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" title="Editar" aria-label={`Editar ${u.nombre}`} onClick={() => openEdit(u)}><Pencil size={14} /></Button>
-            <Button variant="outline" size="sm" aria-label={`Restablecer contraseña de ${u.nombre}`} onClick={() => { passwordForm.reset(); setResetting(u); }}>Restablecer contraseña</Button>
-            {u.activo && <Button variant="outline" loading={deactivateMut.isPending} size="sm" title="Desactivar" aria-label={`Desactivar ${u.nombre}`} disabled={deactivateMut.isPending} onClick={() => setConfirming({ user: u })}><UserX size={14} /></Button>}
-          </div> },
+          { id: "acciones", header: "Acciones", priority: "secondary", cell: (u) => <ActionMenu label={`Acciones de ${u.nombre}`} items={[
+            { label: "Editar", icon: <Pencil size={14} />, onSelect: () => openEdit(u) },
+            { label: "Restablecer contraseña", icon: <KeyRound size={14} />, onSelect: () => { passwordForm.reset(); setResetting(u); } },
+            ...(u.activo ? [{ label: "Desactivar", icon: <UserX size={14} />, destructive: true, disabled: deactivateMut.isPending, onSelect: () => setConfirming({ user: u }) }] : []),
+          ]} /> },
         ]}
       />
 

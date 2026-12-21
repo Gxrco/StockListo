@@ -62,6 +62,7 @@ function LineForm({ initial, editing, full, focusOnMount, onSave, onDiscard, onD
   const [draft, setDraft] = useState(initial);
   const [creating, setCreating] = useState(false);
   const [costError, setCostError] = useState("");
+  const [note, setNote] = useState(!!initial.descripcion);
   const section = useRef<HTMLElement>(null);
   const set = (patch: Partial<LineDraft>) => setDraft(current => ({ ...current, ...patch }));
   const focusField = (selector: string) => {
@@ -93,17 +94,17 @@ function LineForm({ initial, editing, full, focusOnMount, onSave, onDiscard, onD
         onSave({ ...draft, producto, cantidadCajas, unidadesPorCaja });
       }}>
       <SearchSelect
-        required label="Producto" placeholder="Nombre o código del producto..." fetchPage={fetchProducts}
-        getKey={productKey} getLabel={productLabel} value={draft.producto} onChange={producto => set({ producto })}
+        openOnFocus={false} required label="Producto" placeholder="Nombre o código del producto..." fetchPage={fetchProducts}
+        getKey={productKey} getLabel={productLabel} value={draft.producto} onChange={producto => { set({ producto }); if (producto) setTimeout(() => focusField('input[inputmode="numeric"]'), 0); }}
         emptyContent={<div className="space-y-2"><p>¿No encuentras el producto?</p><Button type="button" variant="outline" onClick={() => setCreating(true)}>Crear nuevo producto</Button></div>}
         renderOption={p => <><p>{p.nombre}</p><p className="text-xs text-gray-500">{p.codigo} · {p.categoria?.nombre ?? "Sin categoría"} · Stock: {p.stockActual ?? "—"}</p></>} />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {draft.producto && <div className="space-y-4 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <NumberField label={`Cantidad (${box ? "cajas" : "cajas / unidades"})`} required min={1} placeholder="10"
           value={draft.cantidadCajas} onValueChange={cantidadCajas => set({ cantidadCajas })} />
         <NumberField label={`Unidades por ${box ? "caja" : "presentación"}`} required min={1} hint="1 si se ingresa por unidad"
           value={draft.unidadesPorCaja} onValueChange={unidadesPorCaja => set({ unidadesPorCaja })} />
         <Input label="Fecha de vencimiento" type="date" className="w-full" value={draft.fechaVencimiento} onChange={e => set({ fechaVencimiento: e.target.value })} />
-        <Input label="Descripción" maxLength={255} placeholder="Notas del lote..." value={draft.descripcion} onChange={e => set({ descripcion: e.target.value })} />
       </div>
       <div className="flex flex-wrap items-end gap-4">
         <SegmentedControl aria-label="Cómo ingresar el costo" value={draft.costMode} onChange={mode => { set({ costMode: mode as CostMode }); setCostError(""); }}
@@ -115,11 +116,14 @@ function LineForm({ initial, editing, full, focusOnMount, onSave, onDiscard, onD
         </div>
         {preview && <p role="status" className="py-2 text-sm text-gray-600">{units} {units === 1 ? "unidad" : "unidades"} · {currency(preview.unitario)} c/u · <strong className="text-[hsl(var(--primary))]">{currency(preview.total)}</strong></p>}
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      {note && <Input label="Descripción" maxLength={255} placeholder="Notas del lote..." value={draft.descripcion} onChange={e => set({ descripcion: e.target.value })} />}
+      </div>}
+      {(draft.producto || dirty) && <div className="flex flex-wrap items-center justify-end gap-3">
+        {draft.producto && !note && <Button type="button" variant="ghost" className="mr-auto" onClick={() => { setNote(true); setTimeout(() => section.current?.querySelector<HTMLElement>('input[maxlength="255"]')?.focus(), 0); }}>Agregar nota</Button>}
         {full && !editing && <p className="text-sm text-gray-600">Una factura admite hasta {MAX_LINES} líneas.</p>}
         {dirty && <Button type="button" variant="ghost" onClick={onDiscard}>{editing ? "Cancelar edición" : "Limpiar línea"}</Button>}
-        <Button type="submit" disabled={full && !editing}>{editing ? "Guardar línea" : "Agregar línea"}</Button>
-      </div>
+        {draft.producto && <Button type="submit" disabled={full && !editing}>{editing ? "Guardar línea" : "Agregar línea"}</Button>}
+      </div>}
     </form>}
   </section>;
 }
@@ -262,9 +266,9 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
         <LineForm key={form.key} initial={form.initial} editing={form.editing !== null} full={lines.length >= MAX_LINES} focusOnMount={form.focus}
           onSave={saveLine} onDiscard={() => openForm(emptyLine(form.initial.costMode))} onDirtyChange={setLineDirty} />
 
-        <section aria-label="Líneas de la factura" className="space-y-3">
+        {lines.length > 0 && <section aria-label="Líneas de la factura" className="space-y-3">
           <h2 className="text-base font-semibold text-gray-800">Líneas de la factura ({lines.length})</h2>
-          <DataTable rowKey={l => l.key} rows={lines} empty={<p className="px-5 py-8 text-center text-sm text-gray-600">Aún no hay líneas. Agrega el primer producto arriba.</p>} columns={[
+          <DataTable rowKey={l => l.key} rows={lines} columns={[
             {id:"producto", priority:"primary", header:"Producto", cell:l => l.producto.nombre},
             {id:"unidades", priority:"secondary", header:"Unidades", cell:l => lineUnits(l)},
             {id:"presentacion", priority:"secondary", header:"Presentación", cell:l => `${l.cantidadCajas} × ${l.unidadesPorCaja} u./caja`},
@@ -276,7 +280,7 @@ export function IngressWizardDialog({ open = true, onClose, correction }: Props)
               <Button variant="outline" size="sm" className="text-[hsl(var(--error))]" disabled={mutation.isPending} onClick={() => setLines(old => old.filter(item => item !== l))}>Quitar</Button>
             </div>},
           ]} />
-        </section>
+        </section>}
         {correction && <Input label="Comentario de la corrección" maxLength={500} value={comentario} onChange={e => setComentario(e.target.value)} />}
       </ModalBody>
       <ModalFooter>

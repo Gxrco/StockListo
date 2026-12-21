@@ -116,6 +116,7 @@ export default function Kardex() {
           {product.error && <p role="alert">{product.error instanceof ApiError ? product.error.problem.detail : "No se pudo cargar el producto seleccionado."}</p>}
         </div>
 
+        {productId && <>
         <div>
           <Input label="Desde" type="date" value={from} onChange={(e) => update({ from: e.target.value })} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
@@ -128,13 +129,14 @@ export default function Kardex() {
             <X size={14}/>
             Limpiar
           </button>)}
+        </>}
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={rows} rowKey={r => r.id} refreshing={isPlaceholderData} loading={!!productId && isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[...ledgerColumns.filter(column => columns.includes(column.id)), descriptionColumn]}/>
+      {!productId ? <EmptyState title="Selecciona un producto para ver su kardex" /> : <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
+        <DataTable rows={rows} rowKey={r => r.id} refreshing={isPlaceholderData} loading={isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title="Sin movimientos en el rango seleccionado"/>} columns={[...ledgerColumns.filter(column => columns.includes(column.id)), descriptionColumn]}/>
         {isFetchNextPageError && <p role="alert" className="p-4 text-sm text-red-600">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar más movimientos."}</p>}
         {hasNextPage && <div className="p-4"><button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-2 border rounded-btn text-sm disabled:opacity-50">{isFetchingNextPage ? "Cargando…" : isFetchNextPageError ? "Reintentar cargar más" : "Cargar más"}</button></div>}
-      </div>
+      </div>}
     </div>);
 }

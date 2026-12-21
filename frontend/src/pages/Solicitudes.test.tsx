@@ -262,8 +262,9 @@ it("keeps advanced filters applied in Básico and shows invoice fields only for 
   fireEvent.change(screen.getByLabelText("Factura"), { target: { value: "F-33" } });
   fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?numeroFactura=F-33&page=1&limit=20"));
+  expect(screen.queryByRole("button", { name: "Aplicar filtros" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Básico" }));
-  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   expect(screen.queryByLabelText("Factura")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
   expect(screen.getByLabelText("Factura")).toHaveValue("F-33");
