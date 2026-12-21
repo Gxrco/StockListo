@@ -651,6 +651,13 @@ openOnFocus={false}>` keeps the list closed until a click, typing or an arrow ke
 observaciones, totals and checkout always visible on the right; below that, one scroll with a pinned
 footer. Each line opens a lot table (lote, vencimiento, cantidad, costo) — never a sentence.
 
+**Alertas is an inbox.** "Todas" asks for `status=unread` (tab "Pendientes"): a read stock or expiry
+alert leaves it and stays, still active, under Stock or Vencimientos, where "Solo no leídas" lives.
+Pending requests are never marked as read, so "Todas" always shows them.
+
+**Row actions are visible buttons.** Dispatch notes offer "Ver nota" and, when linked, "Ver solicitud";
+Solicitudes offers "Revisar". Use `<ButtonLink>` when a button navigates, not an underlined link.
+
 **URL state and policy hints.** Inventario (`q`, `estado`, `pagina`, `lotes=<productId>` opens its
 lots), Kardex (`/kardex/:id?from&to`), Despachos and Reportes (`reporte`) keep their filters in the
 URL through `lib/useUrlFilters`. Solicitudes starts an ADMIN on "Pendiente" when any exist and shows
