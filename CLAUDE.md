@@ -652,6 +652,12 @@ openOnFocus={false}>` keeps the list closed until a click, typing or an arrow ke
 observaciones, totals and checkout always visible on the right; below that, one scroll with a pinned
 footer. Each line opens a lot table (lote, vencimiento, cantidad, costo) — never a sentence.
 
+**One chip.** Every status, type or role label is a `<StatusChip>`; `ui/StatusChip.tsx` owns the
+colours and the helpers (`stockStatusChip`, `activoChip`, `tipoMovimientoChip`, `rolChip`,
+`autoaprobadaChip`). Green = fine/done, amber = needs attention, red = blocked/missing, grey =
+closed/inactive; blue and violet only tell kinds apart. `dialogConventions.test.ts` rejects
+hand-written tinted pills outside `components/ui`.
+
 **Alertas is an inbox.** "Todas" asks for `status=unread` (tab "Pendientes"): a read stock or expiry
 alert leaves it and stays, still active, under Stock or Vencimientos, where "Solo no leídas" lives.
 Pending requests are never marked as read, so "Todas" always shows them.
