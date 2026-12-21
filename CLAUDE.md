@@ -641,7 +641,7 @@ the guards), an inactive account is logged out.
 **Show things when they are needed.** A screen opens with only what the next step requires; the rest
 appears on demand and nothing becomes unreachable. Ingress opens on the invoice and its products;
 "Agregar producto" shows only the picker, then the line fields once a product is chosen, the note
-behind "Agregar nota". Kardex shows only the product picker until one is chosen. The dispatch
+behind "Agregar nota"; "Ayuda" switches that quick form to a guided layout (same mounted fields). Kardex shows only the product picker until one is chosen. The dispatch
 dialog lists lots on "Ver lotes" or in Manual, and offers boxes only when a lot has them. The request
 panel omits empty fields and the history of a single version; Solicitudes omits columns with no data
 and filter buttons with nothing to apply or clear. Row actions go in `<ActionMenu>`, which runs the
