@@ -13,7 +13,8 @@ import { useAlertStore } from "@/stores/alertStore";
 import { formatDateTime } from "@/lib/formatters";
 import { Link, useNavigate } from "react-router-dom";
 
-import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
+import { StatusChip, autoaprobadaChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
+import { solicitudEstado } from "@/components/solicitudes/types";
 
 type Alert = {
   id: string; tipo: string; estado: string; severidad: string; archivada: boolean;
@@ -43,50 +44,11 @@ function SeverityIcon({ severidad }: { severidad: string }) {
   return <CheckCircle size={15} className="text-green-500 shrink-0 mt-0.5" />;
 }
 
-function TipoChip({ tipo }: { tipo: string }) {
-  if (tipo === "AUTOAPROBACION") return <StatusChip variant="selfApproval" label="Autoaprobación" />;
-  if (["AJUSTE", "DEVOLUCION", "AJUSTE_PENDIENTE"].includes(tipo)) return tipoMovimientoChip(tipo);
-  const styles: Record<string, string> = {
-    STOCK_MINIMO: "bg-orange-50 text-orange-700",
-    VENCIMIENTO: "bg-red-50 text-red-600",
-    INGRESO_PENDIENTE: "bg-green-100 text-green-800",
-    DESPACHO_PENDIENTE: "bg-sky-100 text-sky-800",
-  };
-  const labels: Record<string, string> = {
-    STOCK_MINIMO: "Stock mínimo",
-    VENCIMIENTO: "Vencimiento",
-    INGRESO_PENDIENTE: "Ingreso pendiente",
-    DESPACHO_PENDIENTE: "Despacho pendiente",
-  };
-  return (
-    <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${styles[tipo] ?? "bg-gray-100 text-gray-500"}`}>
-      {labels[tipo] ?? tipo}
-    </span>
-  );
-}
-
-function EstadoChip({ estado }: { estado: string }) {
-  const styles: Record<string, string> = {
-    PENDIENTE: "bg-gray-100 text-gray-500",
-    APROBADA: "bg-green-100 text-green-700",
-    RECHAZADA: "bg-red-100 text-red-700",
-    DEVUELTA: "bg-amber-100 text-amber-900",
-    RESUELTA: "bg-gray-100 text-gray-500",
-  };
-  const labels: Record<string, string> = {
-    PENDIENTE: "Pendiente",
-    APROBADA: "Aprobada",
-    RECHAZADA: "Rechazada",
-    DEVUELTA: "Devuelta para corrección",
-    RESUELTA: "Resuelta",
-    CANCELADA: "Cancelada",
-    VENCIDA: "Vencida",
-  };
-  return (
-    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${styles[estado] ?? "bg-gray-100 text-gray-500"}`}>
-      {labels[estado] ?? estado}
-    </span>
-  );
+function tipoChip(tipo: string) {
+  if (tipo === "AUTOAPROBACION") return <StatusChip variant="warning" label="Autoaprobación" />;
+  if (tipo === "STOCK_MINIMO") return <StatusChip variant="warning" label="Bajo stock" />;
+  if (tipo === "VENCIMIENTO") return <StatusChip variant="warning" label="Vencimiento" />;
+  return tipoMovimientoChip(tipo);
 }
 
 // A request can carry dozens of products: summarise it and leave the lines to the review panel.
@@ -115,8 +77,8 @@ function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
           <p className={`text-sm ${read ? "text-gray-600" : "font-medium text-gray-800"}`}>
             {isAuth ? a.solicitudReferencia ?? "Solicitud" : a.productoNombre ?? "Sistema"}
           </p>
-          <TipoChip tipo={a.tipo} />
-          {a.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}
+          {tipoChip(a.tipo)}
+          {a.autoaprobada && autoaprobadaChip()}
           {a.solicitanteNombre && (
             <span className="text-[10px] text-gray-400">por {a.solicitanteNombre}</span>
           )}
@@ -131,7 +93,7 @@ function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
       <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:max-w-full">
         {isAuth && a.solicitudId && <Button variant="outline" size="sm" onClick={() => navigate(`/solicitudes?id=${a.solicitudId}`)}>Revisar solicitud</Button>}
         {productPath && !isArchived && <Link to={productPath} className="inline-flex h-8 items-center rounded-btn border border-[hsl(var(--border))] bg-white px-3 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 pointer-coarse:min-h-11">{a.tipo === "VENCIMIENTO" ? "Ver lotes" : "Ver producto"}</Link>}
-        {isArchived ? <EstadoChip estado={a.estado} /> : !isAuth && !a.leida && onMarkRead ? (
+        {isArchived ? <StatusChip {...(a.estado === "RESUELTA" ? { variant: "neutral" as const, label: "Resuelta" } : solicitudEstado(a.estado))} /> : !isAuth && !a.leida && onMarkRead ? (
           <button onClick={onMarkRead} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] text-[hsl(var(--primary))] hover:underline">Marcar leída</button>
         ) : read ? <span className="text-[11px] text-gray-500">Leída</span> : null}
       </div>
@@ -303,9 +265,7 @@ export default function Alertas() {
             >
               {tipo ? "Activas" : "Pendientes"}
               {activeTotal !== undefined && (
-                <span className="ml-2 text-[10px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded-full font-medium">
-                  {activeTotal}
-                </span>
+                <StatusChip variant="neutral" label={String(activeTotal)} className="ml-2" />
               )}
             </Tabs.Trigger>
             <Tabs.Trigger
@@ -314,9 +274,7 @@ export default function Alertas() {
             >
               Archivadas
               {archivedTotal !== undefined && (
-                <span className="ml-2 text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full font-medium">
-                  {archivedTotal}
-                </span>
+                <StatusChip variant="neutral" label={String(archivedTotal)} className="ml-2" />
               )}
             </Tabs.Trigger>
           <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>

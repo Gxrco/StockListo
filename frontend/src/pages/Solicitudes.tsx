@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/Select";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, autoaprobadaChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 import { toast } from "@/components/ui/Toast";
 import { SolicitudDrawer } from "@/components/solicitudes/SolicitudDrawer";
 import { RequestActions } from "@/components/solicitudes/RequestActions";
@@ -146,8 +146,8 @@ export default function Solicitudes() {
       empty={<EmptyState title="Sin solicitudes" description="No hay solicitudes para los filtros aplicados." />}
       pagination={{ mode: "server", page, pageSize: 20, total: query.data?.meta.total ?? 0, onPageChange: setPage }} columns={[
         { id: "numero", header: "Solicitud", priority: "primary", cell: r => r.referencia },
-        { id: "tipo", header: "Tipo", priority: "secondary", cell: r => solicitudTipos[r.tipo] ?? r.tipo },
-        { id: "estado", header: "Estado", priority: "secondary", cell: r => <div className="flex flex-wrap gap-1"><StatusChip {...solicitudEstado(r.estado)} />{r.autoaprobada && <StatusChip variant="warning" label="Autoaprobada" />}</div> },
+        { id: "tipo", header: "Tipo", priority: "secondary", cell: r => tipoMovimientoChip(r.tipo) },
+        { id: "estado", header: "Estado", priority: "secondary", cell: r => <div className="flex flex-wrap gap-1"><StatusChip {...solicitudEstado(r.estado)} />{r.autoaprobada && autoaprobadaChip()}</div> },
         { id: "solicitante", header: "Solicitante", priority: "detail", cell: r => r.solicitanteNombre ?? r.solicitanteId },
         ...(rows.some(r => r.proveedorId || r.numeroFactura) ? [{ id: "proveedor", header: "Proveedor / factura", priority: "secondary" as const, cell: (r: SolicitudHeader) => <><p>{r.proveedorId ? supplierName(r.proveedorId) : "—"}</p><p>{r.numeroFactura ?? "—"}</p></> }] : []),
         { id: "unidades", header: "Unidades", priority: "secondary", cell: r => r.totalUnidades },

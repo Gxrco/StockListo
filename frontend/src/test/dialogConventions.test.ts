@@ -18,5 +18,12 @@ describe("dialog design system conventions", () => {
         expect(footer[1]).not.toMatch(/<button\b/);
       }
     });
+
+    it(`${path} takes its status chips from StatusChip`, () => {
+      // A tinted, fully rounded label written by hand drifts away from the other screens.
+      for (const [classes] of source.matchAll(/(["`])(?:(?!\1)[^\n])*rounded-full(?:(?!\1)[^\n])*\1/g)) {
+        expect(classes).not.toMatch(/(?<!hover:)bg-[a-z]+-(?:50|100)\b/);
+      }
+    });
   }
 });

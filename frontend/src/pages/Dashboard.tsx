@@ -322,10 +322,9 @@ const expiryColumns: DataTableColumn<ExpiryLot>[] = [
   { id: "cantidad", header: "Unidades", priority: "secondary", cell: r => r.cantidadActual },
   { id: "fecha", header: "Vencimiento", priority: "secondary", cell: r => expiryChip(r.fechaVencimiento) },
 ];
-const requestTypes: Record<string, string> = { INGRESO_PENDIENTE: "Ingreso", DESPACHO_PENDIENTE: "Despacho", AJUSTE_PENDIENTE: "Ajuste o devolución" };
 const requestColumns: DataTableColumn<RequestRow>[] = [
   { id: "fecha", header: "Fecha", priority: "primary", cell: r => formatDateTime(r.fecha) },
-  { id: "tipo", header: "Tipo", priority: "secondary", cell: r => requestTypes[r.tipo] ?? solicitudTipos[r.tipo] ?? r.tipo },
+  { id: "tipo", header: "Tipo", priority: "secondary", cell: r => tipoMovimientoChip(r.tipo) },
   { id: "detalle", header: "Detalle", priority: "secondary", cell: r => r.detalle },
   { id: "estado", header: "Estado", priority: "secondary", cell: r => <StatusChip {...solicitudEstado(r.estado)} /> },
 ];

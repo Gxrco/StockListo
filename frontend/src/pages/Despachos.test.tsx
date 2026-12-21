@@ -54,7 +54,7 @@ it("requires a destination and includes the trimmed header at checkout", async (
 
 it.each([
   ["EJECUTADO", null, "Ejecución directa (sin autorización requerida)", "Ejecutado", "bg-green-100"],
-  ["PENDIENTE", null, "Pendiente de autorización", "Pendiente", "bg-yellow-100"],
+  ["PENDIENTE", null, "Pendiente de autorización", "Pendiente", "bg-amber-100"],
   ["RECHAZADO", null, "Rechazado", "Rechazado", "bg-red-100"],
   ["RECHAZADO", "Luis", "Rechazado por Luis", "Rechazado", "bg-red-100"],
 ])("shows authorization wording for %s (%s)", async (estado, autorizo, wording, label, color) => {

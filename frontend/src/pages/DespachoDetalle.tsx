@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { DataTable } from "@/components/ui/DataTable";
 import { SidePanel } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, autoaprobadaChip } from "@/components/ui/StatusChip";
 import { despachoEstados, type DespachoHeader } from "./Despachos";
 
 interface DespachoLinea extends LotLabelData {
@@ -91,7 +91,7 @@ export default function DespachoDetalle() {
     <h1 className="text-xl font-bold">Nota de despacho #{note.numero}</h1>
     </div>
     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm [&_dd]:break-words">
-      <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</dd></div>
+      <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && autoaprobadaChip()}</dd></div>
       <div><dt>Fecha de solicitud</dt><dd>{formatDateTime(note.createdAt)}</dd></div>
       <div><dt>Solicitante</dt><dd>{note.solicitante}</dd></div>
       <div><dt>Autorizó</dt><dd>{authorizationText(note)}</dd></div>

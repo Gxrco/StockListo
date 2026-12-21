@@ -16,7 +16,7 @@ import { ArrowLeft, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { currency } from "@/lib/formatters";
 import { useUrlFilters } from "@/lib/useUrlFilters";
-import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
+import { autoaprobadaChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 export interface KardexMovement {
     autoaprobada: boolean; autorizador_nombre: string | null; usuario_nombre: string | null;
     id: string; fecha_movimiento: string; tipo: string; referencia: string | null; id_lote: string | null;
@@ -34,7 +34,7 @@ const ledgerColumns: (DataTableColumn<KardexMovement> & { id: KardexColumn })[] 
     { id: "referencia", header: "Referencia", priority: "detail", cell: r => <span className="[overflow-wrap:anywhere]" title={r.referencia ?? undefined}>{r.referencia && r.referencia.length > 20 ? `${r.referencia.slice(0, 8)}…` : r.referencia ?? "—"}</span> },
     { id: "lote", header: "Lote", priority: "detail", cell: r => <span title={r.id_lote ?? undefined}>{r.id_lote?.slice(0, 8) ?? "—"}</span> },
     { id: "usuario", header: "Usuario", priority: "detail", cell: r => r.usuario_nombre ?? "—" },
-    { id: "autorizo", header: "Autorizó", priority: "detail", cell: r => <div className="flex flex-wrap items-center gap-2">{r.autorizador_nombre ?? "—"}{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> },
+    { id: "autorizo", header: "Autorizó", priority: "detail", cell: r => <div className="flex flex-wrap items-center gap-2">{r.autorizador_nombre ?? "—"}{r.autoaprobada && autoaprobadaChip()}</div> },
     { id: "cantidad", header: "Cantidad", priority: "secondary", cell: r => r.cantidad > 0 ? `+${r.cantidad}` : r.cantidad },
     { id: "saldo", header: "Saldo", priority: "secondary", cell: r => r.saldo_calculado ?? r.saldo_post_movimiento },
     { id: "costo", header: "Costo unit.", priority: "detail", cell: r => r.costo_unitario != null ? currency(r.costo_unitario) : "—" },

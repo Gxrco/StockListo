@@ -68,7 +68,7 @@ export const solicitudTipos: Record<string, string> = {
 
 export const solicitudEstados = {
   PENDIENTE: { variant: "warning", label: "Pendiente" },
-  DEVUELTA: { variant: "selfApproval", label: "Devuelta para corrección" },
+  DEVUELTA: { variant: "warning", label: "Devuelta para corrección" },
   APROBADA: { variant: "success", label: "Aprobada" },
   RECHAZADA: { variant: "critical", label: "Rechazada" },
   CANCELADA: { variant: "neutral", label: "Cancelada" },

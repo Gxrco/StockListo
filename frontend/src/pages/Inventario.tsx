@@ -25,6 +25,7 @@ import { IngressWizardDialog } from "@/components/ingress/IngressWizardDialog";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useUrlFilters } from "@/lib/useUrlFilters";
 import { unidadOptions } from "@/lib/units";
+import { activoChip, stockStatusChip } from "@/components/ui/StatusChip";
 const STATUS_OPTIONS = [
     { value: "", label: "Todos" },
     { value: "active", label: "Activos" },
@@ -41,16 +42,6 @@ const productSchema = z.object({
     descripcion: z.string().optional(),
 });
 type ProductForm = z.infer<typeof productSchema>;
-function StatusChip({ stock, minimo }: {
-    stock: number;
-    minimo: number;
-}) {
-    if (stock === 0)
-        return <span className="bg-red-100 text-red-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Sin stock</span>;
-    if (stock <= minimo)
-        return <span className="bg-yellow-100 text-yellow-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Bajo stock</span>;
-    return <span className="bg-green-100 text-green-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Normal</span>;
-}
 export default function Inventario() {
     const rol = useAuthStore(state => state.user?.rol);
     const canWrite = rol === "ADMIN" || rol === "OPERATOR";
@@ -208,7 +199,7 @@ export default function Inventario() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable sort={sort} onSortChange={next => { setSort(next); update({ pagina: null }); }} refreshing={isPlaceholderData} rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: next => update({ pagina: next > 1 ? String(next) : null }) } : undefined} columns={[{ id: "codigo", sortable: true, header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "nombre", sortable: true, header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "stock", sortable: true, header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "costo", sortable: true, header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <ActionMenu label={`Acciones de ${p.nombre}`} items={[
+        <DataTable sort={sort} onSortChange={next => { setSort(next); update({ pagina: null }); }} refreshing={isPlaceholderData} rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: next => update({ pagina: next > 1 ? String(next) : null }) } : undefined} columns={[{ id: "codigo", sortable: true, header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "nombre", sortable: true, header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "stock", sortable: true, header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "costo", sortable: true, header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => p.activo ? stockStatusChip(p.stockActual, p.stockMinimo) : activoChip(false) }, { id: "c7", header: "", priority: "secondary", cell: (p) => <ActionMenu label={`Acciones de ${p.nombre}`} items={[
                     { label: "Ver lotes", onSelect: () => setLotProduct(p) },
                     { label: "Kardex", onSelect: () => navigate(`/kardex/${p.id}`) },
                     ...(canWrite ? [{ label: "Editar", icon: <Pencil size={13}/>, onSelect: () => openEdit(p) }] : []),

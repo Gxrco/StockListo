@@ -8,7 +8,7 @@ import { ProductDispatchDialog, type Product } from "@/components/dispatch/Produ
 import { CartDrawer } from "@/components/dispatch/CartDrawer";
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/DataTable";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { stockStatusChip } from "@/components/ui/StatusChip";
 import { api, ApiError } from "@/lib/api";
 import { currency } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
@@ -120,11 +120,8 @@ export default function Despacho() {
   const products = productsData?.pages.flatMap(page => page.data) ?? [];
   const categories = categoriesData?.data ?? [];
 
-  const stockBadge = (stockActual: number, stockMinimo: number) => {
-    if (stockActual === 0) return <StatusChip variant="critical" label="Sin stock" />;
-    if (stockActual <= stockMinimo) return <StatusChip variant="warning" label="Bajo stock" />;
-    return null;
-  };
+  // Only what limits a dispatch: a normal level needs no chip here.
+  const stockBadge = (stockActual: number, stockMinimo: number) => stockActual === 0 || stockActual <= stockMinimo ? stockStatusChip(stockActual, stockMinimo) : null;
 
   const columns: DataTableColumn<DispatchProduct>[] = [
     { id: "codigo", header: "Código", cell: product => product.codigo, priority: "secondary", sortable: true },

@@ -6,13 +6,13 @@ import { RequestActions } from "./RequestActions";
 import { Modal, ModalHeader, ModalBody, ModalTitle, ModalDescription, ModalFooter } from "@/components/ui/Modal";
 import { DataTable } from "@/components/ui/DataTable";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, autoaprobadaChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul, formatDate, formatDateTime } from "@/lib/formatters";
 import { VersionTimeline } from "./VersionTimeline";
-import { solicitudEstado, solicitudTipos, type SolicitudDetail } from "./types";
+import { solicitudEstado, type SolicitudDetail } from "./types";
 
 export function SolicitudDrawer({ id, open = true, onClose, supplierName, authorName }: {
   id: string;
@@ -42,9 +42,9 @@ export function SolicitudDrawer({ id, open = true, onClose, supplierName, author
         : query.error ? <div role="alert" className="text-red-700 space-y-3"><p>{query.error instanceof ApiError ? query.error.problem.detail : "No se pudo cargar la solicitud."}</p><Button variant="outline" onClick={() => void query.refetch()}>Reintentar detalle</Button></div>
         : detail && <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm">{solicitudTipos[detail.tipo] ?? detail.tipo}</span>
+            {tipoMovimientoChip(detail.tipo)}
             <StatusChip {...solicitudEstado(detail.estado)} />
-            {detail.autoaprobada && <StatusChip variant="warning" label="Autoaprobada" />}
+            {detail.autoaprobada && autoaprobadaChip()}
           </div>
           {detail.estado === "DEVUELTA" && <p className="rounded-card bg-amber-50 p-3 text-amber-900 whitespace-pre-wrap break-words">Comentario del administrador: {detail.comentarioDevolucion}</p>}
           <dl className="grid min-w-0 grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
