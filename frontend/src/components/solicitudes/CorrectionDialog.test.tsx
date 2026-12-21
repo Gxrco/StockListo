@@ -76,7 +76,7 @@ it("prefills all latest ingress lines at review, including supplier, invoice, co
   const request = detail("INGRESO");
   mockRequest(request);
   show(<CorrectionDialog id="request" onClose={vi.fn()} />);
-  expect(await screen.findByText("Revisar factura · 2 líneas")).toBeVisible();
+  expect(await screen.findByText("Líneas de la factura (2)")).toBeVisible();
   expect(screen.getByText("Arroz")).toBeInTheDocument();
   expect(screen.getByText("Frijol")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByLabelText("Proveedor")).toHaveValue("supplier"));

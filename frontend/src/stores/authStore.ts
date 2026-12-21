@@ -5,6 +5,13 @@ import { setDisplayTimeZone } from "@/lib/formatters";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+export interface AuthorizationPolicy {
+  ingresoOperador: boolean;
+  despacho: boolean;
+  umbralUnidades: number;
+  umbralMonto: string;
+}
+
 export interface User {
   id: string;
   nombre: string;
@@ -12,6 +19,7 @@ export interface User {
   rol: string;
   activo?: boolean;
   zonaHoraria?: string;
+  autorizaciones?: AuthorizationPolicy;
 }
 
 interface Tokens {
