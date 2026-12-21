@@ -290,8 +290,9 @@ It executes all lines in one transaction (one bad line rolls back everything) or
 policy says so (decided once with summed units and amount), creates **one** request whose
 payload is `{"version": 2, "tipo": "INGRESO_LOTE", usuarioId, header, lineas}`.
 `execute_from_payload` replays v1 (single, version-less) and v2 payloads and re-validates
-every line. The ingress dialog is one screen per invoice (header, a single line form, the
-lines added so far), blocks sending while a line is half written, asks before discarding, and can
+every line. The ingress dialog has two screens per invoice: entry (header and one product at a
+time) and summary (header, lines, total, send). The summary is blocked while a line is half written;
+editing a line returns to it; a correction opens on it. Closing asks before discarding. It can
 create a missing product inline via `POST /products`.
 
 ### Dispatch — `POST /api/v1/dispatch-carts/{id}/checkout`
@@ -495,8 +496,8 @@ frontend/src/
 │                   DespachoDetalle (printable; Devoluciones table + side panel), Solicitudes (Mis solicitudes switch + full-screen
 │                   review panel), KardexImprimir (printable report)
 ├── components/
-│   ├── ingress/    IngressWizardDialog (one screen: invoice header, line form, lines and
-│   │               step for the whole invoice; inline product creation)
+│   ├── ingress/    IngressWizardDialog (two screens: header + line form, then a summary
+│   │               of the whole invoice; inline product creation)
 │   ├── solicitudes/ SolicitudDrawer, VersionTimeline, changelog (per-product changes between versions)
 │   ├── inventory/  LotPanel (per-product lots; ADMIN edits metadata / (de)activates)
 │   ├── dispatch/   ProductDispatchDialog, CartDrawer
@@ -638,8 +639,8 @@ the guards), an inactive account is logged out.
 
 **Show things when they are needed.** A screen opens with only what the next step requires; the rest
 appears on demand and nothing becomes unreachable. Ingress shows the invoice header and the product
-picker, then the line fields once a product is chosen, the note behind "Agregar nota" and the lines
-table with the first line. Kardex shows only the product picker until one is chosen. The dispatch
+picker, then the line fields once a product is chosen, the note behind "Agregar nota"; the
+lines table lives in the summary. Kardex shows only the product picker until one is chosen. The dispatch
 dialog lists lots on "Ver lotes" or in Manual, and offers boxes only when a lot has them. The request
 panel omits empty fields and the history of a single version; Solicitudes omits columns with no data
 and filter buttons with nothing to apply or clear. Row actions go in `<ActionMenu>`, which runs the
