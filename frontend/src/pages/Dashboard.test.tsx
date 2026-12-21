@@ -72,3 +72,11 @@ it("shows a truthful empty critical widget after requesting only critical stock 
   expect(await screen.findByText("Sin alertas críticas activas")).toBeInTheDocument();
   expect(get).toHaveBeenCalledWith("/alerts?tipo=STOCK_MINIMO&status=unread&severidad=CRITICAL&limit=5");
 });
+
+it("reserves labelled hero stats and KPI cards while the admin summary loads", () => {
+  vi.spyOn(api, "get").mockImplementation(() => new Promise(() => {}));
+  mount("ADMIN");
+  expect(screen.getByRole("status", { name: "Cargando resumen" })).toBeInTheDocument();
+  expect(screen.getByText("Productos")).toBeInTheDocument();
+  for (const label of ["Total productos", "Despachos del mes", "Alertas no leídas"]) expect(screen.getByText(label)).toBeInTheDocument();
+});

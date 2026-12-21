@@ -1,3 +1,4 @@
+import { useRef } from "react";
 /**
  * Base modal wrapper using Radix Dialog.
  * Screen modal: a full-page surface that slides up from the bottom.
@@ -15,13 +16,17 @@ export interface ModalProps {
 }
 
 export function Modal({ open, onClose, children, className, onSubmit }: ModalProps) {
+  const returnFocus = useRef(document.activeElement);
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="screen-modal-overlay motion-reduce:animate-none fixed inset-0 z-40 bg-slate-950/10" />
+        <Dialog.Overlay style={{ pointerEvents: open ? "auto" : "none" }} className="data-[state=closed]:pointer-events-none screen-modal-overlay motion-reduce:animate-none fixed inset-0 z-40 bg-slate-950/10" />
         <Dialog.Content
+          onOpenAutoFocus={event => { if (event.target instanceof HTMLElement && !event.target.contains(document.activeElement)) returnFocus.current = document.activeElement; }}
+          onCloseAutoFocus={event => { event.preventDefault(); if (returnFocus.current instanceof HTMLElement) returnFocus.current.focus(); }}
+          {...(!open ? { inert: "" } : {})}
           className={cn(
-            "screen-modal motion-reduce:animate-none fixed inset-0 z-50",
+            "data-[state=closed]:pointer-events-none screen-modal motion-reduce:animate-none fixed inset-0 z-50",
             "bg-white shadow-[0_-24px_70px_rgba(15,23,42,0.18)]",
             "focus:outline-none",
             "flex flex-col overflow-hidden max-h-dvh",
@@ -63,8 +68,8 @@ export function ModalDescription({ children, className }: { children: React.Reac
 
 export function ModalBody({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8 md:py-10">
-      <div className={cn("mx-auto w-full max-w-5xl", className)}>{children}</div>
+    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 md:px-8 md:py-10">
+      <div data-modal-body className={cn("mx-auto w-full max-w-5xl", className)}>{children}</div>
     </div>
   );
 }

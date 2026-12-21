@@ -3,6 +3,7 @@
 
 /* Tailwind v4 theme tokens — consumed by utility classes */
 @theme {
+  --ease-screen-modal: cubic-bezier(0.16, 1, 0.3, 1);
   --radius-btn: 0.7rem;
   --radius-card: 0.9rem;
   --font-sans: Helvetica, Inter, Roboto, system-ui, sans-serif;
@@ -76,7 +77,7 @@
 
   .screen-modal {
     animation-duration: 420ms;
-    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    animation-timing-function: var(--ease-screen-modal);
     animation-fill-mode: both;
   }
 
@@ -146,9 +147,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .screen-modal,
-  .screen-modal-overlay {
-    animation: none;
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 }
 

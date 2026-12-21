@@ -23,6 +23,7 @@ export interface DataTableProps<T> {
     loadingMore?: boolean;
     total?: number;
     loading?: boolean;
+    refreshing?: boolean;
     error?: unknown;
     onRetry?: () => void;
     empty?: ReactNode;
@@ -41,7 +42,7 @@ export interface DataTableProps<T> {
         onPageChange: (page: number) => void;
     };
 }
-export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, empty, filter, pagination, mobileCard, hasMore, onLoadMore, loadingMore, total: remoteTotal }: DataTableProps<T>) {
+export function DataTable<T>({ columns, rows, rowKey, loading, refreshing = false, error, onRetry, empty, filter, pagination, mobileCard, hasMore, onLoadMore, loadingMore, total: remoteTotal }: DataTableProps<T>) {
     const phone = usePhoneLayout();
     const loadMoreMode = onLoadMore !== undefined;
     const [search, setSearch] = useState("");
@@ -81,17 +82,17 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
         : visible.length === 0 ? empty ?? <EmptyState /> : null;
     return <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
     {filter && <div className="p-3 border-b border-gray-100"><input aria-label="Filtrar tabla" placeholder={filter.placeholder ?? "Buscar..."} value={search} onChange={e => { setSearch(e.target.value); setClientPage(1); }} className="h-9 max-w-full px-3 border border-gray-200 rounded-btn text-base md:text-sm pointer-coarse:min-h-11"/></div>}
-    {phone ? <div className="p-3 space-y-3" aria-busy={!!loading}>
+    {phone ? <div className="p-3 space-y-3" aria-busy={!!loading || refreshing}>
       {columns.some(column => column.compare) && <div className="flex flex-wrap gap-2" role="group" aria-label="Ordenar datos">{columns.filter(column => column.compare).map(column => <button type="button" key={column.id} aria-label={`Ordenar por ${column.header}${sort?.id === column.id ? sort.descending ? ", descendente" : ", ascendente" : ""}`} className="rounded-btn border px-3 py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => toggleSort(column.id)}>{column.header} {sort?.id === column.id ? sort.descending ? "↓" : "↑" : "↕"}<span className="sr-only">{sort?.id === column.id ? sort.descending ? " descendente" : " ascendente" : ""}</span></button>)}</div>}
-      {state ?? <ul aria-label="Registros" className="space-y-3">{visible.map(row => <li key={rowKey(row)} className="rounded-card border border-gray-200 p-4 min-w-0 break-words">
+      {state ?? <ul aria-label="Registros" className="space-y-3 animate-in fade-in-0 duration-150 motion-reduce:animate-none transition-opacity" style={{ opacity: refreshing ? 0.6 : 1 }}>{visible.map(row => <li key={rowKey(row)} className="rounded-card border border-gray-200 p-4 min-w-0 break-words">
         {mobileCard ? mobileCard(row) : <><dl className="space-y-3">{fields(row, false)}</dl>{columns.some((column, index) => priority(column, index) === "detail") && <details className="mt-3"><summary className="cursor-pointer text-sm text-[hsl(var(--primary))] pointer-coarse:min-h-11 content-center">Ver detalles</summary><dl className="mt-3 space-y-3">{fields(row, true)}</dl></details>}</>}
       </li>)}</ul>}
-    </div> : <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Tabla de datos"><table className="w-full min-w-[600px] md:min-w-0" aria-busy={!!loading}>
+    </div> : <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Tabla de datos"><table className="w-full min-w-[600px] md:min-w-0" aria-busy={!!loading || refreshing}>
       <thead><tr className="border-b border-gray-100 bg-gray-50">{columns.map(column => <th key={column.id} aria-sort={sort?.id === column.id ? sort.descending ? "descending" : "ascending" : undefined} className="px-4 py-3 text-left text-[11px] uppercase tracking-wide font-medium text-gray-400">{column.compare ? <button type="button" className="uppercase tracking-wide pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => toggleSort(column.id)}>{column.header} {sort?.id === column.id ? sort.descending ? "↓" : "↑" : "↕"}</button> : column.header}</th>)}</tr></thead>
-      <tbody>{state !== null ? <tr><td colSpan={columns.length}>{state}</td></tr> : visible.map(row => <tr key={rowKey(row)} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">{columns.map(column => <td key={column.id} className="px-4 py-3 text-xs text-gray-600">{column.cell(row)}</td>)}</tr>)}</tbody>
+      <tbody className={state === null ? "animate-in fade-in-0 duration-150 motion-reduce:animate-none transition-opacity" : undefined} style={{ opacity: refreshing ? 0.6 : 1 }}>{state !== null ? <tr><td colSpan={columns.length}>{state}</td></tr> : visible.map(row => <tr key={rowKey(row)} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">{columns.map(column => <td key={column.id} className="px-4 py-3 text-xs text-gray-600">{column.cell(row)}</td>)}</tr>)}</tbody>
     </table></div>}
-    {loadMoreMode && !loading && !error && <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap gap-3 items-center justify-between text-xs text-gray-600"><span role="status">{visible.length.toLocaleString("es-GT")}{remoteTotal !== undefined ? ` de ${remoteTotal.toLocaleString("es-GT")}` : " registros"}</span>{(hasMore || loadingMore) && <button type="button" className="px-3 py-1 border rounded disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={!!loadingMore} onClick={onLoadMore}>{loadingMore ? "Cargando más…" : "Cargar más"}</button>}</div>}
+    {loadMoreMode && !loading && !error && <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap gap-3 items-center justify-between text-xs text-gray-600"><span role="status">{visible.length.toLocaleString("es-GT")}{remoteTotal !== undefined ? ` de ${remoteTotal.toLocaleString("es-GT")}` : " registros"}</span>{(hasMore || loadingMore) && <button type="button" className="px-3 py-1 border rounded-btn bg-white text-gray-700 shadow-sm hover:bg-gray-50 transition-colors disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={!!loadingMore} onClick={onLoadMore}>{loadingMore ? "Cargando más…" : "Cargar más"}</button>}</div>}
 
-    {!loadMoreMode && pagination && !loading && !error && <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap gap-3 items-center justify-between text-xs text-gray-400"><span>{total} registros</span><div className="flex items-center gap-3"><button type="button" className="px-3 py-1 border rounded disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={page <= 1} onClick={() => changePage(page - 1)}>Anterior</button><span>pág. {page} / {pages}</span><button type="button" className="px-3 py-1 border rounded disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={page >= pages} onClick={() => changePage(page + 1)}>Siguiente</button></div></div>}
+    {!loadMoreMode && pagination && !loading && !error && <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap gap-3 items-center justify-between text-xs text-gray-400"><span>{total} registros</span><div className="flex items-center gap-3"><button type="button" className="px-3 py-1 border rounded-btn bg-white text-gray-700 shadow-sm hover:bg-gray-50 transition-colors disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={page <= 1} onClick={() => changePage(page - 1)}>Anterior</button><span>pág. {page} / {pages}</span><button type="button" className="px-3 py-1 border rounded-btn bg-white text-gray-700 shadow-sm hover:bg-gray-50 transition-colors disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={page >= pages} onClick={() => changePage(page + 1)}>Siguiente</button></div></div>}
   </div>;
 }

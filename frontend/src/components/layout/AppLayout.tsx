@@ -1,12 +1,45 @@
-import { useEffect } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
 import { setDisplayTimeZone } from "@/lib/formatters";
 import { useAuthStore, type User } from "@/stores/authStore";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 
+import { gsap, motionAllowed, useGSAP } from "@/lib/motion";
+import { preloadPagesForRole } from "@/lib/lazyPage";
+import { Skeleton } from "@/components/ui/Skeleton";
+
+function PageEnter({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const ref = useRef<HTMLDivElement>(null);
+  useGSAP(() => {
+    if (!motionAllowed()) return;
+    gsap.fromTo(ref.current, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.25, ease: "power2.out", clearProps: "all" });
+  }, { scope: ref, dependencies: [pathname], revertOnUpdate: true });
+  return <div ref={ref}>{children}</div>;
+}
+
 export function AppLayout() {
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+  const previousPathname = useRef(pathname);
+  const role = useAuthStore(state => state.user?.rol);
+  useLayoutEffect(() => {
+    if (previousPathname.current === pathname) return;
+    previousPathname.current = pathname;
+    if (navigationType !== "POP") window.scrollTo(0, 0);
+  }, [pathname, navigationType]);
+  useEffect(() => {
+    if (!role || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const preload = () => preloadPagesForRole(role);
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(preload);
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(preload, 1000);
+    return () => window.clearTimeout(id);
+  }, [role]);
   useEffect(() => {
     let disposed = false;
     let pending = false;
@@ -46,7 +79,7 @@ export function AppLayout() {
       <Sidebar />
       <main className="min-w-0 flex-1 bg-white">
         <div className="mx-auto max-w-[1280px] p-5 lg:p-6">
-          <Outlet />
+          <Suspense fallback={<div role="status" aria-label="Cargando página"><Skeleton className="h-96 w-full" /></div>}><PageEnter><Outlet /></PageEnter></Suspense>
         </div>
       </main>
     </div>

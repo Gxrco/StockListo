@@ -294,3 +294,24 @@ it("places scope under export and filter mode at the top right, without the appl
   expect(screen.queryByText(/El listado y la exportación usan/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Las fechas corresponden a la creación/)).not.toBeInTheDocument();
 });
+
+it("keeps rows while paging but clears them when the user's role changes", async () => {
+  setup();
+  expect(await screen.findByRole("button", { name: "Revisar SOL-33" })).toBeInTheDocument();
+  vi.mocked(api.get).mockImplementation(path => path.startsWith("/solicitudes?") ? new Promise(() => {}) : mockRequests(path));
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?page=2&limit=20"));
+  expect(screen.getByRole("button", { name: "Revisar SOL-33" })).toBeInTheDocument();
+  const { act } = await import("@testing-library/react");
+  act(() => { useAuthStore.setState({ user: { id: "admin", nombre: "Luis", email: "user@test.dev", rol: "OPERATOR" } }); });
+  expect(screen.queryByRole("button", { name: "Revisar SOL-33" })).not.toBeInTheDocument();
+});
+
+it("returns focus to the review button after closing the detail", async () => {
+  setup();
+  const trigger = await screen.findByRole("button", { name: "Revisar SOL-33" });
+  fireEvent.click(trigger);
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cerrar" }));
+  await waitFor(() => expect(trigger).toHaveFocus());
+});

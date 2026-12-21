@@ -14,8 +14,9 @@ import { currency, decimalMul, formatDateTime } from "@/lib/formatters";
 import { VersionTimeline } from "./VersionTimeline";
 import { solicitudEstado, solicitudTipos, type SolicitudDetail } from "./types";
 
-export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
+export function SolicitudDrawer({ id, open = true, onClose, supplierName, authorName }: {
   id: string;
+  open?: boolean;
   onClose: () => void;
   supplierName: (id: string) => string;
   authorName: (id: string) => string;
@@ -28,7 +29,7 @@ export function SolicitudDrawer({ id, onClose, supplierName, authorName }: {
   const knownAuthor = (userId: string) => userId === detail?.solicitanteId
     ? detail.solicitanteNombre ?? authorName(userId)
     : userId === detail?.resolutorId ? detail.resolutorNombre ?? authorName(userId) : authorName(userId);
-  return <Modal open onClose={onClose}>
+  return <Modal open={open} onClose={onClose}>
     <ModalHeader>
       <ModalTitle>{detail?.referencia ?? "Detalle de solicitud"}</ModalTitle>
       <ModalDescription>Consulta los datos y las versiones de la solicitud.</ModalDescription>

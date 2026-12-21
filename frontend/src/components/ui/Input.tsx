@@ -34,7 +34,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           )}
           {...props}
         />
-        {error && <p className="text-xs text-[hsl(var(--error))]">{error}</p>}
+        {error && <p className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none text-xs text-[hsl(var(--error))]">{error}</p>}
         {hint && !error && <p className="text-xs text-gray-400">{hint}</p>}
       </div>
     );

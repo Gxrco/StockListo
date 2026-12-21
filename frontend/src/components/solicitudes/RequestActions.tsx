@@ -1,3 +1,4 @@
+import { useDialogPresence } from "@/lib/useDialogPresence";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
@@ -18,6 +19,9 @@ export function RequestActions({ request, panel = false }: { request: SolicitudH
   const qc = useQueryClient();
   const [action, setAction] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const correct = useDialogPresence(action === "correct" ? request.id : null);
+  const returned = useDialogPresence(action === "return" ? request.alertaId : null);
+  const approval = useDialogPresence(action === "approve" ? request.alertaId : null);
   const own = request.solicitanteId === user?.id;
   const canReview = panel && user?.rol === "ADMIN" && request.estado === "PENDIENTE" && !!request.alertaId;
   const preview = useQuery({ queryKey: ["request-detail", request.alertaId], queryFn: () => api.get<{ data: ApprovalDetail }>(`/alerts/${request.alertaId}/detail`), enabled: action === "approve" });
@@ -45,8 +49,8 @@ export function RequestActions({ request, panel = false }: { request: SolicitudH
       {canReview && <><Button onClick={() => setAction("approve")}>Aprobar</Button><Button variant="destructive" onClick={() => setAction("reject")}>Rechazar</Button><Button variant="outline" onClick={() => setAction("return")}>Devolver para corrección</Button></>}
     </> : items.length > 0 && <ActionMenu label={`Acciones ${request.referencia}`} items={items} />}
     <ConfirmDialog open={action === "cancel"} onClose={close} onConfirm={() => mutation.mutate("cancel")} title="Cancelar solicitud" description="Esta solicitud ya no podrá aprobarse." confirmLabel="Confirmar cancelación" destructive loading={mutation.isPending} />
-    {action === "correct" && <CorrectionDialog id={request.id} onClose={close} />}
-    {action === "return" && request.alertaId && <ReturnDialog alertId={request.alertaId} onClose={close} />}
+    {correct.item && <CorrectionDialog key={correct.key} open={correct.open} id={correct.item} onClose={close} />}
+    {returned.item && <ReturnDialog key={returned.key} open={returned.open} alertId={returned.item} onClose={close} />}
     <Modal open={action === "reject"} onClose={close} onSubmit={event => { event.preventDefault(); if (reason.trim()) mutation.mutate("reject"); }}>
       <ModalHeader><ModalTitle>Rechazar solicitud</ModalTitle><ModalDescription>Indica el motivo para el solicitante.</ModalDescription></ModalHeader>
       <ModalBody><Textarea label="Motivo" required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></ModalBody>
@@ -54,7 +58,7 @@ export function RequestActions({ request, panel = false }: { request: SolicitudH
     </Modal>
     <Modal open={action === "approve"} onClose={close}>
       <ModalHeader><ModalTitle>Aprobar solicitud</ModalTitle><ModalDescription>Revisa los cambios antes de ejecutar la operación. La disponibilidad se valida nuevamente al aprobar.{own && <span className="mt-2 block font-medium text-amber-900">Estás aprobando tu propia solicitud; quedará marcada como autoaprobada.</span>}</ModalDescription></ModalHeader>
-      <ModalBody>{action === "approve" && request.alertaId && <RequestPreview id={request.alertaId} />}</ModalBody>
+      <ModalBody>{approval.item && <RequestPreview key={approval.key} id={approval.item} open={approval.open} />}</ModalBody>
       <ModalFooter><Button variant="outline" disabled={mutation.isPending} onClick={close}>Volver</Button><Button loading={mutation.isPending} disabled={preview.isPending || preview.isFetching || !!preview.error || !preview.data?.data.previewDisponible || preview.data?.data.preview?.ejecutable === false} onClick={() => mutation.mutate("approve")}>Confirmar aprobación</Button></ModalFooter>
     </Modal>
   </>;

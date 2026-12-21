@@ -1,3 +1,4 @@
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { useCursorList } from "@/lib/useCursorList";
 import { Select } from "@/components/ui/Select";
 import { DataTable } from "@/components/ui/DataTable";
@@ -46,6 +47,7 @@ async function downloadReport(report: Report, format: "csv" | "xlsx", filters: U
     });
 }
 export default function Reportes() {
+  const [tab, setTab] = useState("stock");
     const [movFrom, setMovFrom] = useState("");
     const [movTo, setMovTo] = useState("");
     const [stockCategory, setStockCategory] = useState("");
@@ -88,20 +90,20 @@ export default function Reportes() {
     return (<div className="space-y-4">
       <h1 className="text-xl font-bold text-gray-800">Reportes</h1>
 
-      <Tabs.Root defaultValue="stock" className="space-y-4">
-        <Tabs.List className="flex flex-wrap gap-1 bg-white p-1 rounded-btn border border-gray-200 w-fit">
+      <Tabs.Root value={tab} onValueChange={setTab} className="space-y-4">
+        <Tabs.List className="relative flex flex-wrap gap-1 bg-white p-1 rounded-btn border border-gray-200 w-fit">
           {[
             { value: "stock", label: "Stock" },
             { value: "movements", label: "Movimientos" },
             { value: "expiry", label: "Vencimientos" },
             { value: "valuation", label: "Valorización" },
-        ].map((tab) => (<Tabs.Trigger key={tab.value} value={tab.value} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors data-[state=active]:bg-[hsl(var(--primary))] data-[state=active]:text-white text-gray-600 hover:text-gray-900">
+        ].map((tab) => (<Tabs.Trigger key={tab.value} value={tab.value} className="relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2 text-sm font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors data-[state=active]:text-white text-gray-600 hover:text-gray-900">
               {tab.label}
             </Tabs.Trigger>))}
-        </Tabs.List>
+        <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' className="rounded-[calc(var(--radius-btn)-2px)] bg-[hsl(var(--primary))]" /></Tabs.List>
 
         {/* Stock Tab */}
-        <Tabs.Content value="stock">
+        <Tabs.Content value="stock" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -117,7 +119,7 @@ export default function Reportes() {
         </Tabs.Content>
 
         {/* Movements Tab */}
-        <Tabs.Content value="movements">
+        <Tabs.Content value="movements" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3 justify-between">
               <div className="flex flex-wrap items-end gap-3">
@@ -144,7 +146,7 @@ export default function Reportes() {
         </Tabs.Content>
 
         {/* Expiry Tab */}
-        <Tabs.Content value="expiry">
+        <Tabs.Content value="expiry" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
           <div className="space-y-3">
             <div className="flex justify-end">
               {exportButtons("expiry")}
@@ -156,7 +158,7 @@ export default function Reportes() {
         </Tabs.Content>
 
         {/* Valuation Tab */}
-        <Tabs.Content value="valuation">
+        <Tabs.Content value="valuation" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
           <div className="flex justify-end mb-3">{exportButtons("valuation")}</div>
           {(<div className="space-y-4">
               <div className="w-full bg-[hsl(var(--primary))] rounded-card p-6 text-white">

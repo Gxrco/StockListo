@@ -1,3 +1,4 @@
+import { motionAllowed } from "@/lib/motion";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Textarea } from "@/components/ui/Textarea";
 import { ModalTitle, ModalDescription } from "@/components/ui/Modal";
@@ -34,7 +35,7 @@ function CartLine({ item, cartId, onRemoved, onError }: {
   });
   const costoLinea = lineCost(item);
   return (
-    <div className="p-3 rounded-btn border transition-colors border-gray-100 bg-gray-50">
+    <div className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-3 rounded-btn border transition-colors border-gray-100 bg-gray-50">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-gray-800 break-words">{item.productoNombre}</p>
@@ -56,7 +57,7 @@ function CartLine({ item, cartId, onRemoved, onError }: {
       <Button type="button" variant="ghost" size="sm" aria-label="Ver detalle" aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>
         {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
       </Button>
-      {expanded && <div id={detailId} className="mt-2 text-xs text-gray-600 break-words">
+      {expanded && <div id={detailId} className="animate-in fade-in-0 duration-150 motion-reduce:animate-none mt-2 text-xs text-gray-600 break-words">
         <p>{item.cantidadSolicitada != null ? `${item.cantidadSolicitada} ${item.unit === "caja" ? "cajas" : "unidades"} solicitadas · ` : ""}{item.cantidad} unidades resueltas</p>
         <ul className="mt-2 space-y-1">
         {item.lotes.map((lot) => <li key={lot.loteId}>
@@ -92,6 +93,13 @@ export function CartDrawer({ open, onClose }: Props) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [checkoutResult, setCheckoutResult] = useState<CheckoutResult | null>(null);
+  const [confirmationReady, setConfirmationReady] = useState(false);
+  useEffect(() => {
+    if (!checkoutResult) { setConfirmationReady(false); return; }
+    const timer = window.setTimeout(() => setConfirmationReady(true), motionAllowed() ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [checkoutResult]);
+  const drawerOpen = open && !checkoutResult;
   const [reminder, setReminder] = useState(false);
   const [dontShowAgain, setDontShowAgain] = useState(false);
   function closeReminder() {
@@ -183,10 +191,10 @@ export function CartDrawer({ open, onClose }: Props) {
   });
 
   return (
-    <>{!checkoutResult && <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+    <><Dialog.Root open={drawerOpen} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
-        <Dialog.Content className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col max-h-dvh overflow-hidden duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
+        <Dialog.Overlay className="data-[state=closed]:pointer-events-none fixed inset-0 z-40 bg-black/30 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
+        <Dialog.Content ref={node => { if (node) node.inert = !drawerOpen; }} onCloseAutoFocus={event => { if (checkoutResult) event.preventDefault(); }} className="data-[state=closed]:pointer-events-none fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col max-h-dvh overflow-hidden ease-screen-modal data-[state=open]:duration-[280ms] data-[state=closed]:duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
           {/* Header */}
           <div className="shrink-0 flex flex-wrap items-center justify-between px-5 py-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
@@ -202,7 +210,7 @@ export function CartDrawer({ open, onClose }: Props) {
               <X size={16} />
             </button>
             {remaining != null && (
-              <p className="w-full mt-1 text-xs text-gray-500">
+              <p className="w-full mt-1 text-xs text-gray-500 tabular-nums">
                 Reservado por {String(Math.floor(remaining / 60)).padStart(2, "0")}:{String(remaining % 60).padStart(2, "0")}
               </p>
             )}
@@ -278,10 +286,10 @@ export function CartDrawer({ open, onClose }: Props) {
           )}
         </Dialog.Content>
       </Dialog.Portal>
-    </Dialog.Root>}
+    </Dialog.Root>
     <ConfirmDialog
       key={reminder ? "reminder" : "review"}
-      open={!!checkoutResult}
+      open={!!checkoutResult && confirmationReady}
       onClose={() => reminder ? closeReminder() : reminderHidden() ? setCheckoutResult(null) : setReminder(true)}
       title={reminder ? "Tu constancia queda guardada" : "¿Deseas revisar la constancia de despacho?"}
       description={reminder

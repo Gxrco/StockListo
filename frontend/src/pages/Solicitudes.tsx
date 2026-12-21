@@ -1,7 +1,8 @@
+import { useDialogPresence, DIALOG_EXIT_MS } from "@/lib/useDialogPresence";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { fetchProductOptions, fetchUserOptions, optionKey, optionLabel, productLabel, type NamedOption, type ProductOption } from "@/lib/useRemoteOptions";
 import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { DataTable } from "@/components/ui/DataTable";
 import { Select } from "@/components/ui/Select";
 import { Input } from "@/components/ui/Input";
@@ -36,9 +37,10 @@ export default function Solicitudes() {
   const [page, setPage] = useState(1);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get("id");
+  const detail = useDialogPresence(selectedId);
   const mine = !isAdmin || searchParams.get("vista") === "mias";
   const [advanced, setAdvanced] = useState("basic");
-  const openDetail = (id: string) => setSearchParams(current => { const next = new URLSearchParams(current); next.set("id", id); return next; });
+  const openDetail = (id: string) => setSearchParams(current => { const next = new URLSearchParams(current); next.set("id", id); return next; }, { preventScrollReset: true });
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [dateError, setDateError] = useState("");
@@ -50,6 +52,7 @@ export default function Solicitudes() {
   const filterQuery = params.toString();
   const query = useQuery({
     queryKey: ["solicitudes", user?.id, user?.rol, filterQuery, page],
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === user?.id && previousQuery?.queryKey[2] === user?.rol ? keepPreviousData(previous) : undefined,
     queryFn: () => api.get<{ data: SolicitudHeader[]; meta: { total: number } }>(`/solicitudes?${filterQuery}${filterQuery ? "&" : ""}page=${page}&limit=20`),
   });
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: () => api.get<{ data: Named[] }>("/suppliers") });
@@ -69,7 +72,7 @@ export default function Solicitudes() {
         <p className="mt-1 text-sm text-gray-600">{isAdmin ? "Reporte de todas las solicitudes de autorización." : "Reporte de tus solicitudes de autorización."}</p></div>
       {isAdmin && <div className="ml-auto flex flex-col items-end gap-2">
         <ExportMenu formats={[{ id: "csv", label: "CSV" }, { id: "xlsx", label: "Excel" }]} loading={exporting} onExport={exportReport} />
-        <Switch label="Mis solicitudes" checked={mine} onCheckedChange={checked => { setSearchParams(current => { const next = new URLSearchParams(current); if (checked) next.set("vista", "mias"); else next.delete("vista"); return next; }); setPage(1); }} />
+        <Switch label="Mis solicitudes" checked={mine} onCheckedChange={checked => { setSearchParams(current => { const next = new URLSearchParams(current); if (checked) next.set("vista", "mias"); else next.delete("vista"); return next; }, { preventScrollReset: true }); setPage(1); }} />
       </div>}
     </div>
     <form aria-label="Filtros de solicitudes" className="space-y-4 rounded-card border border-gray-200 p-4" onSubmit={event => {
@@ -82,7 +85,7 @@ export default function Solicitudes() {
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:col-start-1 xl:row-start-1">
         <Select label="Tipo" value={draft.tipo} onChange={e => change("tipo", e.target.value)} options={[{ value: "", label: "Todos los tipos" }, ...Object.entries(solicitudTipos).map(([value, label]) => ({ value, label }))]} />
         <Select label="Estado" value={draft.estado} onChange={e => change("estado", e.target.value)} options={[{ value: "", label: "Todos los estados" }, ...Object.entries(solicitudEstados).map(([value, { label }]) => ({ value, label }))]} />
-        {advanced === "advanced" && <>
+        {advanced === "advanced" && <div className="contents [&>*]:animate-in [&>*]:fade-in-0 [&>*]:slide-in-from-top-1 [&>*]:duration-200 motion-reduce:[&>*]:animate-none">
         {isAdmin && <SearchSelect label="Solicitante" fetchPage={fetchUserOptions} getKey={optionKey} getLabel={optionLabel} value={selectedUser} onChange={value => { setSelectedUser(value); change("solicitante", value?.id ?? ""); }} placeholder="Todos los solicitantes" />}
         {(!draft.tipo || draft.tipo === "INGRESO") && <>
         <Select label="Proveedor" value={draft.proveedor} onChange={e => change("proveedor", e.target.value)} options={[{ value: "", label: "Todos los proveedores" }, ...(suppliers.data?.data ?? []).map(s => ({ value: s.id, label: s.nombre }))]} />
@@ -91,14 +94,14 @@ export default function Solicitudes() {
         <SearchSelect label="Producto" fetchPage={fetchProductOptions} getKey={optionKey} getLabel={productLabel} value={selectedProduct} onChange={value => { setSelectedProduct(value); change("producto", value?.id ?? ""); }} placeholder="Todos los productos" />
         <Input label="Desde" type="date" value={draft.desde} onChange={e => change("desde", e.target.value)} />
         <Input label="Hasta" type="date" value={draft.hasta} onChange={e => change("hasta", e.target.value)} />
-        </>}
+        </div>}
       </div>
       </div>
       {dateError && <p role="alert" className="text-sm text-red-700">{dateError}</p>}
       {optionError && <div role="alert" className="space-y-2 text-sm text-red-700"><p>No se pudieron cargar algunas opciones de los filtros.</p><Button type="button" variant="outline" onClick={() => { void suppliers.refetch(); }}>Reintentar filtros</Button></div>}
       <div className="flex flex-wrap gap-2"><Button type="submit">Aplicar filtros</Button><Button type="button" variant="outline" onClick={() => { setSelectedProduct(null); setSelectedUser(null); setDraft(emptyFilters); setFilters(emptyFilters); setDateError(""); setPage(1); }}>Limpiar filtros</Button></div>
     </form>
-    <DataTable rows={query.data?.data ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
+    <DataTable rows={query.data?.data ?? []} rowKey={r => r.id} refreshing={query.isPlaceholderData} loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()}
       empty={<EmptyState title="Sin solicitudes" description="No hay solicitudes para los filtros aplicados." />}
       pagination={{ mode: "server", page, pageSize: 20, total: query.data?.meta.total ?? 0, onPageChange: setPage }} columns={[
         { id: "numero", header: "Solicitud", priority: "primary", cell: r => r.referencia },
@@ -113,6 +116,6 @@ export default function Solicitudes() {
         { id: "correccion", header: "Corrección", priority: "detail", cell: r => r.estado === "DEVUELTA" ? <p className="max-w-80 whitespace-pre-wrap break-words text-amber-900">{r.comentarioDevolucion}</p> : "—" },
         { id: "acciones", header: "Acciones", priority: "secondary", cell: r => <div className="flex gap-2"><Button variant="ghost" size="sm" className="w-8 p-0" aria-label={`Revisar ${r.referencia}`} onClick={event => { detailTrigger.current = event.currentTarget; openDetail(r.id); }}><Eye size={18} aria-hidden="true" /></Button><RequestActions request={r} /></div> },
       ]} />
-    {selectedId && <SolicitudDrawer key={selectedId} id={selectedId} onClose={() => { setSearchParams(current => { const next = new URLSearchParams(current); next.delete("id"); return next; }); setTimeout(() => detailTrigger.current?.focus(), 0); }} supplierName={supplierName} authorName={authorName} />}
+    {detail.item && <SolicitudDrawer key={detail.key} open={detail.open} id={detail.item} onClose={() => { setSearchParams(current => { const next = new URLSearchParams(current); next.delete("id"); return next; }, { preventScrollReset: true }); setTimeout(() => detailTrigger.current?.focus(), DIALOG_EXIT_MS); }} supplierName={supplierName} authorName={authorName} />}
   </div>;
 }

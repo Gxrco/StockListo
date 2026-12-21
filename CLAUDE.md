@@ -483,7 +483,7 @@ and no requester filter.
 ```
 frontend/src/
 ├── main.tsx        providers: QueryClient, ToastProvider, Router
-├── routes.tsx      every page lazy-loaded (React.lazy + Suspense skeleton);
+├── routes.tsx      every page lazy-loaded (lib/lazyPage, Suspense inside AppLayout);
 │                   catch-all → "/"
 ├── routes/         RequireAuth, RequireRole
 ├── pages/          Login, Dashboard, Inventario, Ingreso, Despacho, Kardex,
@@ -581,6 +581,22 @@ Tailwind v4, tokens in `styles/globals.css` in two forms:
 - `Modal` is a **full-screen** Radix Dialog that slides up, animated with hand-written
   keyframes in `globals.css` (kept deliberately for its easing; reduced-motion aware);
   its body scrolls and its padding shrinks on small screens.
+
+**Motion** has two engines, on purpose. **GSAP** (`gsap` + `@gsap/react`, imported only through
+`lib/motion.ts`, always behind `motionAllowed()`) drives what we sequence: page entrance
+(`AppLayout` `PageEnter`), wizard steps, Dashboard KPI entrance, `<AnimatedNumber>` (integers
+only, never money), `useBump` (cart badge) and `<SlidingIndicator>` (sidebar, tabs, segmented
+controls). **CSS** drives Radix surfaces, because Radix only waits for CSS animations before
+unmounting. Rules: animate transform/opacity and clear them at the end; never write
+`{x && <Dialog open/>}` — the exit never plays; use `useDialogPresence(x)` and pass its `open`
+and `key`; closing dialogs are `inert`; dropdown menus have no exit animation (it breaks focus
+return). A global `prefers-reduced-motion` rule neutralises CSS motion.
+
+**Page loading**: pages come from `lib/lazyPage.tsx` (preloaded on sidebar hover/focus and when
+idle, by role). `<Suspense>` lives *inside* `AppLayout`, so the shell never unmounts. A new page
+goes in that file's `pageRoutes` too. Navigation scrolls to top except on back/forward; pass
+`preventScrollReset` when only search params change. Lists keep the previous rows while a filter
+or page loads (`placeholderData`) with `<DataTable refreshing={isPlaceholderData}>`.
 
 **Animations**: `tw-animate-css` (pinned 1.4.0) is `@import`ed in `globals.css` and
 provides `animate-in/out`, `fade-*`, `slide-in-from-*`, `zoom-*`, `duration-*`. Combine

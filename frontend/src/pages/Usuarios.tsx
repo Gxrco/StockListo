@@ -1,7 +1,9 @@
+import { useDialogPresence } from "@/lib/useDialogPresence";
+import { useAuthStore } from "@/stores/authStore";
 import { Button } from "@/components/ui/Button";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -72,6 +74,7 @@ function RolChip({ rol }: { rol: string }) {
 }
 
 export default function Usuarios() {
+  const user = useAuthStore(s => s.user);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const [page, setPage] = useState(1);
@@ -82,8 +85,12 @@ export default function Usuarios() {
 
   const [confirming, setConfirming] = useState<{ user: Usuario; data?: EditForm } | null>(null);
 
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["users", debouncedSearch, page],
+  const editPresence = useDialogPresence(editing, u => u.id);
+  const resetPresence = useDialogPresence(resetting, u => u.id);
+  const confirmPresence = useDialogPresence(confirming, c => c.user.id);
+  const { data, isLoading, isPlaceholderData, error, refetch } = useQuery({
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === user?.id && previousQuery?.queryKey[2] === user?.rol ? keepPreviousData(previous) : undefined,
+    queryKey: ["users", user?.id, user?.rol, debouncedSearch, page],
     queryFn: () => api.get<{ data: Usuario[]; meta: { total: number } }>(`/users?${new URLSearchParams({ search: debouncedSearch, page: String(page), limit: "20" })}`),
   });
   const users: Usuario[] = data?.data ?? [];
@@ -166,7 +173,7 @@ export default function Usuarios() {
       <Input label="Buscar usuarios" placeholder="Nombre o email" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} />
       <DataTable
         pagination={{ mode: "server", page, pageSize: 20, total: data?.meta?.total ?? 0, onPageChange: setPage }}
-        rows={users} rowKey={(u) => u.id} loading={isLoading} error={error}
+        rows={users} rowKey={(u) => u.id} refreshing={isPlaceholderData} loading={isLoading} error={error}
         onRetry={() => void refetch()} empty={<EmptyState title="Sin usuarios" />}
         columns={[
           { id: "nombre", header: "Nombre", priority: "primary", cell: (u) => u.nombre },
@@ -186,7 +193,7 @@ export default function Usuarios() {
         })}>
         <ModalHeader><ModalTitle>Restablecer contraseña</ModalTitle></ModalHeader>
         <ModalBody>
-            <ModalDescription className="mb-4">Establece una nueva contraseña para {resetting?.nombre}. Debe tener al menos 10 caracteres. El usuario deberá iniciar sesión de nuevo.</ModalDescription>
+            <ModalDescription className="mb-4">Establece una nueva contraseña para {resetPresence.item?.nombre}. Debe tener al menos 10 caracteres. El usuario deberá iniciar sesión de nuevo.</ModalDescription>
             <div className="space-y-4">
               <Input required label="Nueva contraseña" type="password" autoComplete="new-password" {...passwordForm.register("password")} error={passwordForm.formState.errors.password?.message} />
               <Input required label="Confirmar contraseña" type="password" autoComplete="new-password" {...passwordForm.register("confirmation")} error={passwordForm.formState.errors.confirmation?.message} />
@@ -229,7 +236,7 @@ export default function Usuarios() {
           if (editing.activo && d.activo === false) setConfirming({ user: editing, data: d });
           else editMut.mutate({ id: editing.id, data: d });
         })}>
-        <ModalHeader><ModalTitle>Editar: {editing?.nombre ?? ""}</ModalTitle></ModalHeader>
+        <ModalHeader><ModalTitle>Editar: {editPresence.item?.nombre ?? ""}</ModalTitle></ModalHeader>
         <ModalBody>
             <ModalDescription className="mb-4">Completa los datos del usuario y su rol de acceso.</ModalDescription>
             <div className="space-y-4">
@@ -254,7 +261,7 @@ export default function Usuarios() {
       </Modal>
       <Modal open={!!confirming} onClose={() => setConfirming(null)}>
         <ModalHeader><ModalTitle>Desactivar usuario</ModalTitle></ModalHeader>
-        <ModalBody><ModalDescription>¿Desactivar a {confirming?.user.nombre}? Ya no podrá acceder al sistema.</ModalDescription></ModalBody>
+        <ModalBody><ModalDescription>¿Desactivar a {confirmPresence.item?.user.nombre}? Ya no podrá acceder al sistema.</ModalDescription></ModalBody>
         <ModalFooter>
           <Button variant="outline" type="button" onClick={() => setConfirming(null)}>Cancelar</Button>
           <Button variant="destructive" loading={deactivateMut.isPending || editMut.isPending} type="button" disabled={deactivateMut.isPending || editMut.isPending} onClick={() => {

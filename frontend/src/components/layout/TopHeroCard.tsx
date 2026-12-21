@@ -23,7 +23,7 @@ export function TopHeroCard({ title, stats }: Props) {
             {stats.map((s) => (
               <div key={s.label}>
                 <p className="text-sm font-medium text-white/70">{s.label}</p>
-                <p className="text-sm font-medium text-white">{s.value}</p>
+                <p className="min-h-5 text-sm font-medium text-white tabular-nums">{s.value}</p>
               </div>
             ))}
           </div>
@@ -32,14 +32,14 @@ export function TopHeroCard({ title, stats }: Props) {
       <div className="relative flex gap-2 shrink-0 pt-5">
         <button
           onClick={() => navigate("/ingreso")}
-          className="flex items-center gap-2 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] text-[hsl(var(--accent-foreground))] text-sm font-medium px-4 py-2 rounded-btn transition-colors"
+          className="active:scale-[0.98] pointer-coarse:min-h-11 flex items-center gap-2 bg-[hsl(var(--accent))] hover:bg-[hsl(var(--accent)/0.9)] text-[hsl(var(--accent-foreground))] text-sm font-medium px-4 py-2 rounded-btn transition-colors"
         >
           <Plus size={16} />
           Ingreso
         </button>
         <button
           onClick={() => navigate("/despacho")}
-          className="flex items-center gap-2 bg-white/14 hover:bg-white/22 text-white text-sm font-medium px-4 py-2 rounded-btn transition-colors border border-white/20"
+          className="active:scale-[0.98] pointer-coarse:min-h-11 flex items-center gap-2 bg-white/14 hover:bg-white/22 text-white text-sm font-medium px-4 py-2 rounded-btn transition-colors border border-white/20"
         >
           <ArrowUpFromLine size={16} />
           Despacho

@@ -1,3 +1,4 @@
+import { useDialogPresence } from "@/lib/useDialogPresence";
 import { Input } from "@/components/ui/Input";
 import { NumberField } from "@/components/ui/NumberField";
 import { ActionMenu } from "@/components/ui/ActionMenu";
@@ -9,7 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -61,7 +62,9 @@ export default function Inventario() {
     const [showIngress, setShowIngress] = useState(false);
     const [showCreate, setShowCreate] = useState(false);
     const [editing, setEditing] = useState<any | null>(null);
-    const { data, isLoading, error, refetch } = useQuery({
+    const lotPresence = useDialogPresence(lotProduct);
+    const editPresence = useDialogPresence(editing);
+    const { data, isLoading, isPlaceholderData, error, refetch } = useQuery({
         queryKey: ["products", debouncedQ, status, page],
         queryFn: () => {
             const params = new URLSearchParams({
@@ -73,6 +76,7 @@ export default function Inventario() {
                 params.set("status", status);
             return api.get<any>(`/products?${params.toString()}`);
         },
+        placeholderData: keepPreviousData,
         staleTime: 15000,
     });
     const { data: catData } = useQuery({
@@ -158,7 +162,7 @@ export default function Inventario() {
 
       <IngressWizardDialog open={showIngress} onClose={() => setShowIngress(false)}/>
 
-      {lotProduct && <LotPanel product={lotProduct} onClose={() => setLotProduct(null)} />}
+      {lotPresence.item && <LotPanel key={lotPresence.key} open={lotPresence.open} product={lotPresence.item} onClose={() => setLotProduct(null)} />}
 
       {/* Filters */}
       <div className="bg-white rounded-card p-4 shadow-sm border border-gray-100 flex flex-wrap gap-3">
@@ -177,7 +181,7 @@ export default function Inventario() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <ActionMenu label={`Acciones de ${p.nombre}`} items={[
+        <DataTable refreshing={isPlaceholderData} rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <ActionMenu label={`Acciones de ${p.nombre}`} items={[
                     { label: "Ver lotes", onSelect: () => { setTimeout(() => setLotProduct(p), 0); } },
                     { label: "Kardex", onSelect: () => navigate(`/kardex/${p.id}`) },
                     ...(canWrite ? [{ label: "Editar", icon: <Pencil size={13}/>, onSelect: () => { setTimeout(() => openEdit(p), 0); } }] : []),
@@ -216,10 +220,10 @@ export default function Inventario() {
       </Modal>
 
       {/* Edit modal */}
-      <Modal open={!!editing} onClose={() => setEditing(null)} onSubmit={editForm.handleSubmit((d) => editMut.mutate({ id: editing.id, data: d }))}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} onSubmit={editForm.handleSubmit((d) => { if (editing) editMut.mutate({ id: editing.id, data: d }); })}>
         <ModalHeader>
-          <ModalTitle>Editar: {editing?.nombre ?? ""}</ModalTitle>
-          <ModalDescription className="font-mono">{editing?.codigo}</ModalDescription>
+          <ModalTitle>Editar: {editPresence.item?.nombre ?? ""}</ModalTitle>
+          <ModalDescription className="font-mono">{editPresence.item?.codigo}</ModalDescription>
         </ModalHeader>
         <ModalBody>
             <div className="space-y-4">

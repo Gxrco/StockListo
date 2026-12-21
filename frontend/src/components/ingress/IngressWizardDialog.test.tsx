@@ -242,3 +242,43 @@ it("allows clearing and retyping both lot counters and decimal costs", async () 
     lineas:[expect.objectContaining({cantidadCajas:4, unidadesPorCaja:4, costoUnitario:"0.1250"})],
   })));
 });
+
+
+it.each([true, false])("moves focus with wizard steps (fine pointer=%s)", async fine => {
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({ matches: query === "(pointer: fine)" && fine })));
+  setup();
+  await pickProduct();
+  expect(fine ? screen.getByLabelText(/Cantidad/) : screen.getByRole("heading", {name:"Detalles del lote"})).toHaveFocus();
+  expect(screen.getByText("Lote").previousElementSibling).toHaveAttribute("aria-current", "step");
+  fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"2"}});
+  fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
+  const cost = await screen.findByLabelText("Costo total del lote (Q)");
+  expect(fine ? cost : screen.getByRole("heading", {name:"Costos del lote"})).toHaveFocus();
+  expect(screen.getByRole("button", {name:"Costo total"})).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", {name:"Costo unitario"}));
+  expect(screen.getByRole("button", {name:"Costo unitario"})).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", {name:"Atrás"}));
+  fireEvent.click(screen.getByRole("button", {name:"Atrás"}));
+  expect(screen.getByRole("heading", {name:"Buscar producto"})).toHaveFocus();
+  expect(screen.getByRole("combobox", {name:"Producto"})).not.toHaveFocus();
+});
+
+it("returns focus to the search heading after cancelling inline creation", async () => {
+  setup();
+  await openCreate();
+  fireEvent.click(screen.getByRole("button", {name:"Cancelar"}));
+  expect(screen.getByRole("heading", {name:"Buscar producto"})).toHaveFocus();
+  expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+});
+
+it("keeps each cost mode's own value instead of showing the other mode's text", async () => {
+  setup();
+  await pickProduct();
+  fireEvent.change(screen.getByLabelText(/Cantidad/), {target:{value:"4"}});
+  fireEvent.click(screen.getByRole("button", {name:"Continuar"}));
+  fireEvent.change(await screen.findByLabelText("Costo total del lote (Q)"), {target:{value:"100"}});
+  fireEvent.click(screen.getByRole("button", {name:"Costo unitario"}));
+  expect(screen.getByLabelText("Costo por unidad (Q)")).toHaveDisplayValue("");
+  fireEvent.click(screen.getByRole("button", {name:"Costo total"}));
+  expect(screen.getByLabelText("Costo total del lote (Q)")).toHaveDisplayValue("100");
+});

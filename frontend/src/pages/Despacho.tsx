@@ -1,6 +1,7 @@
+import { useBump } from "@/lib/useBump";
 import { Button } from "@/components/ui/Button";
 import { useState, useEffect, useRef } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ShoppingCart, Search, Package } from "lucide-react";
 
 import { ProductDispatchDialog, type Product } from "@/components/dispatch/ProductDispatchDialog";
@@ -38,6 +39,7 @@ export default function Despacho() {
 
   const { cartId, setCartId, setItems, clearCart, items } = useCartStore();
   const { user } = useAuthStore();
+  const badgeRef = useBump(items.length);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,7 +92,7 @@ export default function Despacho() {
     };
   }, [user?.id, cartId, setCartId, setItems, clearCart]);
 
-  const { data: productsData, isLoading, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
+  const { data: productsData, isLoading, isPlaceholderData, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
     queryKey: ["products", "dispatch", debouncedQ, selectedCategory, showWithoutStock],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
@@ -104,6 +106,7 @@ export default function Despacho() {
       return api.get<ProductPage>(`/products?${params.toString()}`);
     },
     getNextPageParam: (lastPage, pages) => pages.length < lastPage.meta.pages ? pages.length + 1 : undefined,
+    placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
 
@@ -145,7 +148,7 @@ export default function Despacho() {
           <ShoppingCart size={16} />
           Carrito
           {items.length > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center text-[10px] font-bold bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] rounded-full">
+            <span ref={badgeRef} className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center text-[10px] font-bold bg-[hsl(var(--accent))] text-[hsl(var(--accent-foreground))] rounded-full">
               {items.length}
             </span>
           )}
@@ -185,12 +188,13 @@ export default function Despacho() {
 
       {error && (view === "cards" || products.length > 0) && <div role="alert" className="text-sm text-red-700">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar los productos."}<Button variant="outline" onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Reintentar</Button></div>}
       {/* Product grid */}
-      {view === "table" ? <DataTable columns={columns} rows={products} rowKey={product => product.id} loading={isLoading} error={products.length === 0 ? error : undefined} onRetry={() => void refetch()}
+      <div key={view} className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+      {view === "table" ? <DataTable refreshing={isPlaceholderData} columns={columns} rows={products} rowKey={product => product.id} loading={isLoading} error={products.length === 0 ? error : undefined} onRetry={() => void refetch()}
         empty={<div className="p-8 text-center text-sm text-gray-600">{showWithoutStock ? "Sin productos activos" : "Sin productos disponibles"}</div>}
         hasMore={hasNextPage} onLoadMore={() => void fetchNextPage()} loadingMore={isFetchingNextPage} total={productsData?.pages[0].meta.total} /> : isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="bg-white rounded-card p-4 h-40 animate-pulse border border-gray-100" />
+            <div key={i} className="bg-white rounded-card p-4 h-40 animate-pulse motion-reduce:animate-none border border-gray-100" />
           ))}
         </div>
       ) : error && products.length === 0 ? null : products.length === 0 ? (
@@ -199,7 +203,7 @@ export default function Despacho() {
           <p className="text-gray-400 text-sm">{showWithoutStock ? "Sin productos activos" : "Sin productos disponibles"}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+        <div aria-busy={isPlaceholderData} className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
           {products.map((p) => {
             const inCart = items.some((i) => i.productoId === p.id);
             const outOfStock = p.stockActual <= 0;
@@ -209,7 +213,7 @@ export default function Despacho() {
                 onClick={() => !outOfStock && setSelectedProduct(p)}
                 disabled={outOfStock}
                 aria-disabled={outOfStock}
-                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-w-0 bg-white rounded-card p-4 shadow-sm border text-left transition-all relative ${
+                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-w-0 bg-white rounded-card p-4 shadow-sm border text-left transition-[border-color,box-shadow,translate] relative ${
                   inCart ? "border-[hsl(var(--primary)/0.4)] ring-1 ring-[hsl(var(--primary)/0.2)]" : "border-gray-100"
                 } ${outOfStock ? "opacity-50 cursor-not-allowed" : "hover:shadow-md hover:-translate-y-0.5"}`}
               >
@@ -238,6 +242,7 @@ export default function Despacho() {
         </div>
       )}
 
+      </div>
       {view === "cards" && productsData && <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600"><span role="status">{products.length} de {productsData.pages[0].meta.total}</span>{hasNextPage && <Button variant="outline" loading={isFetchingNextPage} onClick={() => void fetchNextPage()}>Cargar más</Button>}</div>}
       {/* Dialogs */}
       <ProductDispatchDialog

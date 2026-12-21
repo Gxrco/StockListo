@@ -21,7 +21,7 @@ export interface AdjustmentCorrection {
   cantidadRetornable?: number;
 }
 
-export function AdjustmentForm({ lot, writeOff, onClose, correction, intro }: { lot: { id: string; cantidadActual: number; cantidadInicial: number }; writeOff: boolean; onClose: () => void; correction?: AdjustmentCorrection; intro?: React.ReactNode }) {
+export function AdjustmentForm({ lot, writeOff, onClose, correction, intro, open = true }: { lot: { id: string; cantidadActual: number; cantidadInicial: number }; writeOff: boolean; open?: boolean; onClose: () => void; correction?: AdjustmentCorrection; intro?: React.ReactNode }) {
   const returning = correction?.tipo === "DEVOLUCION";
   const [cantidad, setCantidad] = useState<number | null>(correction?.cantidad ?? (writeOff ? -lot.cantidadActual : 0));
   const [motivo, setMotivo] = useState(correction?.motivo ?? (writeOff ? "VENCIMIENTO" : "CONTEO"));
@@ -42,7 +42,7 @@ export function AdjustmentForm({ lot, writeOff, onClose, correction, intro }: { 
     },
     onError: e => { setConfirm(false); toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo registrar el ajuste"); },
   });
-  return <Modal open onClose={onClose} onSubmit={e => { e.preventDefault(); if (cantidad !== null && cantidad !== 0) setConfirm(true); }}>
+  return <Modal open={open} onClose={onClose} onSubmit={e => { e.preventDefault(); if (cantidad !== null && cantidad !== 0) setConfirm(true); }}>
     <ModalHeader><ModalTitle>{returning ? "Corregir devolución" : writeOff ? "Dar de baja lote vencido" : "Ajustar lote"}</ModalTitle><ModalDescription>Revisa la cantidad y el motivo antes de confirmar.</ModalDescription></ModalHeader>
     <ModalBody className="space-y-4">
     {intro}

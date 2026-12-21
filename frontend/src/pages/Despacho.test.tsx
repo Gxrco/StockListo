@@ -100,3 +100,18 @@ it("places search, category and right-aligned view controls above the stock chec
   expect(checkbox.parentElement?.parentElement).toBe(view.parentElement?.parentElement?.parentElement);
   await screen.findByText("Sin productos disponibles");
 });
+
+it.each(["table", "cards"])("retains visible products while a category is loading (%s)", async view => {
+  localStorage.setItem("stocklisto-dispatch-view", view);
+  const get = vi.spyOn(api, "get").mockImplementation(async path => {
+    if (path === "/categories") return {data:[{id:"cat", nombre:"Alimentos"}]};
+    if (path.includes("category=")) return new Promise<never>(() => {});
+    return {data:[{id:"p", nombre:"Arroz", codigo:"A", stockActual:10, stockMinimo:0, costoPromedioPonderado:"1.25"}], meta:{pages:1, total:1}};
+  });
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><Despacho /></QueryClientProvider>);
+  await screen.findByText("Arroz");
+  fireEvent.change(screen.getByRole("combobox", {name:"Filtrar por categoría"}), {target:{value:"cat"}});
+  await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining("category=cat")));
+  expect(screen.getByText("Arroz")).toBeVisible();
+  expect(screen.getByText("Arroz").closest('[aria-busy="true"]')).not.toBeNull();
+});

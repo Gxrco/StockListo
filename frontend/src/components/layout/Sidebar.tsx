@@ -1,3 +1,5 @@
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
+import { preloadRoute } from "@/lib/lazyPage";
 import { ModalTitle, ModalDescription } from "@/components/ui/Modal";
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -32,7 +34,7 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
     ],
   },
   {
-    label: "SUPPORT",
+    label: "SOPORTE",
     items: [
       { href: "/alertas", icon: Bell, label: "Alertas", badge: true, roles: ["ADMIN"] },
       { href: "/reportes", icon: BarChart3, label: "Reportes", roles: ["ADMIN"] },
@@ -66,7 +68,7 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav aria-label="Navegación principal" className="sidebar-nav flex-1 min-h-0 overflow-y-auto space-y-6">
+      <nav aria-label="Navegación principal" className="sidebar-nav relative flex-1 min-h-0 overflow-y-auto space-y-6">
         {NAV_SECTIONS.map((section) => ({ ...section,
           items: section.items.filter((item) => !item.roles || (user && item.roles.includes(user.rol))),
         })).filter((section) => section.items.length > 0).map((section) => (
@@ -82,12 +84,14 @@ export function Sidebar() {
                   <li key={item.href}>
                     <Link
                       to={item.href}
+                      onPointerEnter={() => void preloadRoute(item.href)}
+                      onFocus={() => void preloadRoute(item.href)}
                       onClick={() => setOpen(false)}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "pointer-coarse:min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-btn text-sm transition-all relative",
+                        "pointer-coarse:min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-btn text-sm transition-[color,background-color,scale] active:scale-[0.98] motion-reduce:active:scale-100 relative z-10 border border-transparent",
                         active
-                          ? "font-semibold text-[hsl(var(--primary))] bg-white shadow-[0_6px_18px_rgba(15,23,42,0.07)] border border-[hsl(var(--border))]"
+                          ? "font-semibold text-[hsl(var(--primary))]"
                           : "text-gray-600 hover:bg-white/70 hover:text-gray-900",
                       )}
                     >
@@ -105,6 +109,7 @@ export function Sidebar() {
             </ul>
           </div>
         ))}
+        <SlidingIndicator value={pathname} selector='[aria-current="page"]' className="rounded-btn bg-white border border-[hsl(var(--border))] shadow-[0_6px_18px_rgba(15,23,42,0.07)]" />
       </nav>
 
       {/* User + Logout */}
@@ -132,8 +137,8 @@ export function Sidebar() {
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Trigger asChild><button aria-label="Abrir menú" type="button" className="rounded-btn p-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11"><Menu size={22} /></button></Dialog.Trigger>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
-          <Dialog.Content className="fixed inset-y-0 left-0 z-50 w-full max-w-none overflow-y-auto bg-[hsl(var(--panel))] data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left duration-200 motion-reduce:animate-none">
+          <Dialog.Overlay className="data-[state=closed]:pointer-events-none fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
+          <Dialog.Content {...(!open ? { inert: "" } : {})} className="data-[state=closed]:pointer-events-none ease-screen-modal data-[state=open]:duration-[280ms] data-[state=closed]:duration-200 fixed inset-y-0 left-0 z-50 w-full max-w-none overflow-y-auto bg-[hsl(var(--panel))] data-[state=open]:animate-in data-[state=open]:slide-in-from-left data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left motion-reduce:animate-none">
             <ModalTitle className="sr-only">Menú principal</ModalTitle>
             <ModalDescription className="sr-only">Navega por las secciones de StockListo.</ModalDescription>
             <Dialog.Close asChild><button aria-label="Cerrar menú" type="button" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute right-2 top-2 z-10 rounded-btn p-2 bg-white"><X size={18} /></button></Dialog.Close>

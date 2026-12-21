@@ -1,3 +1,5 @@
+import { useDialogPresence } from "@/lib/useDialogPresence";
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart, Package, AlertTriangle } from "lucide-react";
@@ -28,10 +30,11 @@ interface Props {
 }
 
 export function ProductDispatchDialog(props: Props) {
-  return <ProductDialog key={props.product?.id ?? "closed"} {...props} />;
+  const presence = useDialogPresence(props.product, product => product.id);
+  return presence.item && <ProductDialog key={presence.key} {...props} product={presence.item} open={presence.open} />;
 }
 
-function ProductDialog({ product, cartId, onClose }: Props) {
+function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"> & { product: Product; open: boolean }) {
   const qc = useQueryClient();
   const [unit, setUnit] = useState<"unidad" | "caja">("unidad");
   const [cantidad, setCantidad] = useState<number | null>(1);
@@ -119,7 +122,6 @@ function ProductDialog({ product, cartId, onClose }: Props) {
     },
   });
 
-  if (!product) return null;
 
   const maxCantidad = availableLots.reduce((sum, lot) => sum + (automatico && unit === "caja"
     ? Math.floor(lot.cantidadActual / lot.unidadesPorCaja) : lot.cantidadActual), 0);
@@ -132,7 +134,7 @@ function ProductDialog({ product, cartId, onClose }: Props) {
   const isUnavailable = maxCantidad < 1 || lotsPending || !!lotsError;
 
   return (
-    <Modal open={!!product} onClose={onClose}>
+    <Modal open={open} onClose={onClose}>
       <ModalHeader>
         <div className="flex items-center gap-3 pr-8">
           <div className="p-2 bg-[hsl(var(--primary)/0.08)] rounded-xl">
@@ -207,19 +209,21 @@ function ProductDialog({ product, cartId, onClose }: Props) {
         {/* Unit toggle */}
         {automatico && <><div>
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Unidad de despacho</p>
-          <div className="flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
+          <div className="relative flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
             {(["unidad", "caja"] as const).map((u) => (
               <button
                 key={u}
                 type="button"
+                aria-pressed={unit === u}
                 onClick={() => { setUnit(u); setCantidad(1); }}
-                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors capitalize ${
-                  unit === u ? "bg-white text-gray-800 shadow-sm" : "text-gray-500 hover:text-gray-700"
+                className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors capitalize ${
+                  unit === u ? "text-gray-800" : "text-gray-500 hover:text-gray-700"
                 }`}
               >
                 {u === "caja" ? "Caja (según lote)" : "Unidad"}
               </button>
             ))}
+            <SlidingIndicator value={unit} selector='[aria-pressed="true"]' className="rounded-[calc(var(--radius-btn)-2px)] bg-white shadow-sm" />
           </div>
         </div>
 

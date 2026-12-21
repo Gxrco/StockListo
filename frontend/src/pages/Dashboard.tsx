@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useAuthStore } from "@/stores/authStore";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -15,6 +15,17 @@ import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { api } from "@/lib/api";
 import { currency, formatDateTime } from "@/lib/formatters";
 import { useAlertStore } from "@/stores/alertStore";
+
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { gsap, motionAllowed, useGSAP } from "@/lib/motion";
+
+function useKpiEntrance() {
+  const scope = useRef<HTMLDivElement>(null);
+  useGSAP(() => {
+    if (motionAllowed()) gsap.from("[data-kpi]", { y: 12, opacity: 0, duration: 0.35, stagger: 0.05, clearProps: "all" });
+  }, { scope });
+  return scope;
+}
 
 interface Movement {
   id: string;
@@ -48,23 +59,25 @@ function KpiCard({
   value,
   sub,
   tone,
+  loading,
 }: {
   icon: React.ElementType;
   label: string;
-  value: string;
+  value: React.ReactNode;
+  loading?: boolean;
   sub?: string;
   tone?: string;
 }) {
   return (
-    <div className="app-card min-h-28 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+    <div data-kpi className="app-card min-h-28 p-5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <Icon size={16} className={tone ?? "text-[hsl(var(--accent))]"} />
-          <p className="text-base font-medium text-gray-900">{label}</p>
+          <p className="truncate text-base font-medium text-gray-900">{label}</p>
         </div>
-        {sub && <p className="text-sm text-gray-500">{sub}</p>}
+        {sub && <p className="shrink-0 text-sm text-gray-500">{sub}</p>}
       </div>
-      <p className="mt-4 text-2xl font-medium text-gray-900">{value}</p>
+      <div className="mt-4 h-8 text-2xl font-medium text-gray-900 tabular-nums">{loading ? <Skeleton className="h-8 w-24" /> : typeof value === "number" ? <AnimatedNumber value={value} /> : <span className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">{value}</span>}</div>
     </div>
   );
 }
@@ -97,6 +110,8 @@ function Panel({
 }
 
 function AdminDashboard() {
+  const scope = useKpiEntrance();
+  const [barsAnimated, setBarsAnimated] = useState(false);
   const setUnreadCount = useAlertStore((s) => s.setUnreadCount);
 
   const { data: dashData, isLoading, error: dashboardError, refetch: refetchDashboard } = useQuery({
@@ -132,42 +147,41 @@ function AdminDashboard() {
   const chartData = kpis?.chartData ?? [];
 
   return (
-    <div className="space-y-6">
+    <div ref={scope} className="space-y-6">
       <TopHeroCard
         title="Dashboard"
-        stats={kpis ? [
-          { label: "Valor inventario", value: currency(kpis.totalValorInventario) },
-          { label: "Productos", value: String(kpis.totalProductos) },
-          { label: "Stock bajo", value: String(kpis.productosStockBajo) },
-        ] : []}
+        stats={[
+          { label: "Valor inventario", value: kpis ? currency(kpis.totalValorInventario) : "—" },
+          { label: "Productos", value: kpis ? String(kpis.totalProductos) : "—" },
+          { label: "Stock bajo", value: kpis ? String(kpis.productosStockBajo) : "—" },
+        ]}
       />
 
       {dashboardError && <QueryError retry={() => { void refetchDashboard(); }} />}
-      {isLoading && <Skeleton className="h-28" />}
+      {isLoading && <span role="status" aria-label="Cargando resumen" className="sr-only" />}
       {/* KPI cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           icon={Package}
           label="Total productos"
-          value={isLoading ? "—" : String(kpis?.totalProductos ?? 0)}
+          loading={isLoading} value={kpis?.totalProductos ?? 0}
           sub="Actual"
         />
         <KpiCard
           icon={TrendingUp}
           label="Valor inventario"
-          value={isLoading ? "—" : currency(kpis?.totalValorInventario ?? "0")}
+          loading={isLoading} value={currency(kpis?.totalValorInventario ?? "0")}
           sub="Actual"
         />
         <KpiCard
           icon={Truck}
           label="Despachos del mes"
-          value={isLoading ? "—" : String(kpis?.despachosMes ?? 0)}
-          sub="Este mes"
+          loading={isLoading} value={kpis?.despachosMes ?? 0}
         />
         <KpiCard
           icon={Bell}
           label="Alertas no leídas"
-          value={isLoading ? "—" : String(kpis?.alertasNoLeidas ?? 0)}
+          loading={isLoading} value={kpis?.alertasNoLeidas ?? 0}
           sub="Actual"
           tone={kpis && kpis.alertasNoLeidas > 0 ? "text-[hsl(var(--error))]" : undefined}
         />
@@ -178,16 +192,16 @@ function AdminDashboard() {
         <Panel
           title="Actividad — Últimos 30 días"
           icon={Activity}
-          className="xl:col-span-2"
+          className="xl:col-span-2 flex flex-col"
 
         >
-          <div className="p-5">
+          <div className="relative min-h-[240px] flex-1 p-5">
           {isLoading ? <Skeleton className="h-48" /> : dashboardError ? <QueryError retry={() => { void refetchDashboard(); }} /> : chartData.every(row => row.ingresos === 0 && row.despachos === 0) ? (
             <div className="h-48 flex items-center justify-center text-sm text-gray-400">
               Sin movimientos en el período
             </div>
           ) : (
-            <ResponsiveContainer width="100%" height={200}>
+            <div className="absolute inset-5"><ResponsiveContainer width="100%" height="100%" minHeight={200}>
               <BarChart data={chartData} barGap={2} barCategoryGap="30%">
                 <XAxis
                   dataKey="fecha"
@@ -204,18 +218,23 @@ function AdminDashboard() {
                 <Legend iconSize={10} wrapperStyle={{ fontSize: 12 }} />
                 <Bar
                   dataKey="ingresos"
+                  isAnimationActive={motionAllowed() && !barsAnimated}
+                  animationDuration={500}
+                  onAnimationEnd={() => setBarsAnimated(true)}
                   fill="hsl(187, 96%, 20%)"
                   radius={[5, 5, 0, 0]}
                   name="Ingresos"
                 />
                 <Bar
                   dataKey="despachos"
+                  isAnimationActive={motionAllowed() && !barsAnimated}
+                  animationDuration={500}
                   fill="hsl(156, 100%, 42%)"
                   radius={[5, 5, 0, 0]}
                   name="Despachos"
                 />
               </BarChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer></div>
           )}
           </div>
         </Panel>
@@ -297,6 +316,7 @@ function QueryError({ retry }: { retry: () => void }) {
   return <div role="alert" className="p-5 text-sm text-red-700"><p>No se pudieron cargar los datos.</p><button className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-2 underline" onClick={retry}>Reintentar</button></div>;
 }
 function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }) {
+  const scope = useKpiEntrance();
   const query = useQuery({
     queryKey: ["reports", "my-dashboard", userId, viewer],
     queryFn: () => api.get<{ data: ScopedData }>("/reports/my-dashboard"),
@@ -304,22 +324,22 @@ function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }
   });
   const data = query.data?.data;
   const retry = () => { void query.refetch(); };
-  return <div className="space-y-6">
-    <TopHeroCard title="Dashboard" stats={data ? [
-      { label: "Stock bajo", value: String(data.productosStockBajo.length) },
-      { label: "Lotes por vencer", value: String(data.lotesPorVencer.length) },
-    ] : []} />
-    {query.isLoading && <div role="status" aria-label="Cargando resumen"><Skeleton className="h-28" /></div>}
+  return <div ref={scope} className="space-y-6">
+    <TopHeroCard title="Dashboard" stats={[
+      { label: "Stock bajo", value: data ? String(data.productosStockBajo.length) : "—" },
+      { label: "Lotes por vencer", value: data ? String(data.lotesPorVencer.length) : "—" },
+    ]} />
+    {query.isLoading && <span role="status" aria-label="Cargando resumen" className="sr-only" />}
     {query.error && <QueryError retry={retry} />}
     {!viewer && <>
       <nav aria-label="Acciones rápidas" className="app-card flex flex-wrap gap-5 p-5 text-[hsl(var(--primary))]">
         <Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/ingreso">Nuevo ingreso</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/despacho">Nuevo despacho</Link><Link className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center" to="/solicitudes?vista=mias">Mis solicitudes</Link>
       </nav>
-      {data && !query.error && <>
-        <KpiCard icon={Activity} label="Movimientos de hoy" value={String(data.movimientosHoy ?? 0)} sub="" />
+      {!query.error && <>
+        <KpiCard icon={Activity} label="Movimientos de hoy" loading={query.isLoading} value={data?.movimientosHoy ?? 0} sub="" />
         <Panel title="Mis solicitudes esta semana">
-          {Object.keys(data.solicitudesSemana ?? {}).length === 0 ? <EmptyState title="Sin solicitudes esta semana" /> :
-            <div className="flex flex-wrap gap-5 p-5">{Object.entries(data.solicitudesSemana ?? {}).map(([estado, count]) => <div key={estado}><StatusChip variant="neutral" label={estado} /><p className="mt-2 text-2xl">{count}</p></div>)}</div>}
+          {query.isLoading ? <Skeleton className="m-5 h-20" /> : Object.keys(data?.solicitudesSemana ?? {}).length === 0 ? <EmptyState title="Sin solicitudes esta semana" /> :
+            <div className="flex flex-wrap gap-5 p-5">{Object.entries(data?.solicitudesSemana ?? {}).map(([estado, count]) => <div key={estado}><StatusChip variant="neutral" label={estado} /><p className="mt-2 text-2xl">{count}</p></div>)}</div>}
         </Panel>
       </>}
       <Panel title="Mis últimas cinco solicitudes"><DataTable columns={requestColumns} rows={data?.ultimasSolicitudes ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Aún no tienes solicitudes" />} /></Panel>

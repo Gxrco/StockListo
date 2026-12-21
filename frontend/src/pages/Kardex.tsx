@@ -1,3 +1,4 @@
+import { useAuthStore } from "@/stores/authStore";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { fetchProductOptions, optionKey, productLabel, type ProductOption } from "@/lib/useRemoteOptions";
 import { ExportMenu } from "@/components/ui/ExportMenu";
@@ -10,7 +11,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { compareDecimal, currency } from "@/lib/formatters";
@@ -26,6 +27,7 @@ export interface KardexPage {
 }
 
 export default function Kardex() {
+    const user = useAuthStore(s => s.user);
     const navigate = useNavigate();
     const [columns, setColumns] = useState(readKardexColumns);
     const { productId: paramProductId } = useParams<{
@@ -47,12 +49,13 @@ export default function Kardex() {
         params.set("from", from);
     if (to)
         params.set("to", to);
-    const { data, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
-        queryKey: ["kardex", productId, from, to],
+    const { data, isLoading, isPlaceholderData, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery<KardexPage>({
+        queryKey: ["kardex", productId, user?.id, user?.rol, from, to],
+        placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === productId && previousQuery?.queryKey[2] === user?.id && previousQuery?.queryKey[3] === user?.rol ? keepPreviousData(previous) : undefined,
         initialPageParam: "",
         queryFn: ({ pageParam }) => {
             const pageParams = new URLSearchParams(params);
-            if (pageParam) pageParams.set("cursor", pageParam);
+            if (pageParam) pageParams.set("cursor", String(pageParam));
             return api.get<KardexPage>(`/kardex/products/${productId}?${pageParams}`);
         },
         getNextPageParam: (page) => page.meta.nextCursor ?? undefined,
@@ -112,7 +115,7 @@ export default function Kardex() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={rows} rowKey={r => r.id} loading={!!productId && isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (r) => <>
+        <DataTable rows={rows} rowKey={r => r.id} refreshing={isPlaceholderData} loading={!!productId && isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (r) => <>
                     <DateCell iso={r.fecha_movimiento} />
                   </> }, { id: "c1", header: "Tipo", priority: "secondary", cell: (r) => <>{tipoMovimientoChip(r.tipo)}</> }, { id: "c2", header: "Cantidad", priority: "secondary", cell: (r) => <>
                     {r.cantidad > 0 ? `+${r.cantidad}` : r.cantidad}

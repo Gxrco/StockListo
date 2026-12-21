@@ -1,6 +1,9 @@
+import { Skeleton } from "@/components/ui/Skeleton";
+import { gsap, useGSAP, motionAllowed } from "@/lib/motion";
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button } from "@/components/ui/Button";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, CheckCircle, RefreshCw } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -129,7 +132,17 @@ function AlertRow({ a, onMarkRead }: { a: Alert; onMarkRead?: () => void }) {
   );
 }
 
+function RefreshIcon({ revision, size }: { revision: number; size: number }) {
+  const icon = useRef<SVGSVGElement>(null);
+  useGSAP(() => {
+    if (revision && motionAllowed()) gsap.fromTo(icon.current, { rotation: 0 }, { rotation: 360, duration: 0.5, ease: "power2.out", clearProps: "all" });
+  }, { scope: icon, dependencies: [revision], revertOnUpdate: true });
+  return <RefreshCw ref={icon} size={size} aria-hidden="true" />;
+}
+
 export default function Alertas() {
+  const [tab, setTab] = useState("active");
+  const [refreshRevision, setRefreshRevision] = useState(0);
   const qc = useQueryClient();
   const { setUnreadCount } = useAlertStore();
   const [tipo, setTipo] = useState("");
@@ -153,7 +166,7 @@ export default function Alertas() {
     },
     refetchInterval: 30_000,
   });
-  const { isLoading: loadingActive, isFetching, error: activeError } = activeQuery;
+  const { isLoading: loadingActive, error: activeError } = activeQuery;
   const { isLoading: loadingArchived, error: archivedError } = archivedQuery;
   const refetch = () => qc.invalidateQueries({ queryKey: ["alerts"] });
 
@@ -209,7 +222,7 @@ export default function Alertas() {
             disabled={runEvaluation.isPending}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 border border-gray-200 rounded-btn px-3 py-1.5 transition-colors disabled:opacity-50"
           >
-            <RefreshCw size={12} className={runEvaluation.isPending ? "animate-spin" : ""} />
+            <RefreshCw size={12} aria-hidden="true" className={runEvaluation.isPending ? "animate-spin motion-reduce:animate-none" : ""} />
             Evaluar
           </button>
           <button
@@ -244,23 +257,23 @@ export default function Alertas() {
           Solo no leídas
         </label>
         <button
-          onClick={() => refetch()}
+          onClick={() => { setRefreshRevision(v => v + 1); void refetch(); }}
           aria-label="Actualizar alertas"
           title="Actualizar alertas"
-          className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-gray-600 transition-colors ${isFetching ? "animate-spin" : ""}`}
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-gray-600 transition-colors"
         >
-          <RefreshCw size={13} />
+          <RefreshIcon revision={refreshRevision} size={13} />
         </button>
       </div>
 
       {(activeError || archivedError || counts.error) && <p role="alert" className="text-red-700">{(activeError || archivedError || counts.error) instanceof ApiError ? ((activeError || archivedError || counts.error) as ApiError).problem.detail : "No se pudieron cargar las alertas."}</p>}
       {/* Tabs */}
-      <Tabs.Root defaultValue="active">
+      <Tabs.Root value={tab} onValueChange={setTab}>
         <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-          <Tabs.List className="flex gap-0 px-4 border-b border-gray-100">
+          <Tabs.List className="relative flex gap-0 px-4 border-b border-gray-100">
             <Tabs.Trigger
               value="active"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors data-[state=active]:border-[hsl(var(--primary))] data-[state=active]:text-[hsl(var(--primary))] border-transparent text-gray-500 hover:text-gray-700"
+              className="relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-3 text-sm font-medium transition-colors data-[state=active]:text-[hsl(var(--primary))] border-transparent text-gray-500 hover:text-gray-700"
             >
               Activas
               {activeTotal !== undefined && (
@@ -271,7 +284,7 @@ export default function Alertas() {
             </Tabs.Trigger>
             <Tabs.Trigger
               value="archived"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors data-[state=active]:border-[hsl(var(--primary))] data-[state=active]:text-[hsl(var(--primary))] border-transparent text-gray-500 hover:text-gray-700"
+              className="relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-3 text-sm font-medium transition-colors data-[state=active]:text-[hsl(var(--primary))] border-transparent text-gray-500 hover:text-gray-700"
             >
               Archivadas
               {archivedTotal !== undefined && (
@@ -280,11 +293,11 @@ export default function Alertas() {
                 </span>
               )}
             </Tabs.Trigger>
-          </Tabs.List>
+          <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>
 
-          <Tabs.Content value="active" className="divide-y divide-gray-50">
+          <Tabs.Content value="active" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none divide-y divide-gray-50">
             {loadingActive ? (
-              <p className="px-5 py-10 text-center text-sm text-gray-400">Cargando...</p>
+              <div role="status" aria-label="Cargando alertas" className="space-y-4 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-20 w-full" />)}</div>
             ) : activeError && active.length === 0 ? null : active.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <CheckCircle size={32} className="text-green-400 mx-auto mb-2" />
@@ -300,9 +313,9 @@ export default function Alertas() {
             {continuation(activeQuery)}
           </Tabs.Content>
 
-          <Tabs.Content value="archived" className="divide-y divide-gray-50">
+          <Tabs.Content value="archived" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none divide-y divide-gray-50">
             {loadingArchived ? (
-              <p className="px-5 py-10 text-center text-sm text-gray-400">Cargando...</p>
+              <div role="status" aria-label="Cargando alertas" className="space-y-4 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-20 w-full" />)}</div>
             ) : archivedError && archived.length === 0 ? null : archived.length === 0 ? (
               <p className="px-5 py-10 text-center text-sm text-gray-400">Sin alertas archivadas</p>
             ) : archived.map((a: Alert) => (
