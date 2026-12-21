@@ -227,7 +227,7 @@ function AdminDashboard() {
             detail: `${r.solicitanteNombre ?? "Usuario"} · ${r.totalUnidades} uds. · ${formatDate(r.createdAt)}` }))} />
         <AttentionPanel title="Stock bajo" icon={PackageX} to="/inventario?estado=low" empty="Ningún producto bajo su mínimo"
           loading={scoped.isLoading} error={scoped.error} retry={retryScoped} count={lowProducts.length}
-          items={byUrgency(lowProducts).slice(0, 5).map(p => ({ id: p.id, to: productPath(p), title: p.nombre, detail: `${p.stockActual} uds. · ${p.stockMinimo > 0 ? `mínimo ${p.stockMinimo}` : "sin mínimo definido"}`, chip: stockStatusChip(p.stockActual, p.stockMinimo) }))} />
+          items={byUrgency(lowProducts).slice(0, 5).map(p => ({ id: p.id, to: productPath(p), title: p.nombre, detail: `${p.stockActual} uds. · mínimo ${p.stockMinimo}`, chip: stockStatusChip(p.stockActual, p.stockMinimo) }))} />
         <AttentionPanel title="Lotes por vencer" icon={CalendarClock} to="/reportes?reporte=expiry" empty={scoped.data ? `Nada vence en los próximos ${scoped.data.data.diasAnticipacionVencimiento} días` : "Sin lotes por vencer"}
           loading={scoped.isLoading} error={scoped.error} retry={retryScoped} count={expiring.length}
           items={expiring.slice(0, 5).map(l => ({ id: l.loteId, to: lotPath(l), title: l.productoNombre, detail: `${l.cantidadActual} uds. en existencia`, chip: expiryChip(l.fechaVencimiento) }))} />

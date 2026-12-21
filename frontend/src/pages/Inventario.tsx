@@ -231,7 +231,7 @@ export default function Inventario() {
               </div>
               <Input required label="Nombre del producto" error={createForm.formState.errors.nombre?.message} {...createForm.register("nombre")} placeholder="ej. Agua pura 500ml" />
               <Select required label="Categoría" error={createForm.formState.errors.idCategoria?.message} {...createForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
-              <Controller name="stockMinimo" control={createForm.control} render={({ field }) => <NumberField required label="Stock mínimo (alerta)" min={0} error={createForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
+              <Controller name="stockMinimo" control={createForm.control} render={({ field }) => <NumberField required label="Stock mínimo (alerta)" hint="Con 0 no se generan alertas de stock." min={0} error={createForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
               <Textarea label="Descripción" {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." />
             </div>
           </ModalBody>
@@ -258,7 +258,7 @@ export default function Inventario() {
               <Select required label="Categoría" error={editForm.formState.errors.idCategoria?.message} {...editForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Select required label="Unidad base" error={editForm.formState.errors.unidadBase?.message} {...editForm.register("unidadBase")} options={unidadOptions}/>
-                <Controller name="stockMinimo" control={editForm.control} render={({ field }) => <NumberField required label="Stock mínimo" min={0} error={editForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
+                <Controller name="stockMinimo" control={editForm.control} render={({ field }) => <NumberField required label="Stock mínimo" hint="Con 0 no se generan alertas de stock." min={0} error={editForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
               </div>
               <Textarea label="Descripción" {...editForm.register("descripcion")} rows={2} />
             </div>

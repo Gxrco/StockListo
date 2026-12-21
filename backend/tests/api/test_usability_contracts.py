@@ -11,6 +11,7 @@ from app.core.policy import load_policy
 from app.models.categoria import Categoria
 from app.models.lote import Lote
 from app.models.producto import Producto
+from app.repositories.producto_repo import is_low_stock
 
 
 async def seed(uow, *specs):
@@ -125,3 +126,45 @@ async def test_new_users_need_a_real_password(client, as_user, admin_user, passw
         json={"nombre": "Nuevo", "email": "nuevo@test.dev", "password": password},
     )
     assert response.status_code == 422
+
+
+async def test_a_product_without_minimum_is_never_low(client, uow, as_user, admin_user):
+    without, low = await seed(uow, (0, Decimal("1")), (0, Decimal("1")))
+    as_user(admin_user)
+    await client.post("/api/v1/alerts/evaluate")
+    assert (await client.get("/api/v1/alerts")).json()["meta"]["total"] == 2
+
+    await uow.session.refresh(without)
+    without.stock_minimo = 0
+    await uow.commit()
+    result = (await client.post("/api/v1/alerts/evaluate")).json()["data"]
+    assert result["stockBajo"] == 1
+    active = (await client.get("/api/v1/alerts")).json()["data"]
+    assert [a["productoId"] for a in active] == [str(low.id)]
+    # Its earlier alert is archived, not lost.
+    archived = (await client.get("/api/v1/alerts?archived=true")).json()["data"]
+    assert [a["productoId"] for a in archived] == [str(without.id)]
+
+    low_ids = [p["id"] for p in (await client.get("/api/v1/products?status=low")).json()["data"]]
+    assert low_ids == [str(low.id)]
+    out = (await client.get("/api/v1/products?status=out")).json()["data"]
+    assert {p["id"] for p in out} == {str(without.id), str(low.id)}
+    dashboard = (await client.get("/api/v1/reports/dashboard")).json()["data"]
+    assert dashboard["productosStockBajo"] == 1
+    mine = (await client.get("/api/v1/reports/my-dashboard")).json()["data"]
+    assert [p["id"] for p in mine["productosStockBajo"]] == [str(low.id)]
+
+
+@pytest.mark.parametrize(
+    ("activo", "stock", "minimo", "expected"),
+    [
+        (True, 0, 0, False),
+        (True, 0, 5, True),
+        (True, 5, 5, True),
+        (True, 6, 5, False),
+        (False, 0, 5, False),
+    ],
+)
+def test_is_low_stock(activo, stock, minimo, expected):
+    product = Producto(activo=activo, stock_actual=stock, stock_minimo=minimo)
+    assert is_low_stock(product) is expected

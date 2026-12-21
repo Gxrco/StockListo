@@ -765,9 +765,10 @@ class DispatchService:
                 movimientos_ids.append(str(mov.id))
 
         for producto in touched_products.values():
-            if not producto.activo or producto.stock_actual > producto.stock_minimo:
+            from app.repositories.producto_repo import is_low_stock, stock_severity
+
+            if not is_low_stock(producto):
                 continue
-            from app.repositories.producto_repo import stock_severity
 
             severidad = stock_severity(producto.stock_actual, producto.stock_minimo)
             await self.uow.alertas.upsert_for_day(

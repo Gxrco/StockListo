@@ -15,8 +15,20 @@ def stock_severity(stock_actual: int, stock_minimo: int) -> str:
 
 
 def low_stock_condition() -> ColumnElement[bool]:
-    """Low includes zero stock, for both alerts/KPIs and the inventory filter."""
-    return and_(Producto.activo.is_(True), Producto.stock_actual <= Producto.stock_minimo)
+    """Low needs a minimum: with `stock_minimo = 0` nobody asked to be warned.
+
+    Shared by alerts, KPIs, reports and the inventory filter; `is_low_stock` is its twin
+    for a loaded product.
+    """
+    return and_(
+        Producto.activo.is_(True),
+        Producto.stock_minimo > 0,
+        Producto.stock_actual <= Producto.stock_minimo,
+    )
+
+
+def is_low_stock(producto: Producto) -> bool:
+    return producto.activo and 0 < producto.stock_minimo >= producto.stock_actual
 
 
 class ProductoRepository(BaseRepository[Producto]):

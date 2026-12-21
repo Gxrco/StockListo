@@ -156,7 +156,7 @@ function InlineProduct({ onSelect, onCancel }: { onSelect: (p: Product) => void;
       options={(data?.data ?? []).map(c => ({value:c.id, label:c.nombre}))} />}
     {isError && <Button type="button" onClick={() => void refetch()}>Reintentar categorías</Button>}
     <Select label="Unidad base" name="unidadBase" defaultValue="unidad" required options={unidadOptions} />
-    <NumberField label="Stock mínimo" name="stockMinimo" min={0} value={stockMinimo} onValueChange={setStockMinimo} required />
+    <NumberField label="Stock mínimo" hint="Con 0 no se generan alertas de stock." name="stockMinimo" min={0} value={stockMinimo} onValueChange={setStockMinimo} required />
     </div>
     {error && <p role="alert">{error}</p>}
     {mutation.isPending && <p role="status">Creando producto…</p>}

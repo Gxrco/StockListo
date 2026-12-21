@@ -489,7 +489,7 @@ Las correcciones añaden movimientos al Kardex; nunca editan movimientos anterio
 
 | Tarea | Frecuencia | Qué hace |
 |---|---|---|
-| `low_stock.evaluate_low_stock` | 300 s | Si `alertasStockActivas`: `STOCK_MINIMO` cuando `stock_actual <= stock_minimo`; `CRITICAL` a ≤50 % del mínimo. Resuelve las que ya no aplican. |
+| `low_stock.evaluate_low_stock` | 300 s | Si `alertasStockActivas`: `STOCK_MINIMO` cuando `stock_minimo > 0` y `stock_actual <= stock_minimo`; `CRITICAL` a ≤50 % del mínimo. Resuelve las que ya no aplican. |
 | `expiring_lots.evaluate_expiring_lots` | Diaria 06:00 UTC | Si `alertasVencimientoActivas`: una alerta por lote dentro de `diasAnticipacionVencimiento`; `CRITICAL` a ≤ `max(1, ventana // 4)` días o ya vencido. |
 | `cart_audit.audit_expired_carts` | 60 s | Elimina reservas cuyos carritos expiraron. |
 | `request_expiry` | Diaria 06:30 UTC | Marca como `VENCIDA` las solicitudes pendientes que superan el plazo. |
