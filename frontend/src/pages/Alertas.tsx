@@ -49,8 +49,8 @@ function TipoChip({ tipo }: { tipo: string }) {
   const styles: Record<string, string> = {
     STOCK_MINIMO: "bg-orange-50 text-orange-700",
     VENCIMIENTO: "bg-red-50 text-red-600",
-    INGRESO_PENDIENTE: "bg-green-50 text-green-700",
-    DESPACHO_PENDIENTE: "bg-teal-50 text-teal-700",
+    INGRESO_PENDIENTE: "bg-green-100 text-green-800",
+    DESPACHO_PENDIENTE: "bg-sky-100 text-sky-800",
   };
   const labels: Record<string, string> = {
     STOCK_MINIMO: "Stock mínimo",
