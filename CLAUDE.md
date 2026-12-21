@@ -419,7 +419,7 @@ attributed to the approver.
 
 | Task | Schedule | What it does |
 |---|---|---|
-| `low_stock.evaluate_low_stock` | every 300s | Skipped when `alertasStockActivas` is off. Upserts `STOCK_MINIMO` for `stock_actual <= stock_minimo`; `CRITICAL` at ≤50% of minimum; resolves alerts for products no longer low. |
+| `low_stock.evaluate_low_stock` | every 300s | Skipped when `alertasStockActivas` is off. Upserts `STOCK_MINIMO` for low products (`stock_minimo > 0` and `stock_actual <= stock_minimo`); `CRITICAL` at ≤50% of minimum; resolves alerts for products no longer low. |
 | `expiring_lots.evaluate_expiring_lots` | daily 06:00 UTC | Skipped when `alertasVencimientoActivas` is off. Upserts one `VENCIMIENTO` per lot expiring within `diasAnticipacionVencimiento` days; `CRITICAL` at ≤ `max(1, window // 4)` days, and for lots already expired. |
 | `cart_audit.audit_expired_carts` | every 60s | Garbage-collects `reserva:lote:*` fields whose cart meta key has expired (atomic Lua check-and-delete). |
 | `request_expiry` | daily 06:30 UTC | Closes `PENDIENTE` requests older than `REQUEST_EXPIRY_DAYS` as `VENCIDA`. |
@@ -443,9 +443,10 @@ returns the same day, and a read alert **turns unread again when severity worsen
 resolves the same product/tipo/lot's alerts from earlier days, and alerts for products
 or lots that no longer qualify are resolved — so a product low for ten days holds one
 pending alert. Already-expired lots that are active and hold stock alert as `CRITICAL`
-"vencido". "Low" has one definition (`producto_repo`): active and
-`stock_actual <= stock_minimo`, zero included; both `STOCK_MINIMO` writers share one
-severity function. Authorization requests keep `id_producto = NULL` and never collide.
+"vencido". "Low" has one definition (`producto_repo.low_stock_condition`, and `is_low_stock` for a
+loaded product): active, `stock_minimo > 0` and `stock_actual <= stock_minimo`. A minimum of 0 means
+"do not warn me", even with no stock; the inventory filter "Sin stock" still finds those products.
+Both `STOCK_MINIMO` writers share one severity function. Authorization requests keep `id_producto = NULL` and never collide.
 
 ## Routes actually mounted
 
