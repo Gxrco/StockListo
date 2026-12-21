@@ -155,15 +155,20 @@ export default function Alertas() {
   const [tipo, setTipo] = useState("");
   const [soloNoLeidas, setSoloNoLeidas] = useState(false);
 
+  // "Todas" is an inbox: once read, a stock or expiry alert only stays under its own type.
+  // Pending requests are never marked as read, so none of them is hidden here.
+  const conditionTipo = tipo === "STOCK_MINIMO" || tipo === "VENCIMIENTO";
+  const onlyUnread = !tipo || (conditionTipo && soloNoLeidas);
+
   const buildParams = (archived: boolean) => {
     const p = new URLSearchParams({ limit: "50" });
     if (tipo) p.set("tipo", tipo);
-    if (soloNoLeidas && !archived) p.set("status", "unread");
+    if (onlyUnread && !archived) p.set("status", "unread");
     if (archived) p.set("archived", "true");
     return p.toString();
   };
 
-  const activeQuery = useCursorList<Alert>(["alerts", "active", tipo, soloNoLeidas], `/alerts?${buildParams(false)}`, data => data, true, 30_000, true);
+  const activeQuery = useCursorList<Alert>(["alerts", "active", tipo, onlyUnread], `/alerts?${buildParams(false)}`, data => data, true, 30_000, true);
   const archivedQuery = useCursorList<Alert>(["alerts", "archived", tipo], `/alerts?${buildParams(true)}`, data => data, true, undefined, true);
   const counts = useQuery({
     queryKey: ["alerts", "header-counts"],
@@ -212,7 +217,7 @@ export default function Alertas() {
   const unread = counts.data?.unread;
   const pendingAuth = counts.data?.pending;
   const unreadNonAuth = counts.data ? Math.max(0, counts.data.unread - counts.data.pending) : 0;
-  const continuation = (query: typeof activeQuery) => <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-gray-600">
+  const continuation = (query: typeof activeQuery) => (query.rows.length > 0 || query.isError) && <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-gray-600">
     <span role="status">{query.rows.length} de {query.first?.meta.total ?? "—"}</span>
     {query.isError && <Button variant="outline" onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}>Reintentar</Button>}
     {query.hasNextPage && <Button variant="outline" loading={query.isFetchingNextPage} onClick={query.tableProps.onLoadMore}>Cargar más</Button>}
@@ -231,7 +236,9 @@ export default function Alertas() {
               <span className="text-orange-700 font-medium">{pendingAuth} esperan autorización</span>
             )}
           </p>
-          <p className="text-xs text-gray-500 mt-0.5">Las alertas de stock y vencimiento siguen activas, aunque estén leídas, hasta que se resuelva la causa.</p>
+          {(!tipo || conditionTipo) && <p className="text-xs text-gray-500 mt-0.5">{tipo
+            ? "Incluye las ya leídas: siguen aquí hasta que se resuelva la causa."
+            : "Aquí ves lo que falta por leer o autorizar. Las ya leídas siguen en Stock y Vencimientos hasta que se resuelva la causa."}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -271,15 +278,15 @@ export default function Alertas() {
           ))}
           <SlidingIndicator value={tipo} selector='[aria-pressed="true"]' className="rounded-btn bg-[hsl(var(--primary))]" />
         </div>
-        <label className="ml-auto flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        {conditionTipo && <label className="ml-auto flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
           <input type="checkbox" checked={soloNoLeidas} onChange={(e) => setSoloNoLeidas(e.target.checked)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm rounded" />
           Solo no leídas
-        </label>
+        </label>}
         <button
           onClick={() => { setRefreshRevision(v => v + 1); void refetch(); }}
           aria-label="Actualizar alertas"
           title="Actualizar alertas"
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-gray-600 transition-colors"
+          className={`${conditionTipo ? "" : "ml-auto "}pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-gray-600 transition-colors`}
         >
           <RefreshIcon revision={refreshRevision} size={13} />
         </button>
@@ -294,7 +301,7 @@ export default function Alertas() {
               value="active"
               className="relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-3 text-sm font-medium transition-colors data-[state=active]:text-[hsl(var(--primary))] border-transparent text-gray-500 hover:text-gray-700"
             >
-              Activas
+              {tipo ? "Activas" : "Pendientes"}
               {activeTotal !== undefined && (
                 <span className="ml-2 text-[10px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded-full font-medium">
                   {activeTotal}
@@ -320,7 +327,7 @@ export default function Alertas() {
             ) : activeError && active.length === 0 ? null : active.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <CheckCircle size={32} className="text-green-400 mx-auto mb-2" />
-                <p className="text-sm text-gray-600">{soloNoLeidas ? "Sin alertas por leer" : "Sin alertas activas"}</p>
+                <p className="text-sm text-gray-600">{!tipo ? "Estás al día: no hay nada por leer ni autorizar" : onlyUnread ? "Sin alertas por leer" : "Sin alertas activas"}</p>
               </div>
             ) : <div aria-busy={activeQuery.isPlaceholderData} className={`divide-y divide-gray-50 transition-opacity duration-150 ${activeQuery.isPlaceholderData ? "opacity-60" : ""}`}>{active.map((a: Alert) => (
               <AlertRow

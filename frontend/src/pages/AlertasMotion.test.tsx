@@ -14,7 +14,7 @@ it("rotates only the requested refresh icon and leaves background refreshes stil
   const animate = vi.spyOn(gsap, "fromTo");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><Alertas /></MemoryRouter></QueryClientProvider>);
-  expect(await screen.findByText("Sin alertas activas")).toBeInTheDocument();
+  expect(await screen.findByText("Estás al día: no hay nada por leer ni autorizar")).toBeInTheDocument();
   expect(animate).not.toHaveBeenCalled();
   await act(async () => { await client.invalidateQueries({ queryKey: ["alerts"] }); });
   expect(animate).not.toHaveBeenCalled();

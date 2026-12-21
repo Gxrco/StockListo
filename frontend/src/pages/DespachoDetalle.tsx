@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { ArrowLeft, ClipboardCheck, Printer } from "lucide-react";
 import { exportFilename } from "@/lib/download";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/ButtonLink";
 import { usePhoneLayout } from "@/components/ui/usePhoneLayout";
 import { NumberField } from "@/components/ui/NumberField";
 import { Textarea } from "@/components/ui/Textarea";
@@ -78,7 +80,11 @@ export default function DespachoDetalle() {
       html, body, #root, #root > div, main { height: auto !important; overflow: visible !important; background: white !important; }
       @page { margin: 15mm; }
     }`}</style>
-    <div className="no-print flex flex-wrap gap-4 items-center"><Link to="/despachos" className="underline pointer-coarse:min-h-11 content-center">Volver a despachos</Link><Button onClick={() => window.print()}>Imprimir</Button></div>
+    <div className="no-print flex flex-wrap items-center gap-2">
+      <ButtonLink variant="ghost" to="/despachos" className="mr-auto basis-full justify-start sm:basis-auto"><ArrowLeft size={16} aria-hidden="true" />Volver a despachos</ButtonLink>
+      {note.solicitudId && <ButtonLink to={`/solicitudes?id=${note.solicitudId}`} aria-label={`Ver solicitud ${note.solicitudReferencia}`}><ClipboardCheck size={16} aria-hidden="true" />Ver solicitud</ButtonLink>}
+      <Button onClick={() => window.print()}><Printer size={16} aria-hidden="true" />Imprimir</Button>
+    </div>
     <header className="app-card p-6 space-y-5">
     <div>
     <p className="hidden print:block text-xl font-bold mb-2">StockListo</p>
@@ -91,8 +97,8 @@ export default function DespachoDetalle() {
       <div><dt>Autorizó</dt><dd>{authorizationText(note)}</dd></div>
       <div><dt>Destino</dt><dd>{note.destino || "Sin especificar"}</dd></div>
       <div><dt>Fecha de ejecución</dt><dd>{note.fechaEjecucion ? formatDateTime(note.fechaEjecucion) : "Sin ejecutar"}</dd></div>
+      {note.solicitudId && <div><dt>Solicitud</dt><dd>{note.solicitudReferencia}</dd></div>}
     </dl>
-    {note.solicitudId && <Link className="inline-flex items-center underline pointer-coarse:min-h-11" to={`/solicitudes?id=${note.solicitudId}`}>Solicitud {note.solicitudReferencia}</Link>}
     {note.observaciones && <p className="whitespace-pre-wrap text-sm">Observaciones: {note.observaciones}</p>}
     </header>
     <section className="app-card p-6 space-y-4" aria-label="Detalle de productos">

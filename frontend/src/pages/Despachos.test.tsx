@@ -17,12 +17,15 @@ afterEach(cleanup);
 it("lists notes with links and sends state/date filters", async () => {
   vi.mocked(api.get).mockResolvedValue({ data: [header], meta: { total: 1 } });
   show(<Despachos />);
-  expect(await screen.findByRole("link", { name: "#42" })).toHaveAttribute("href", "/despachos/note");
+  expect(await screen.findByRole("link", { name: "Ver nota #42" })).toHaveAttribute("href", "/despachos/note");
   expect(screen.getByText("Ejecutado", { selector: "span" })).toHaveClass("bg-green-100");
   fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "EJECUTADO" } });
   fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-01" } });
   await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("desde=2026-11-01")));
   expect(vi.mocked(api.get).mock.lastCall?.[0]).toContain("estado=EJECUTADO");
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+  await waitFor(() => expect(screen.getByLabelText("Desde")).toHaveValue(""));
+  expect(screen.queryByRole("button", { name: "Limpiar filtros" })).not.toBeInTheDocument();
 });
 it("prints every lot line and the note header without paging", async () => {
   vi.mocked(api.get).mockResolvedValue({ data: { ...header, lineas: Array.from({ length: 45 }, (_, i) => ({ id: String(i), productoNombre: `Producto ${i}`, loteId: `lote-${i}`, fechaVencimiento: null, cantidad: 1, unidadPresentacion: "unidad", cantidadPresentacion: 1, costoUnitario: "0.1" })) } });
@@ -78,8 +81,8 @@ it("pages notes using the server total", async () => {
   show(<Despachos />);
   expect(await screen.findByText("21 registros")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
-  expect(await screen.findByRole("link", { name: "#43" })).toHaveAttribute("href", "/despachos/next");
-  expect(screen.getByRole("link", { name: "#43" })).toHaveClass("pointer-coarse:min-h-11");
+  expect(await screen.findByRole("link", { name: "Ver nota #43" })).toHaveAttribute("href", "/despachos/next");
+  expect(screen.getByRole("link", { name: "Ver nota #43" })).toHaveClass("pointer-coarse:min-h-11");
   expect(api.get).toHaveBeenCalledWith("/despachos?page=2&limit=20");
   expect(screen.getByText("pág. 2 / 2")).toBeInTheDocument();
 });
@@ -88,13 +91,13 @@ it.each([true, false])("links the note list and detail to their request only whe
   const note = { ...header, solicitudId: linked ? "request" : null, solicitudReferencia: linked ? "SOL-42" : null };
   vi.mocked(api.get).mockResolvedValue({ data: [note], meta: { total: 1 } });
   show(<Despachos />);
-  await screen.findByRole("link", { name: "#42" });
-  if (linked) expect(screen.getByRole("link", { name: "Solicitud SOL-42" })).toHaveAttribute("href", "/solicitudes?id=request");
-  else expect(screen.queryByRole("link", { name: /Solicitud SOL/ })).not.toBeInTheDocument();
+  await screen.findByRole("link", { name: "Ver nota #42" });
+  if (linked) expect(screen.getByRole("link", { name: "Ver solicitud SOL-42" })).toHaveAttribute("href", "/solicitudes?id=request");
+  else expect(screen.queryByRole("link", { name: /Ver solicitud/ })).not.toBeInTheDocument();
   cleanup();
   vi.mocked(api.get).mockResolvedValue({ data: { ...note, lineas: [] } });
   show(<Routes><Route path="/despachos/:id" element={<DespachoDetalle />} /></Routes>, "/despachos/note");
   await screen.findByRole("heading", { name: "Nota de despacho #42" });
-  if (linked) expect(screen.getByRole("link", { name: "Solicitud SOL-42" })).toHaveAttribute("href", "/solicitudes?id=request");
-  else expect(screen.queryByRole("link", { name: /Solicitud SOL/ })).not.toBeInTheDocument();
+  if (linked) expect(screen.getByRole("link", { name: "Ver solicitud SOL-42" })).toHaveAttribute("href", "/solicitudes?id=request");
+  else expect(screen.queryByRole("link", { name: /Ver solicitud/ })).not.toBeInTheDocument();
 });
