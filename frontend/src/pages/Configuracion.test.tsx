@@ -96,7 +96,7 @@ it("suggests a prefix for a new category, announces its codes and rejects a take
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/categories/hem", { nombre: "Hematología", descripcion: undefined, prefijoCodigo: undefined }));
 });
 
-it("turns code suggestions off beside the category list", async () => {
+it("turns code suggestions off above the category list", async () => {
   vi.clearAllMocks();
   const config = { sugerirCodigo: true };
   vi.mocked(api.get).mockImplementation(async path => ({ data: path === "/config" ? config : [] }));

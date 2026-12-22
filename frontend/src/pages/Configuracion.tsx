@@ -60,11 +60,14 @@ function Toggle({
 /** Content of one tab. The tab card is the only frame, and the tab itself is the visible title. */
 function Section({
   title,
+  heading,
   description,
   action,
   children,
 }: {
   title: string;
+  /** Visible title, for a tab with more than one block. */
+  heading?: string;
   description: string;
   action?: React.ReactNode;
   children: React.ReactNode;
@@ -73,7 +76,10 @@ function Section({
     <div className="overflow-hidden rounded-b-card">
       <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-5 py-4">
         <h2 className="sr-only">{title}</h2>
-        <p className="min-w-48 flex-1 text-sm text-gray-600">{description}</p>
+        <div className="min-w-48 flex-1">
+          {heading && <h3 className="mb-1 text-base font-semibold text-gray-800">{heading}</h3>}
+          <p className="text-sm text-gray-600">{description}</p>
+        </div>
         {action && <div className="ml-auto shrink-0">{action}</div>}
       </div>
       {children}
@@ -359,6 +365,7 @@ function CategoriasSection({ suggests }: { suggests: boolean }) {
   return (
     <Section
       title="Categorías"
+      heading="Registradas"
       description="Organiza tus productos. Cada categoría tiene un prefijo con el que empiezan los códigos de sus productos"
       action={
         <Button variant="outline" size="sm" onClick={() => { setAddOpen(true); setEditId(null); }}>
@@ -841,20 +848,15 @@ export default function Configuracion() {
           </Tabs.Content>
 
           <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
-            {/* The setting beside the list from `lg`, above it on smaller screens. */}
-            <div className="lg:grid lg:grid-cols-[19rem_minmax(0,1fr)]">
-              <div className="border-b-8 border-gray-100 px-5 py-6 lg:border-b-0 lg:border-r lg:p-6">
-                {config && <>
-                  <div className="flex items-start justify-between gap-6">
-                    <p id="sugerir-codigo" className="text-sm font-medium text-gray-800">Sugerir código al registrar productos</p>
-                    <Toggle aria-labelledby="sugerir-codigo" checked={config.sugerirCodigo} onChange={sugerirCodigo => patchMut.mutate({ sugerirCodigo })} />
-                  </div>
-                  <p className="mt-3 text-sm leading-relaxed text-gray-600">Al elegir la categoría se llena el código que sigue, y se puede cambiar.</p>
-                  <p className="mt-2 text-sm leading-relaxed text-gray-600">Si lo desactivas, se escribe a mano.</p>
-                </>}
+            {config && <div className="px-5 pb-4 pt-6">
+              <h3 className="text-base font-semibold text-gray-800">Configuración</h3>
+              <div className="mt-3 rounded-card bg-gray-50">
+                <SettingRow label="Sugerir código al registrar productos" description="Al elegir la categoría se llena el código que sigue, y se puede cambiar. Si lo desactivas, se escribe a mano">
+                  <Toggle checked={config.sugerirCodigo} onChange={sugerirCodigo => patchMut.mutate({ sugerirCodigo })} />
+                </SettingRow>
               </div>
-              <CategoriasSection suggests={config?.sugerirCodigo ?? true} />
-            </div>
+            </div>}
+            <CategoriasSection suggests={config?.sugerirCodigo ?? true} />
           </Tabs.Content>
 
           <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
