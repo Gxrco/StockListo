@@ -394,8 +394,9 @@ function CategoriasSection({ suggests }: { suggests: boolean }) {
               value={addDesc}
               onChange={(e) => setAddDesc(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && saveAdd()}
-              className="flex-1"
+              className="w-36"
             />
+            <div className="flex items-center gap-1">
             <Button
               size="sm"
               variant="primary"
@@ -408,6 +409,7 @@ function CategoriasSection({ suggests }: { suggests: boolean }) {
             <Button size="sm" variant="ghost" onClick={() => setAddOpen(false)}>
               Cancelar
             </Button>
+            </div>
           </div>
           <p role="status" className={`mt-3 text-sm ${addProblem ? "text-[hsl(var(--error))]" : "text-gray-600"}`}>
             {addProblem ? <>Prefijo {newPrefix}: {addProblem}</>
