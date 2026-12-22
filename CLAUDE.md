@@ -674,7 +674,9 @@ or a flush card pass `embedded` so it drops its frame. Repeated row actions are 
 button with icon), and a row with nothing left to do shows a chip instead of a disabled button.
 
 **Printed Kardex** (`KardexImprimir`) is a plain ledger: type and hairlines, no boxes, bands, zebra or
-pills. Up to five columns print A4 portrait, more print landscape. Rows are dense; on screen it uses the full page width.
+pills. Up to five columns print A4 portrait, more print landscape. On screen it uses the full page width.
+`referencia` is made readable when read (`kardex_repo._with_readable_reference`): "Nota #n" for dispatches
+and returns, the reason for adjustments, the invoice for ingress; the stored value never changes.
 
 **Products already in the cart** look the same in Tabla and Tarjetas (`CartMark` in `Despacho.tsx`): a
 grey plus that takes colour on hover, a filled check with the units once added, and a tinted row
