@@ -268,8 +268,7 @@ interface Categoria {
   prefijoCodigo: string | null;
 }
 
-function CategoriasSection({ config, onPatch }: { config?: SysConfig; onPatch: (patch: Partial<SysConfig>) => void }) {
-  const suggests = config?.sugerirCodigo ?? true;
+function CategoriasSection({ suggests }: { suggests: boolean }) {
   const [confirming, setConfirming] = useState<{ id: string; nombre: string } | null>(null);
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
@@ -369,12 +368,6 @@ function CategoriasSection({ config, onPatch }: { config?: SysConfig; onPatch: (
       }
     >
       <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar categoría" description={`¿Desactivar «${confirmation.item?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
-
-      {config && <div className="border-b border-gray-100">
-        <SettingRow label="Sugerir código al registrar productos" description="Al elegir la categoría se llena el código que sigue, y se puede cambiar. Si lo desactivas, se escribe a mano">
-          <Toggle checked={suggests} onChange={sugerirCodigo => onPatch({ sugerirCodigo })} />
-        </SettingRow>
-      </div>}
 
       {/* Add form */}
       {addOpen && (
@@ -806,7 +799,7 @@ export default function Configuracion() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold text-gray-800">Configuración</h1>
-        <p className="text-xs text-gray-500 mt-0.5">Administra alertas, autorizaciones, categorías, proveedores y zona horaria</p>
+        <p className="text-xs text-gray-500 mt-0.5">Administra los ajustes de la plataforma, las categorías y los proveedores</p>
       </div>
 
       <Tabs.Root value={tab} onValueChange={setTab}>
@@ -818,14 +811,17 @@ export default function Configuracion() {
             <Tabs.Trigger value="autorizaciones" className={TAB_TRIGGER}>
               Autorizaciones
             </Tabs.Trigger>
+            <Tabs.Trigger value="productos" className={TAB_TRIGGER}>
+              Productos
+            </Tabs.Trigger>
+            <Tabs.Trigger value="regional" className={TAB_TRIGGER}>
+              Regional
+            </Tabs.Trigger>
             <Tabs.Trigger value="categorias" className={TAB_TRIGGER}>
               Categorías
             </Tabs.Trigger>
             <Tabs.Trigger value="proveedores" className={TAB_TRIGGER}>
               Proveedores
-            </Tabs.Trigger>
-            <Tabs.Trigger value="regional" className={TAB_TRIGGER}>
-              Regional
             </Tabs.Trigger>
           <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>
 
@@ -845,8 +841,16 @@ export default function Configuracion() {
             )}
           </Tabs.Content>
 
+          <Tabs.Content value="productos" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+            {config && <Section title="Productos" description="Cómo se registran los productos nuevos">
+              <SettingRow label="Sugerir código al registrar productos" description="Al elegir la categoría se llena el código que sigue, y se puede cambiar. Si lo desactivas, se escribe a mano">
+                <Toggle checked={config.sugerirCodigo} onChange={sugerirCodigo => patchMut.mutate({ sugerirCodigo })} />
+              </SettingRow>
+            </Section>}
+          </Tabs.Content>
+
           <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
-            <CategoriasSection config={config} onPatch={(p) => patchMut.mutate(p)} />
+            <CategoriasSection suggests={config?.sugerirCodigo ?? true} />
           </Tabs.Content>
 
           <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">

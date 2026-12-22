@@ -96,19 +96,21 @@ it("suggests a prefix for a new category, announces its codes and rejects a take
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/categories/hem", { nombre: "Hematología", descripcion: undefined, prefijoCodigo: undefined }));
 });
 
-it("turns code suggestions off from the categories tab", async () => {
+it("turns code suggestions off in Productos, apart from the category list", async () => {
   vi.clearAllMocks();
   const config = { sugerirCodigo: true };
   vi.mocked(api.get).mockImplementation(async path => ({ data: path === "/config" ? config : [] }));
   vi.mocked(api.patch).mockResolvedValue({ data: { ...config, sugerirCodigo: false } });
   render(<QueryClientProvider client={new QueryClient()}><Configuracion /></QueryClientProvider>);
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "Categorías" }), { button: 0, ctrlKey: false });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Productos" }), { button: 0, ctrlKey: false });
   const toggle = await screen.findByRole("switch", { name: "Sugerir código al registrar productos" });
   expect(toggle).toBeChecked();
   fireEvent.click(toggle);
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/config", { sugerirCodigo: false }));
   await waitFor(() => expect(toggle).not.toBeChecked());
-  fireEvent.click(screen.getByRole("button", { name: "Nueva categoría" }));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Categorías" }), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByRole("button", { name: "Nueva categoría" }));
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Hormonas" } });
   expect(screen.getByText(/La sugerencia está desactivada/)).toBeInTheDocument();
 });
