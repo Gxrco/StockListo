@@ -687,7 +687,7 @@ create form is `components/products/NewProductFields` (`useNewProduct`), used by
 dialog: it follows the suggestion until the user edits the code, and asks again after a 409. New categories
 require a prefix in Configuración (suggested from the name by `lib/productCode.ts`, unique, never ending
 in a digit; the API keeps it optional); changing it affects only future codes. `configuracion_sistema.sugerir_codigo` (migration `0015`, switch in
-Configuración → Productos, default on; settings tabs come first, catalogs last) turns the suggestion off: `next-code` then returns `siguiente: null`
+Configuración → Categorías, in its own column beside the list, default on) turns the suggestion off: `next-code` then returns `siguiente: null`
 and the code is typed by hand, still checked. The last code used shows only with "Ayuda". `<FieldGroup>` and
 `<HelpToggle>` are the shared quick / "Ayuda" layouts.
 
