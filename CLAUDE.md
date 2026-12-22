@@ -132,7 +132,7 @@ dcl exec api alembic downgrade -1
 
 Chain: `0001` → `0002` → `0003` (update_admin_email) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` → `0008_despachos` →
-`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria` → `0013_despacho_cierre` → `0014_prefijo_codigo`. Filenames and revision ids agree. Next free number is `0015`. `alembic/env.py` honours
+`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria` → `0013_despacho_cierre` → `0014_prefijo_codigo` → `0015_sugerir_codigo`. Filenames and revision ids agree. Next free number is `0016`. `alembic/env.py` honours
 an override URL (`ALEMBIC_DATABASE_URL` / a programmatically set `sqlalchemy.url`) so the
 test harness can migrate the test database; the `migrate` service and CLI still use
 `settings.DATABASE_URL`.
@@ -686,7 +686,9 @@ when none) and the latest five. `GET /products/check-code` and the create confli
 create form is `components/products/NewProductFields` (`useNewProduct`), used by Inventario and the ingress
 dialog: it follows the suggestion until the user edits the code, and asks again after a 409. New categories
 require a prefix in Configuración (suggested from the name by `lib/productCode.ts`, unique, never ending
-in a digit; the API keeps it optional); changing it affects only future codes. `<FieldGroup>` and
+in a digit; the API keeps it optional); changing it affects only future codes. `configuracion_sistema.sugerir_codigo` (migration `0015`, switch in
+Configuración → Categorías, default on) turns the suggestion off: `next-code` then returns `siguiente: null`
+and the code is typed by hand, still checked. The last code used shows only with "Ayuda". `<FieldGroup>` and
 `<HelpToggle>` are the shared quick / "Ayuda" layouts.
 
 **Products already in the cart** look the same in Tabla and Tarjetas (`CartMark` in `Despacho.tsx`): a
