@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
+import { useCartStore } from "@/stores/cartStore";
 import Despacho from "./Despacho";
 vi.mock("@/components/dispatch/ProductDispatchDialog", () => ({ ProductDispatchDialog: () => null }));
 vi.mock("@/components/dispatch/CartDrawer", () => ({ CartDrawer: () => null }));
@@ -114,4 +115,21 @@ it.each(["table", "cards"])("retains visible products while a category is loadin
   await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining("category=cat")));
   expect(screen.getByText("Arroz")).toBeVisible();
   expect(screen.getByText("Arroz").closest('[aria-busy="true"]')).not.toBeNull();
+});
+
+it.each(["table", "cards"])("marks products already in the cart, summing their lines (%s)", async view => {
+  localStorage.setItem("stocklisto-dispatch-view", view);
+  const line = { productoId: "p", productoNombre: "Arroz", unit: "unidad", expiresAt: 0, lotes: [] };
+  useCartStore.setState({ cartId: "cart", items: [{ ...line, lineId: "1", cantidad: 2 }, { ...line, lineId: "2", cantidad: 3 }] });
+  const product = { codigo: "A", stockActual: 10, stockMinimo: 0, costoPromedioPonderado: "1" };
+  vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : { data: [{ ...product, id: "p", nombre: "Arroz" }, { ...product, id: "q", nombre: "Maíz" }], meta: { pages: 1, total: 2 } });
+  render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  await screen.findByText("Arroz");
+  const added = screen.getByRole("button", { name: view === "table" ? "Agregar más Arroz, 5 uds. en el carrito" : /Arroz.*5 uds\. en el carrito/ });
+  const other = screen.getByRole("button", { name: view === "table" ? "Agregar Maíz" : /Maíz/ });
+  expect(added.querySelector('[data-added="true"]')).not.toBeNull();
+  expect(other.querySelector('[data-added="false"]')).not.toBeNull();
+  expect(added).toBeEnabled();
+  if (view === "table") expect(added.closest("tr")?.className).not.toBe(other.closest("tr")?.className);
+  useCartStore.getState().clearCart();
 });
