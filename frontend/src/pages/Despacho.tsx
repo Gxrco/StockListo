@@ -11,7 +11,7 @@ import { DataTable, type DataTableColumn, type DataTableSort } from "@/component
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { stockStatusChip } from "@/components/ui/StatusChip";
 import { api, ApiError } from "@/lib/api";
-import { currency } from "@/lib/formatters";
+import { compareDecimal, currency } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
@@ -29,6 +29,12 @@ function CartMark({ added, className }: { added: boolean; className?: string }) 
     added ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-white"
       : "border-gray-300 bg-white text-gray-500 group-hover:border-[hsl(var(--primary))] group-hover:bg-[hsl(var(--primary))] group-hover:text-white group-focus-visible:border-[hsl(var(--primary))] group-focus-visible:bg-[hsl(var(--primary))] group-focus-visible:text-white pointer-coarse:border-[hsl(var(--primary))] pointer-coarse:text-[hsl(var(--primary))] group-disabled:border-gray-200 group-disabled:bg-gray-50 group-disabled:text-gray-300",
     className)}><Icon size={13} /></span>;
+}
+
+/** A product never bought with a cost has none; "Q 0.00" would read as a real price. */
+function averageCost({ costoPromedioPonderado: cost }: DispatchProduct) {
+  return !cost || compareDecimal(cost, "0") === 0 ? <span className="text-gray-600">Sin costo</span>
+    : <span className="font-semibold text-[hsl(var(--primary))]">{currency(cost)}</span>;
 }
 
 export default function Despacho() {
@@ -142,7 +148,7 @@ export default function Despacho() {
     { id: "nombre", header: "Producto", cell: product => <span className="font-medium break-words">{product.nombre}</span>, priority: "primary", sortable: true },
     { id: "categoria", header: "Categoría", cell: product => product.categoria?.nombre ?? "Sin categoría" },
     { id: "stock", header: "Stock", cell: product => <div className="flex flex-wrap items-center gap-2"><span>{product.stockActual} uds.</span>{stockBadge(product.stockActual, product.stockMinimo)}</div>, priority: "secondary", sortable: true },
-    { id: "costo", header: "Costo prom.", cell: product => currency(product.costoPromedioPonderado ?? "0"), sortable: true },
+    { id: "costo", header: "Costo prom.", cell: averageCost, sortable: true },
     { id: "agregar", header: "Acción", cell: product => {
       const units = inCart.get(product.id);
       return <button type="button" disabled={product.stockActual <= 0} onClick={() => setSelectedProduct(product)}
@@ -228,6 +234,7 @@ export default function Despacho() {
           {products.map((p) => {
             const units = inCart.get(p.id);
             const outOfStock = p.stockActual <= 0;
+            const badge = stockBadge(p.stockActual, p.stockMinimo);
             return (
               <button
                 key={p.id}
@@ -238,21 +245,17 @@ export default function Despacho() {
                   units ? "border-[hsl(var(--primary))] ring-1 ring-[hsl(var(--primary))]" : "border-gray-100"
                 } ${outOfStock ? "opacity-50 cursor-not-allowed" : "hover:shadow-md hover:-translate-y-0.5"}`}
               >
-                <CartMark added={!!units} className="absolute right-2 top-2" />
-                <div className="h-16 bg-gray-100 rounded-lg mb-3 flex items-center justify-center">
-                  <span className="text-2xl">📦</span>
-                </div>
-                <p className="text-sm font-semibold text-gray-800 truncate">{p.nombre}</p>
-                <p className="text-xs text-gray-400 mt-0.5 truncate">
-                  {p.categoria?.nombre ?? "Sin categoría"}
-                </p>
-                <div className="flex flex-wrap items-center justify-between mt-2 gap-1">
-                  <span className="text-xs text-gray-600 font-medium">{p.stockActual} uds.</span>
-                  {stockBadge(p.stockActual, p.stockMinimo)}
-                </div>
-                <p className="text-xs font-semibold text-[hsl(var(--primary))] mt-1">
-                  {currency(p.costoPromedioPonderado ?? "0")}
-                </p>
+                <span className="flex min-h-6 items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-xs font-medium text-gray-600">{p.codigo}</span>
+                  <CartMark added={!!units} />
+                </span>
+                <span title={p.nombre} className="mt-2 line-clamp-6 break-words md:line-clamp-4 text-sm font-semibold leading-snug text-gray-800">{p.nombre}</span>
+                <span className="mb-3 mt-1 truncate text-xs text-gray-600">{p.categoria?.nombre ?? "Sin categoría"}</span>
+                <span className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs">
+                  <span className="font-medium text-gray-700">{p.stockActual} uds.</span>
+                  {averageCost(p)}
+                </span>
+                {badge && <span className="mt-2">{badge}</span>}
                 {units && <p className="mt-1 text-xs font-medium text-[hsl(var(--primary))]">{units} uds. en el carrito</p>}
               </button>
             );

@@ -133,3 +133,16 @@ it.each(["table", "cards"])("marks products already in the cart, summing their l
   if (view === "table") expect(added.closest("tr")?.className).not.toBe(other.closest("tr")?.className);
   useCartStore.getState().clearCart();
 });
+
+it("identifies each card by code and full name, and says when there is no cost", async () => {
+  localStorage.setItem("stocklisto-dispatch-view", "cards");
+  const product = { stockActual: 10, stockMinimo: 0 };
+  vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : { data: [
+    { ...product, id: "p", codigo: "CONSUM02", nombre: "Aceite de inmersión 50 ml", costoPromedioPonderado: "1.9600" },
+    { ...product, id: "q", codigo: "BACT012", nombre: "Agar chocolate", costoPromedioPonderado: "0.0000" },
+  ], meta: { pages: 1, total: 2 } });
+  render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  expect(await screen.findByRole("button", { name: /CONSUM02.*Aceite de inmersión 50 ml.*Q 1\.96/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /BACT012.*Agar chocolate.*Sin costo/ })).toBeInTheDocument();
+  expect(screen.queryByText("Q 0.00")).not.toBeInTheDocument();
+});
