@@ -652,6 +652,10 @@ openOnFocus={false}>` keeps the list closed until a click, typing or an arrow ke
 observaciones, totals and checkout always visible on the right; below that, one scroll with a pinned
 footer. Each line opens a lot table (lote, vencimiento, cantidad, costo) — never a sentence.
 
+**Sidebar groups** follow the task: Dashboard, Operaciones, Seguimiento, Consultas, Administración;
+a group with no page for the role is not rendered. No label is forced to uppercase anywhere (column
+names, groups, field titles): write them in sentence case.
+
 **One chip.** Every status, type or role label is a `<StatusChip>`; `ui/StatusChip.tsx` owns the
 colours and the helpers (`stockStatusChip`, `activoChip`, `tipoMovimientoChip`, `rolChip`,
 `autoaprobadaChip`). Green = fine/done, amber = needs attention, red = blocked/missing, grey =
