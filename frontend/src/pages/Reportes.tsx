@@ -167,7 +167,7 @@ export default function Reportes() {
           <div className="flex justify-end mb-3">{exportButtons("valuation")}</div>
           {(<div className="space-y-4">
               <div className="w-full bg-[hsl(var(--primary))] rounded-card p-6 text-white">
-                <p className="text-[11px] uppercase font-semibold text-white/60 tracking-wide">Valor total inventario</p>
+                <p className="text-[11px] font-semibold text-white/60">Valor total inventario</p>
                 <p className="text-3xl font-bold mt-2">{valuation.first ? currency(valuation.first.data.totalValuacion) : "—"}</p>
                 <p className="text-sm text-white/60 mt-2">{valuation.first?.data?.productos ?? "—"} productos</p>
               </div>

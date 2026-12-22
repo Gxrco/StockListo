@@ -97,7 +97,7 @@ export default function KardexImprimir() {
       #kardex-report .brand-band span { font-size: 13px; font-weight: 600; }
       #kardex-report .product-block { padding: 18px 20px; background: #f5fafa; }
       #kardex-report .product-block h1 { margin-bottom: 12px; }
-      #kardex-report .product-block dt { color: #597071; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+      #kardex-report .product-block dt { color: #597071; font-size: 11px; }
       #kardex-report .report-summary > div { border: 1px solid var(--report-line); border-top: 3px solid hsl(var(--primary)); border-radius: 8px; padding: 12px; background: #f5fafa; }
       #kardex-report .report-summary dt { color: #597071; font-size: 11px; }
       #kardex-report .report-summary dd { margin-top: 6px; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }

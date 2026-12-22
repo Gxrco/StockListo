@@ -156,7 +156,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
         {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
         {/* Unit toggle */}
         {automatico && <>{hasBoxes && <div>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Unidad de despacho</p>
+          <p className="text-xs font-semibold text-gray-500 mb-2">Unidad de despacho</p>
           <div className="relative flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
             {(["unidad", "caja"] as const).map((u) => (
               <button
@@ -177,7 +177,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
 
         {/* Quantity */}
         <div>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Cantidad</p>
+          <p className="text-xs font-semibold text-gray-500 mb-2">Cantidad</p>
           <div className="flex items-center gap-3">
             <button
               onClick={() => setCantidad((c) => Math.max(1, (c ?? 1) - 1))}
@@ -214,7 +214,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
         {/* Lots FEFO */}
         {availableLots.length > 0 && (!automatico || showLots) && (
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lotes disponibles (FEFO)</p>
+            <p className="text-xs font-semibold text-gray-500 mb-2">Lotes disponibles (FEFO)</p>
             <div className="divide-y divide-gray-50 border border-gray-100 rounded-btn">
               {availableLots.map((l) => (
                 <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
@@ -254,7 +254,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
             <p className="text-xs text-gray-400">{automatico ? "Estimación FEFO; se confirma al reservar" : "Selección manual en unidades; se confirma al reservar"}</p>
           </div>
           <div className="sm:text-right">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo estimado</p>
+            <p className="text-[11px] text-gray-400 font-semibold">Costo estimado</p>
             <p className="text-2xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</p>
           </div>
         </div>
