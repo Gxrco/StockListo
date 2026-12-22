@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   backend:
     name: Backend — lint, typecheck, tests
@@ -56,8 +52,10 @@ jobs:
           DATABASE_URL: postgresql+asyncpg://stocklisto:stocklisto@localhost:5432/stocklisto_test
           JWT_SECRET: test-secret
           BOOTSTRAP_ADMIN_PASSWORD: Test1234!
-      - run: pytest -x --cov=app --cov-report=term-missing
+      - run: pytest --cov=app --cov-report=term-missing
         env:
+          # Fixtures use date.today() against the default business calendar.
+          TZ: America/Guatemala
           DATABASE_URL: postgresql+asyncpg://stocklisto:stocklisto@localhost:5432/stocklisto_test
           REDIS_URL: redis://localhost:6379/0
           JWT_SECRET: test-secret
@@ -81,3 +79,36 @@ jobs:
       - run: npm run build
       - run: npm run lint
       - run: npm test
+
+  deploy:
+    name: Deploy to production
+    needs: [backend, frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {}
+    environment:
+      name: production
+      url: https://stocklisto.io
+    concurrency:
+      group: stocklisto-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy approved commit
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
+            -i "$dir/key" "root@$DEPLOY_HOST" "deploy $GITHUB_SHA"
+      - name: Check public API
+        run: curl -fsS --retry 5 --retry-all-errors --max-time 10 https://stocklisto.io/health

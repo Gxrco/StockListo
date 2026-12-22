@@ -31,5 +31,7 @@ push y pull request a `main`, y también se puede iniciar manualmente.
 
 ## Producción
 
-El despliegue es manual. Usa `infra/docker-compose.prod.yml` con la configuración del servidor,
-HTTPS y secretos propios. Respalda PostgreSQL antes de aplicar migraciones.
+Tras pasar el CI en `main`, abre la ejecución en [Actions](https://github.com/Gxrco/StockListo/actions/workflows/ci.yml),
+revisa el commit y selecciona **Review deployments → production → Approve and deploy**.
+El VPS solo acepta la última revisión de `main`. Prepara las imágenes, respalda PostgreSQL,
+aplica las migraciones y comprueba la salud del servicio. Los pull requests solo ejecutan CI.
