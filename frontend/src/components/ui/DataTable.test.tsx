@@ -10,6 +10,10 @@ type Row = {
 const columns: DataTableColumn<Row>[] = [{ id: "costo", header: "Costo", cell: row => row.costo, compare: (a, b) => compareDecimal(a.costo, b.costo) }];
 const props = { columns, rows: [] as Row[], rowKey: (row: Row) => row.id };
 describe("DataTable", () => {
+    it("escribe los nombres de columna como vienen, también en las ordenables", () => {
+        render(<DataTable {...props} rows={[{ id: "a", costo: "1" }]} columns={[...columns, { id: "x", header: "Código", cell: () => "x" }]} />);
+        for (const header of screen.getAllByRole("columnheader")) expect(header.outerHTML).not.toMatch(/uppercase/);
+    });
     it("distingue carga, vacío y error", () => {
         const { rerender } = render(<DataTable {...props} loading/>);
         expect(screen.getByRole("status")).toHaveAccessibleName("Cargando datos");

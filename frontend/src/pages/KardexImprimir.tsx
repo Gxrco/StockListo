@@ -146,7 +146,6 @@ export default function KardexImprimir() {
         #kardex-report tr { break-inside: avoid; page-break-inside: avoid; }
         #kardex-report th, #kardex-report td { padding: 4px 3px; font-size: 8.25pt; }
         #kardex-report th, #kardex-report .movement-type { font-size: 7.5pt; }
-        #kardex-report th { text-transform: uppercase; }
         #kardex-report .report-footer { display: block; margin-top: 10px; padding-top: 6px; font-size: 8pt; break-inside: avoid; }
       }
     `}</style>
