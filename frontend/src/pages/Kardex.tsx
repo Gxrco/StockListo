@@ -31,7 +31,7 @@ export interface KardexPage {
 const ledgerColumns: (DataTableColumn<KardexMovement> & { id: KardexColumn })[] = [
     { id: "fecha", header: "Fecha", priority: "primary", cell: r => <DateCell iso={r.fecha_movimiento} /> },
     { id: "tipo", header: "Tipo", priority: "secondary", cell: r => tipoMovimientoChip(r.tipo) },
-    { id: "referencia", header: "Referencia", priority: "detail", cell: r => <span className="[overflow-wrap:anywhere]" title={r.referencia ?? undefined}>{r.referencia && r.referencia.length > 20 ? `${r.referencia.slice(0, 8)}…` : r.referencia ?? "—"}</span> },
+    { id: "referencia", header: "Referencia", priority: "detail", cell: r => <span className="break-words">{r.referencia ?? "—"}</span> },
     { id: "lote", header: "Lote", priority: "detail", cell: r => <span title={r.id_lote ?? undefined}>{r.id_lote?.slice(0, 8) ?? "—"}</span> },
     { id: "usuario", header: "Usuario", priority: "detail", cell: r => r.usuario_nombre ?? "—" },
     { id: "autorizo", header: "Autorizó", priority: "detail", cell: r => <div className="flex flex-wrap items-center gap-2">{r.autorizador_nombre ?? "—"}{r.autoaprobada && autoaprobadaChip()}</div> },

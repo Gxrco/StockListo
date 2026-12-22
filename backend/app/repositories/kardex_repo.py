@@ -5,15 +5,40 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import func, literal, select, tuple_
 from sqlalchemy.orm import aliased, selectinload
 from sqlalchemy.sql import Select, Subquery
 
+from app.models.despacho import Despacho
 from app.models.lote import Lote
 from app.models.movimiento_kardex import MovimientoKardex
 from app.models.usuario import Usuario
 from app.repositories.base_repo import BaseRepository
+
+_MOTIVOS = {
+    "CONTEO": "Conteo físico",
+    "DANO": "Daño",
+    "PERDIDA": "Pérdida",
+    "VENCIMIENTO": "Vencimiento",
+    "OTRO": "Otro",
+}
+
+
+def _with_readable_reference(row: dict[str, Any]) -> dict[str, Any]:
+    """Replace stored internal ids (cart, adjustment) with something a person can look up.
+
+    Dispatches and returns show their note number; adjustments show the reason. The note's
+    destination is left out on purpose: any role reads the Kardex, but not every note.
+    """
+    numero = row.pop("despacho_numero")
+    if numero is not None:
+        row["referencia"] = f"Nota #{numero}"
+    elif row["tipo"] == "AJUSTE" and row["descripcion"]:
+        motivo, separator, detalle = row["descripcion"].partition(": ")
+        row["referencia"] = f"{_MOTIVOS.get(motivo, motivo)}{separator}{detalle}"
+    return row
 
 
 class KardexRepository(BaseRepository[MovimientoKardex]):
@@ -58,7 +83,9 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
                 ledger,
                 Usuario.nombre.label("autorizador_nombre"),
                 usuario.nombre.label("usuario_nombre"),
+                Despacho.numero.label("despacho_numero"),
             )
+            .outerjoin(Despacho, ledger.c.id_despacho == Despacho.id)
             .outerjoin(Usuario, ledger.c.id_usuario_autoriza == Usuario.id)
             .outerjoin(usuario, ledger.c.id_usuario == usuario.id)
             .where(
@@ -82,7 +109,7 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
         )
         try:
             async for row in result.mappings():
-                yield dict(row)
+                yield _with_readable_reference(dict(row))
         finally:
             await result.close()
 
@@ -108,7 +135,7 @@ class KardexRepository(BaseRepository[MovimientoKardex]):
         )
         return [
             {
-                **row,
+                **_with_readable_reference(dict(row)),
                 "autoaprobada": row["id_usuario"] == row["id_usuario_autoriza"],
             }
             for row in result.mappings()

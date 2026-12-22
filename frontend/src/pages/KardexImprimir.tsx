@@ -98,23 +98,24 @@ export default function KardexImprimir() {
   const salidas = rows.reduce((total, row) => total + Math.max(-row.cantidad, 0), 0);
   const closing = rows.length ? rows[rows.length - 1].saldo_calculado : report?.opening ?? 0;
   const footerText = `Generado con StockListo el ${printDateTime(generatedAt)} por ${user?.nombre ?? "Usuario autenticado"}`;
-  return <article id="kardex-report" className="min-w-0 space-y-3 text-gray-800">
+  return <article id="kardex-report" className="min-w-0 space-y-5 text-gray-800">
     <style>{`
-      #kardex-report .report-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: baseline; border-bottom: 2px solid #1f2937; padding-bottom: 8px; }
+      #kardex-report .report-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: baseline; border-bottom: 2px solid #1f2937; padding-bottom: 14px; }
       #kardex-report .report-kind { color: hsl(var(--primary)); font-size: 14px; font-weight: 600; }
       #kardex-report .report-header h1 { font-size: 20px; font-weight: 700; line-height: 1.25; }
-      #kardex-report .report-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 24px; font-size: 13px; }
+      #kardex-report .report-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 4px; font-size: 13px; }
       #kardex-report .report-meta > div { display: flex; gap: 6px; }
       #kardex-report dt { color: #4b5563; }
       #kardex-report .report-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; font-size: 13px; }
       #kardex-report .report-summary > div { display: flex; align-items: baseline; gap: 6px; }
       #kardex-report .report-summary dd { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
       #kardex-report table { width: 100%; border-collapse: collapse; }
-      #kardex-report th, #kardex-report td { padding: 4px 8px; font-size: 13px; text-align: left; vertical-align: top; white-space: nowrap; border-bottom: 1px solid #e5e7eb; }
+      #kardex-report th, #kardex-report td { padding: 8px; font-size: 13px; text-align: left; vertical-align: top; white-space: nowrap; border-bottom: 1px solid #e5e7eb; }
       #kardex-report th:first-child, #kardex-report td:first-child { padding-left: 0; }
       #kardex-report th:last-child, #kardex-report td:last-child { padding-right: 0; }
       #kardex-report th { color: #4b5563; font-size: 12px; font-weight: 600; border-bottom-color: #6b7280; }
-      #kardex-report .col-lote, #kardex-report .col-usuario, #kardex-report .col-autorizo { white-space: normal; overflow-wrap: break-word; }
+      #kardex-report .col-referencia, #kardex-report .col-lote, #kardex-report .col-usuario, #kardex-report .col-autorizo { white-space: normal; overflow-wrap: break-word; }
+      #kardex-report .col-referencia { min-width: 14ch; }
       #kardex-report .col-lote { min-width: 22ch; }
       #kardex-report .col-cantidad, #kardex-report .col-saldo, #kardex-report .col-costo { text-align: right; font-variant-numeric: tabular-nums; }
       #kardex-report td.col-saldo { font-weight: 600; }
@@ -131,9 +132,9 @@ export default function KardexImprimir() {
         html, body, #root, #root > div, main { height: auto !important; min-height: 0 !important; overflow: visible !important; background: white !important; }
         main, main > div { max-width: none !important; padding: 0 !important; }
         #kardex-report { width: 100%; max-width: none; margin: 0; padding: 0; color: black; }
-        #kardex-report > * + * { margin-top: 3mm; }
+        #kardex-report > * + * { margin-top: 5mm; }
         #kardex-report .report-header, #kardex-report .report-summary { break-inside: avoid; }
-        #kardex-report .report-header { padding-bottom: 2mm; }
+        #kardex-report .report-header { padding-bottom: 3mm; }
         #kardex-report .report-kind { font-size: 10pt; }
         #kardex-report .report-header h1 { font-size: 14pt; }
         #kardex-report .report-meta, #kardex-report .report-summary { font-size: 9pt; }
@@ -142,7 +143,7 @@ export default function KardexImprimir() {
         #kardex-report table { display: table; }
         #kardex-report thead { display: table-header-group; }
         #kardex-report tr { break-inside: avoid; page-break-inside: avoid; }
-        #kardex-report th, #kardex-report td { padding: .8mm 1.5mm; font-size: 8.5pt; }
+        #kardex-report th, #kardex-report td { padding: 1.2mm 1.5mm; font-size: 8.5pt; }
         #kardex-report th { font-size: 8pt; }
         #kardex-report .report-footer { font-size: 8pt; break-inside: avoid; }
       }
