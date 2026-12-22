@@ -22,7 +22,7 @@ it.each(["ADMIN", "OPERATOR"])("registers a bounded return for %s", async r => {
   role = r;
   vi.mocked(api.post).mockResolvedValue({ data: { requiresAuthorization: r === "OPERATOR" } });
   show();
-  fireEvent.click(await screen.findByRole("button", { name: "Registrar devolución" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Devolver / }));
   expect(screen.getByLabelText("Cantidad a devolver")).toHaveAttribute("max", "3");
   fireEvent.change(screen.getByLabelText("Cantidad a devolver"), { target: { value: "2" } });
   fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Sobrante" } });
@@ -33,15 +33,16 @@ it.each(["ADMIN", "OPERATOR"])("registers a bounded return for %s", async r => {
 it.each(["PENDIENTE", "RECHAZADO"])("hides returns for %s notes", async estado => {
   role = "ADMIN"; show(estado);
   await screen.findByRole("heading", { name: "Nota de despacho #1" });
-  expect(screen.queryByRole("button", { name: "Registrar devolución" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Devolver / })).not.toBeInTheDocument();
 });
 it("hides returns for VIEWER", async () => {
   role = "VIEWER"; show();
   await screen.findByRole("heading", { name: "Nota de despacho #1" });
-  expect(screen.queryByRole("button", { name: "Registrar devolución" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Devolver / })).not.toBeInTheDocument();
 });
-it("disables returns when every unit has been returned", async () => {
+it("shows Devuelto instead of the action when every unit has been returned", async () => {
   role = "ADMIN"; show("EJECUTADO", 0);
   await screen.findByRole("heading", { name: "Nota de despacho #1" });
-  expect(screen.getByRole("button", { name: "Registrar devolución" })).toBeDisabled();
+  expect(screen.getByText("Devuelto")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Devolver / })).not.toBeInTheDocument();
 });

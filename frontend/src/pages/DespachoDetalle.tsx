@@ -4,7 +4,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
-import { ArrowLeft, ClipboardCheck, Printer } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, Printer, Undo2 } from "lucide-react";
 import { exportFilename } from "@/lib/download";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
@@ -127,13 +127,14 @@ export default function DespachoDetalle() {
     </div>
     <div className="text-right font-semibold"><p>Total unidades: {note.totalUnidades}</p><p>Costo total: {currency(note.totalCosto)}</p></div>
     </section>
-    {writer && note.estado === "EJECUTADO" && <section aria-label="Devoluciones" className="no-print app-card p-6 space-y-4"><h2 className="font-semibold">Devoluciones</h2><DataTable rows={note.lineas} rowKey={line => line.id} columns={[
+    {writer && note.estado === "EJECUTADO" && <section aria-label="Devoluciones" className="no-print space-y-3"><h2 className="font-semibold">Devoluciones</h2><DataTable rows={note.lineas} rowKey={line => line.id} columns={[
       { id: "producto", header: "Producto", priority: "primary", cell: line => <><p className="font-medium">{line.productoNombre}</p><p>{productCode(line)}</p></> },
       { id: "lote", header: "Lote", priority: "secondary", cell: line => lotLabel(line) },
       { id: "despachadas", header: "Despachadas", priority: "secondary", cell: line => line.cantidad },
       { id: "devueltas", header: "Devueltas", priority: "secondary", cell: line => line.cantidadDevuelta },
       { id: "pendientes", header: "Pendientes", priority: "secondary", cell: line => <strong>{line.cantidadRetornable}</strong> },
-      { id: "accion", header: "Acción", priority: "secondary", cell: line => <Button variant="outline" size="sm" disabled={line.cantidadRetornable <= 0} title={line.cantidadRetornable <= 0 ? "No hay unidades pendientes de devolución" : undefined} onClick={() => setReturnLine(line)}>Registrar devolución</Button> },
+      { id: "accion", header: "Acción", priority: "secondary", cell: line => line.cantidadRetornable <= 0 ? <StatusChip variant="neutral" label="Devuelto" />
+        : <Button variant="ghost" size="sm" className="-ml-2 px-2 text-[hsl(var(--primary))]" aria-label={`Devolver ${line.productoNombre}`} onClick={() => setReturnLine(line)}><Undo2 size={14} aria-hidden="true" />Devolver</Button> },
     ]} />
     {returned.item && <ReturnPanel key={returned.key} open={returned.open} despachoId={note.id} line={{ ...(note.lineas.find(line => line.id === returned.item?.id) ?? returned.item), productoCodigo: productCode(returned.item) }} isAdmin={role === "ADMIN"} onClose={() => setReturnLine(null)} />}</section>}
     <footer className="signatures hidden print:grid grid-cols-2 gap-12 pt-16 text-sm">

@@ -284,7 +284,7 @@ function AdminDashboard() {
 
       {/* Recent activity table */}
       <Panel title="Últimas transacciones" icon={Activity}>
-        <DataTable
+        <DataTable embedded
           columns={movementColumns}
           rows={movements}
           rowKey={m => m.id}
@@ -350,10 +350,10 @@ function ScopedDashboard({ viewer, userId }: { viewer: boolean; userId: string }
           : <><p>Esta semana</p>{Object.entries(data?.solicitudesSemana ?? {}).map(([estado, count]) => <p key={estado} className="flex items-center gap-2"><StatusChip {...solicitudEstado(estado)} /><strong className="text-base font-medium text-gray-900 tabular-nums">{count}</strong></p>)}</>}
         <p className="sm:ml-auto">Movimientos de hoy: <strong className="font-medium text-gray-900 tabular-nums">{data?.movimientosHoy ?? 0}</strong></p>
       </div>)}
-      <DataTable columns={requestColumns} rows={data?.ultimasSolicitudes ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Aún no tienes solicitudes" />} />
+      <DataTable embedded columns={requestColumns} rows={data?.ultimasSolicitudes ?? []} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Aún no tienes solicitudes" />} />
     </Panel>}
-    <Panel title="Productos en stock mínimo" icon={PackageX} actions={<Link className={panelLink} to="/inventario?estado=low">Ver en Inventario</Link>}><DataTable columns={lowColumns} rows={byUrgency(data?.productosStockBajo ?? [])} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Sin productos en stock mínimo" />} pagination={{ mode: "client", pageSize: 10 }} /></Panel>
-    <Panel title={`Lotes por vencer${data ? ` — próximos ${data.diasAnticipacionVencimiento} días` : ""}`} icon={CalendarClock}><DataTable columns={expiryColumns} rows={data?.lotesPorVencer ?? []} rowKey={r => r.loteId} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Sin lotes por vencer" />} pagination={{ mode: "client", pageSize: 10 }} /></Panel>
+    <Panel title="Productos en stock mínimo" icon={PackageX} actions={<Link className={panelLink} to="/inventario?estado=low">Ver en Inventario</Link>}><DataTable embedded columns={lowColumns} rows={byUrgency(data?.productosStockBajo ?? [])} rowKey={r => r.id} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Sin productos en stock mínimo" />} pagination={{ mode: "client", pageSize: 10 }} /></Panel>
+    <Panel title={`Lotes por vencer${data ? ` — próximos ${data.diasAnticipacionVencimiento} días` : ""}`} icon={CalendarClock}><DataTable embedded columns={expiryColumns} rows={data?.lotesPorVencer ?? []} rowKey={r => r.loteId} loading={query.isLoading} error={query.error} onRetry={retry} empty={<EmptyState title="Sin lotes por vencer" />} pagination={{ mode: "client", pageSize: 10 }} /></Panel>
   </div>;
 }
 export default function Dashboard() {

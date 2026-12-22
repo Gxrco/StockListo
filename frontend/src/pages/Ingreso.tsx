@@ -43,7 +43,7 @@ export default function Ingreso() {
           <ArrowDownToLine size={15} className="text-[hsl(var(--primary))]"/>
           <h2 className="text-sm font-semibold text-gray-700">Historial de ingresos</h2>
         </div>
-        {isAdmin ? <DataTable {...history.tableProps} rowKey={m => m.id} mobileCard={m => <>
+        {isAdmin ? <DataTable embedded {...history.tableProps} rowKey={m => m.id} mobileCard={m => <>
           <dl className="space-y-3">
             <div><dt className="text-xs text-gray-600">Fecha</dt><dd className="font-semibold"><DateCell iso={m.fecha} /></dd></div>
             <div><dt className="text-xs text-gray-600">Producto</dt><dd className="font-semibold">{m.productoNombre ?? "Producto sin nombre"}</dd></div>
