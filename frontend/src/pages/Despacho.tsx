@@ -25,10 +25,10 @@ const VIEW_KEY = "stocklisto-dispatch-view";
 function CartMark({ added, className }: { added: boolean; className?: string }) {
   const Icon = added ? Check : Plus;
   return <span aria-hidden="true" data-added={added} className={cn(
-    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors",
+    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors",
     added ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-white"
       : "border-gray-300 bg-white text-gray-500 group-hover:border-[hsl(var(--primary))] group-hover:bg-[hsl(var(--primary))] group-hover:text-white group-focus-visible:border-[hsl(var(--primary))] group-focus-visible:bg-[hsl(var(--primary))] group-focus-visible:text-white pointer-coarse:border-[hsl(var(--primary))] pointer-coarse:text-[hsl(var(--primary))] group-disabled:border-gray-200 group-disabled:bg-gray-50 group-disabled:text-gray-300",
-    className)}><Icon size={16} /></span>;
+    className)}><Icon size={13} /></span>;
 }
 
 export default function Despacho() {
