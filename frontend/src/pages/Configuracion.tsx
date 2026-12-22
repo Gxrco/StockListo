@@ -4,10 +4,7 @@ import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { useEffect, useState, useId, cloneElement, isValidElement } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
-import {
-  Bell, Shield, Tag, Truck, Globe,
-  Plus, Pencil, Trash2, Check, X,
-} from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { Select } from "@/components/ui/Select";
 import { compareDecimal, setDisplayTimeZone } from "@/lib/formatters";
@@ -59,29 +56,23 @@ function Toggle({
 }
 
 // ── Section card ──────────────────────────────────────────────────────────────
+/** Content of one tab. The tab card is the only frame, and the tab itself is the visible title. */
 function Section({
-  icon: Icon,
   title,
   description,
   action,
   children,
 }: {
-  icon: React.ElementType;
   title: string;
   description: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div className="app-card overflow-hidden">
-      <div className="flex flex-wrap items-start gap-3 border-b border-[hsl(var(--border))] px-5 py-4">
-        <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary)/0.08)]">
-          <Icon size={16} className="text-[hsl(var(--primary))]" />
-        </div>
-        <div className="min-w-48 flex-1">
-          <h2 className="text-sm font-semibold text-gray-800">{title}</h2>
-          <p className="text-xs text-gray-500 mt-0.5">{description}</p>
-        </div>
+    <div className="overflow-hidden rounded-b-card">
+      <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-5 py-4">
+        <h2 className="sr-only">{title}</h2>
+        <p className="min-w-48 flex-1 text-sm text-gray-600">{description}</p>
         {action && <div className="ml-auto shrink-0">{action}</div>}
       </div>
       {children}
@@ -140,7 +131,6 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
 
   return (
     <Section
-      icon={Bell}
       title="Alertas"
       description="Controla qué tipos de alertas se generan automáticamente"
     >
@@ -202,7 +192,6 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
 
   return (
     <Section
-      icon={Shield}
       title="Autorizaciones"
       description="Define qué operaciones requieren aprobación del administrador"
     >
@@ -353,7 +342,6 @@ function CategoriasSection() {
   const confirmation = useDialogPresence(confirming, item => item.id);
   return (
     <Section
-      icon={Tag}
       title="Categorías"
       description="Organiza tus productos por categorías. Se requiere al menos una al registrar un producto"
       action={
@@ -566,7 +554,6 @@ function ProveedoresSection() {
   const confirmation = useDialogPresence(confirming, item => item.id);
   return (
     <Section
-      icon={Truck}
       title="Proveedores"
       description="Registra los proveedores disponibles para asignarlos en el ingreso de lotes"
       action={
@@ -796,7 +783,7 @@ export default function Configuracion() {
             </Tabs.Trigger>
           <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>
 
-          <Tabs.Content value="alertas" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+          <Tabs.Content value="alertas" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
             {isLoading || !config ? (
               <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
             ) : (
@@ -804,7 +791,7 @@ export default function Configuracion() {
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="autorizaciones" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+          <Tabs.Content value="autorizaciones" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
             {isLoading || !config ? (
               <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
             ) : (
@@ -812,16 +799,16 @@ export default function Configuracion() {
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+          <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
             <CategoriasSection />
           </Tabs.Content>
 
-          <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+          <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
             <ProveedoresSection />
           </Tabs.Content>
 
-          <Tabs.Content value="regional" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
-            {config && <Section icon={Globe} title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
+          <Tabs.Content value="regional" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+            {config && <Section title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
               <div className="px-5 py-4"><div className="max-w-sm">
                 <Select required label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
                   onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
