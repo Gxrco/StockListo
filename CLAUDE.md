@@ -132,7 +132,7 @@ dcl exec api alembic downgrade -1
 
 Chain: `0001` → `0002` → `0003` (update_admin_email) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` → `0008_despachos` →
-`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria` → `0013_despacho_cierre`. Filenames and revision ids agree. Next free number is `0014`. `alembic/env.py` honours
+`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria` → `0013_despacho_cierre` → `0014_prefijo_codigo` → `0015_sugerir_codigo`. Filenames and revision ids agree. Next free number is `0016`. `alembic/env.py` honours
 an override URL (`ALEMBIC_DATABASE_URL` / a programmatically set `sqlalchemy.url`) so the
 test harness can migrate the test database; the `migrate` service and CLI still use
 `settings.DATABASE_URL`.
@@ -290,8 +290,10 @@ It executes all lines in one transaction (one bad line rolls back everything) or
 policy says so (decided once with summed units and amount), creates **one** request whose
 payload is `{"version": 2, "tipo": "INGRESO_LOTE", usuarioId, header, lineas}`.
 `execute_from_payload` replays v1 (single, version-less) and v2 payloads and re-validates
-every line. The wizard builds a multi-line invoice (add/edit/remove lines, totals) and can
-create a missing product inline via `POST /products`.
+every line. The ingress dialog opens on the invoice (editable header, its products, total, send);
+adding or editing a product is a screen of its own that returns to the invoice, or stays for the next
+one with "Guardar y agregar otro". Closing asks before discarding. It can create a missing product
+inline via `POST /products`.
 
 ### Dispatch — `POST /api/v1/dispatch-carts/{id}/checkout`
 
@@ -384,7 +386,7 @@ cantidad, motivo?}`, plus optional `comentario` — validated like a new request
 N+1, `version_actual = N+1`, back to `PENDIENTE`, inbox alert re-opened. Approval always
 executes `version_actual`. Expiry also closes `DEVUELTA` requests. UI: "Devolver para
 corrección" in Alertas; "Corregir" in Mis solicitudes / Solicitudes opens the matching
-editor prefilled (wizard review step, `DispatchRequestEditor`, adjustment form); the
+editor prefilled (ingress dialog, `DispatchRequestEditor`, adjustment form); the
 drawer timeline shows only what changed per version (`changelog.ts`: products added / removed,
 units changed, typed fields changed, comment added — compared per product, because dispatch lots
 are re-resolved on every version).
@@ -417,7 +419,7 @@ attributed to the approver.
 
 | Task | Schedule | What it does |
 |---|---|---|
-| `low_stock.evaluate_low_stock` | every 300s | Skipped when `alertasStockActivas` is off. Upserts `STOCK_MINIMO` for `stock_actual <= stock_minimo`; `CRITICAL` at ≤50% of minimum; resolves alerts for products no longer low. |
+| `low_stock.evaluate_low_stock` | every 300s | Skipped when `alertasStockActivas` is off. Upserts `STOCK_MINIMO` for low products (`stock_minimo > 0` and `stock_actual <= stock_minimo`); `CRITICAL` at ≤50% of minimum; resolves alerts for products no longer low. |
 | `expiring_lots.evaluate_expiring_lots` | daily 06:00 UTC | Skipped when `alertasVencimientoActivas` is off. Upserts one `VENCIMIENTO` per lot expiring within `diasAnticipacionVencimiento` days; `CRITICAL` at ≤ `max(1, window // 4)` days, and for lots already expired. |
 | `cart_audit.audit_expired_carts` | every 60s | Garbage-collects `reserva:lote:*` fields whose cart meta key has expired (atomic Lua check-and-delete). |
 | `request_expiry` | daily 06:30 UTC | Closes `PENDIENTE` requests older than `REQUEST_EXPIRY_DAYS` as `VENCIDA`. |
@@ -433,14 +435,18 @@ either breaks that endpoint.
 
 Dedup (migration `0007`): one `STOCK_MINIMO` alert per product per day, one
 `VENCIMIENTO` alert per **lot** per day (two partial unique indexes, because `id_lote`
-is NULL for stock alerts). A read or resolved alert **re-opens when severity worsens**
+is NULL for stock alerts). **Reading never resolves** a `STOCK_MINIMO`/`VENCIMIENTO` alert: it
+stays active (`estado = PENDIENTE`, `leida = true`) until an evaluation finds the condition gone;
+only `AUTOAPROBACION` notices close when read. A resolved alert re-opens unread if the condition
+returns the same day, and a read alert **turns unread again when severity worsens**
 (`INFO < WARNING < CRITICAL`), never at unchanged severity. Raising today's alert
 resolves the same product/tipo/lot's alerts from earlier days, and alerts for products
 or lots that no longer qualify are resolved — so a product low for ten days holds one
 pending alert. Already-expired lots that are active and hold stock alert as `CRITICAL`
-"vencido". "Low" has one definition (`producto_repo`): active and
-`stock_actual <= stock_minimo`, zero included; both `STOCK_MINIMO` writers share one
-severity function. Authorization requests keep `id_producto = NULL` and never collide.
+"vencido". "Low" has one definition (`producto_repo.low_stock_condition`, and `is_low_stock` for a
+loaded product): active, `stock_minimo > 0` and `stock_actual <= stock_minimo`. A minimum of 0 means
+"do not warn me", even with no stock; the inventory filter "Sin stock" still finds those products.
+Both `STOCK_MINIMO` writers share one severity function. Authorization requests keep `id_producto = NULL` and never collide.
 
 ## Routes actually mounted
 
@@ -475,7 +481,7 @@ severity function. Authorization requests keep `id_producto = NULL` and never co
 
 `GET /alerts` filters: `status=unread` only, a single `tipo`, `severidad`, `archived`,
 `limit ≤ 200`, `cursor` (keyset on `created_at desc, id desc`); `meta` carries
-`unreadCount`, `total` (the filtered set) and `nextCursor`. There is no `estado` filter
+`unreadCount`, `total` (the filtered set) and `nextCursor`. Archived means resolved, not read. There is no `estado` filter
 and no requester filter.
 
 ## Frontend layout
@@ -491,8 +497,8 @@ frontend/src/
 │                   DespachoDetalle (printable; Devoluciones table + side panel), Solicitudes (Mis solicitudes switch + full-screen
 │                   review panel), KardexImprimir (printable report)
 ├── components/
-│   ├── ingress/    IngressWizardDialog (lines: producto → lote → costos, then a review
-│   │               step for the whole invoice; inline product creation)
+│   ├── ingress/    IngressWizardDialog (the invoice is home; the product form is a
+│   │               separate screen; inline product creation)
 │   ├── solicitudes/ SolicitudDrawer, VersionTimeline, changelog (per-product changes between versions)
 │   ├── inventory/  LotPanel (per-product lots; ADMIN edits metadata / (de)activates)
 │   ├── dispatch/   ProductDispatchDialog, CartDrawer
@@ -510,7 +516,9 @@ frontend/src/
 ```
 
 **Tables use `<DataTable>`** (`components/ui/DataTable.tsx`): typed columns
-(`{id, header, cell(row), compare?, priority?}`), skeleton loading, an error state with retry that is
+(`{id, header, cell(row), compare?, sortable?, priority?}`; local `compare` sorting is offered
+only when every row is loaded — for partial lists pass `sort`/`onSortChange` and mark `sortable`
+columns the server can order), skeleton loading, an error state with retry that is
 visibly different from the empty state, decimal-aware sorting (`compareDecimal`), an
 optional text filter, client or server pagination, or "Cargar más" mode (`hasMore`,
 `onLoadMore`, `loadingMore`, `total`; the caller appends rows). **Below `md` it renders
@@ -584,7 +592,7 @@ Tailwind v4, tokens in `styles/globals.css` in two forms:
 
 **Motion** has two engines, on purpose. **GSAP** (`gsap` + `@gsap/react`, imported only through
 `lib/motion.ts`, always behind `motionAllowed()`) drives what we sequence: page entrance
-(`AppLayout` `PageEnter`), wizard steps, Dashboard KPI entrance, `<AnimatedNumber>` (integers
+(`AppLayout` `PageEnter`), Dashboard KPI entrance, `<AnimatedNumber>` (integers
 only, never money), `useBump` (cart badge) and `<SlidingIndicator>` (sidebar, tabs, segmented
 controls). **CSS** drives Radix surfaces, because Radix only waits for CSS animations before
 unmounting. Rules: animate transform/opacity and clear them at the end; never write
@@ -629,6 +637,72 @@ requests (`GET /alerts/mine`).
 boundary. Authorization is enforced server-side by `require_role(...)`. `AppLayout`
 re-reads `GET /auth/me` on mount and every 5 minutes: a role change updates the store (and
 the guards), an inactive account is logged out.
+
+**Show things when they are needed.** A screen opens with only what the next step requires; the rest
+appears on demand and nothing becomes unreachable. Ingress opens on the invoice and its products;
+"Agregar producto" shows only the picker, then the line fields once a product is chosen, the note
+behind "Agregar nota"; "Ayuda" switches that quick form to a guided layout (same mounted fields). Kardex shows only the product picker until one is chosen. The dispatch
+dialog lists lots on "Ver lotes" or in Manual, and offers boxes only when a lot has them. The request
+panel omits empty fields and the history of a single version; Solicitudes omits columns with no data
+and filter buttons with nothing to apply or clear. Row actions go in `<ActionMenu>`, which runs the
+action after the menu closes (a dialog opened earlier freezes the page). `<SearchSelect
+openOnFocus={false}>` keeps the list closed until a click, typing or an arrow key.
+
+**Cart drawer** (`CartDrawer`): from `lg` it is up to 56rem wide with products on the left and destino,
+observaciones, totals and checkout always visible on the right; below that, one scroll with a pinned
+footer. Each line opens a lot table (lote, vencimiento, cantidad, costo) — never a sentence.
+
+**Sidebar groups** follow the task: Dashboard, Operaciones, Seguimiento, Consultas, Administración;
+a group with no page for the role is not rendered. No label is forced to uppercase anywhere (column
+names, groups, field titles): write them in sentence case.
+
+**One chip.** Every status, type or role label is a `<StatusChip>`; `ui/StatusChip.tsx` owns the
+colours and the helpers (`stockStatusChip`, `activoChip`, `tipoMovimientoChip`, `rolChip`,
+`autoaprobadaChip`). Green = fine/done, amber = needs attention, red = blocked/missing, grey =
+closed/inactive; blue and violet only tell kinds apart. `dialogConventions.test.ts` rejects
+hand-written tinted pills outside `components/ui`.
+
+**Alertas is an inbox.** "Todas" asks for `status=unread` (tab "Pendientes"): a read stock or expiry
+alert leaves it and stays, still active, under Stock or Vencimientos, where "Solo no leídas" lives.
+Pending requests are never marked as read, so "Todas" always shows them.
+
+**Row actions are visible buttons.** Dispatch notes offer "Ver nota" and, when linked, "Ver solicitud";
+Solicitudes offers "Revisar". Use `<ButtonLink>` when a button navigates, not an underlined link.
+
+**One frame per table.** `<DataTable>` draws its own card. Never wrap it in a padded one; inside a panel
+or a flush card pass `embedded` so it drops its frame. Repeated row actions are short (`Devolver`, ghost
+button with icon), and a row with nothing left to do shows a chip instead of a disabled button.
+
+**Printed Kardex** (`KardexImprimir`) is a plain ledger: type and hairlines, no boxes, bands, zebra or
+pills. Up to five columns print A4 portrait, more print landscape. On screen it sits in one full-width card that disappears on paper.
+`referencia` is made readable when read (`kardex_repo._with_readable_reference`): "Nota #n" for dispatches
+and returns, the reason for adjustments, the invoice for ingress; the stored value never changes.
+
+**Product codes are proposed by the category.** `categorias.prefijo_codigo` ("INM", backfilled by `0014`
+from existing codes) starts its codes; `GET /products/next-code?categoryId=` returns the one after the
+highest number of that prefix over all products (inactive included, padding kept, gaps never reused, `001`
+when none) and the latest five. `GET /products/check-code` and the create conflict ignore case and spaces;
+`GET /products/similar?nombre=` finds close names (pg_trgm). All three are ADMIN + OPERATOR. The one
+create form is `components/products/NewProductFields` (`useNewProduct`), used by Inventario and the ingress
+dialog: it follows the suggestion until the user edits the code, and asks again after a 409. New categories
+require a prefix in Configuración (suggested from the name by `lib/productCode.ts`, unique, never ending
+in a digit; the API keeps it optional); changing it affects only future codes. `configuracion_sistema.sugerir_codigo` (migration `0015`, switch in
+Configuración → Categorías, its own block above the list, default on) turns the suggestion off: `next-code` then returns `siguiente: null`
+and the code is typed by hand, still checked. The last code used shows only with "Ayuda". `<FieldGroup>` and
+`<HelpToggle>` are the shared quick / "Ayuda" layouts.
+
+**Products already in the cart** look the same in Tabla and Tarjetas (`CartMark` in `Despacho.tsx`): a
+grey plus that takes colour on hover, a filled check with the units once added, and a tinted row
+(`DataTable` `rowClassName`) or outlined card. Clicking an added product adds more.
+Cards show the code, the name over several lines (sizes and brands come last), stock and cost — no
+placeholder picture. A zero average cost reads "Sin costo", never "Q 0.00".
+
+**URL state and policy hints.** Inventario (`q`, `estado`, `pagina`, `lotes=<productId>` opens its
+lots), Kardex (`/kardex/:id?from&to`), Despachos and Reportes (`reporte`) keep their filters in the
+URL through `lib/useUrlFilters`. Solicitudes starts an ADMIN on "Pendiente" when any exist and shows
+applied filters as removable chips. `/auth/me` carries `autorizaciones` (policy flags and
+thresholds); `lib/authorization.needsAuthorization` mirrors the backend rule so ingress and dispatch
+say beforehand that they will queue — keep both in step.
 
 # Security
 

@@ -18,13 +18,15 @@ export interface SearchSelectProps<T> {
   clearable?: boolean;
   disabled?: boolean;
   debounceMs?: number;
+  /** false: focus alone leaves the list closed; a click, typing or an arrow key opens it. */
+  openOnFocus?: boolean;
   className?: string;
 }
 
 /** Pages start at 1. The popup keeps DOM focus on the input while navigating options. */
 export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, renderOption, emptyContent, required,
   label = "Buscar opción", id, placeholder = "Buscar…", clearable = true, disabled = false,
-  debounceMs = 300, className }: SearchSelectProps<T>) {
+  debounceMs = 300, openOnFocus = true, className }: SearchSelectProps<T>) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const listId = `${inputId}-list`;
@@ -114,7 +116,11 @@ export function SearchSelect<T>({ fetchPage, getKey, getLabel, value, onChange, 
         aria-controls={open ? listId : undefined} aria-activedescendant={open && active >= 0 && hasOptions && items[active] ? `${listId}-${active}` : undefined}
         aria-describedby={open ? hintId : undefined} aria-required={required} required={required && value === null} disabled={disabled} autoComplete="off"
         placeholder={placeholder} value={open ? search : value === null ? "" : getLabel(value)}
-        onFocus={begin} onClick={begin} onChange={event => { setSearch(event.target.value); setPage(1); setItems([]); setActive(-1); setError(false); }}
+        onFocus={openOnFocus ? begin : undefined} onClick={begin} onChange={event => {
+          if (!open) { setTotal(0); setLoading(true); setOpen(true); }
+          // While closed the field shows the chosen label: search only for what was added after it.
+          const typed = event.target.value, chosen = !open && value !== null ? getLabel(value) : "";
+          setSearch(chosen && typed.startsWith(chosen) ? typed.slice(chosen.length) : typed); setPage(1); setItems([]); setActive(-1); setError(false); }}
         onKeyDown={event => {
           if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); return; }
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {

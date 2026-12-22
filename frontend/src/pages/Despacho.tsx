@@ -1,16 +1,17 @@
+import { cn } from "@/lib/utils";
 import { useBump } from "@/lib/useBump";
 import { Button } from "@/components/ui/Button";
 import { useState, useEffect, useRef } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ShoppingCart, Search, Package } from "lucide-react";
+import { Check, Package, Plus, Search, ShoppingCart } from "lucide-react";
 
 import { ProductDispatchDialog, type Product } from "@/components/dispatch/ProductDispatchDialog";
 import { CartDrawer } from "@/components/dispatch/CartDrawer";
-import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
+import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/DataTable";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { stockStatusChip } from "@/components/ui/StatusChip";
 import { api, ApiError } from "@/lib/api";
-import { currency, compareDecimal } from "@/lib/formatters";
+import { compareDecimal, currency } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
@@ -20,11 +21,28 @@ type DispatchProduct = Product & { stockMinimo: number };
 type ProductPage = { data: DispatchProduct[]; meta: { pages: number; total: number } };
 const VIEW_KEY = "stocklisto-dispatch-view";
 
+/** Same mark in both views: a grey plus that takes colour on hover, and a check once in the cart. */
+function CartMark({ added, className }: { added: boolean; className?: string }) {
+  const Icon = added ? Check : Plus;
+  return <span aria-hidden="true" data-added={added} className={cn(
+    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors",
+    added ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-white"
+      : "border-gray-300 bg-white text-gray-500 group-hover:border-[hsl(var(--primary))] group-hover:bg-[hsl(var(--primary))] group-hover:text-white group-focus-visible:border-[hsl(var(--primary))] group-focus-visible:bg-[hsl(var(--primary))] group-focus-visible:text-white pointer-coarse:border-[hsl(var(--primary))] pointer-coarse:text-[hsl(var(--primary))] group-disabled:border-gray-200 group-disabled:bg-gray-50 group-disabled:text-gray-300",
+    className)}><Icon size={13} /></span>;
+}
+
+/** A product never bought with a cost has none; "Q 0.00" would read as a real price. */
+function averageCost({ costoPromedioPonderado: cost }: DispatchProduct) {
+  return !cost || compareDecimal(cost, "0") === 0 ? <span className="text-gray-600">Sin costo</span>
+    : <span className="font-semibold text-[hsl(var(--primary))]">{currency(cost)}</span>;
+}
+
 export default function Despacho() {
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q.trim(), 300);
   const [selectedCategory, setSelectedCategory] = useState("");
   const [showWithoutStock, setShowWithoutStock] = useState(false);
+  const [sort, setSort] = useState<DataTableSort | null>(null);
   const [view, setView] = useState(() => {
     try { return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "table"; }
     catch { return "table"; }
@@ -40,6 +58,9 @@ export default function Despacho() {
   const { cartId, setCartId, setItems, clearCart, items } = useCartStore();
   const { user } = useAuthStore();
   const badgeRef = useBump(items.length);
+  /** Units of each product already in the cart, over all its lines. */
+  const inCart = new Map<string, number>();
+  for (const item of items) inCart.set(item.productoId, (inCart.get(item.productoId) ?? 0) + item.cantidad);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,7 +114,7 @@ export default function Despacho() {
   }, [user?.id, cartId, setCartId, setItems, clearCart]);
 
   const { data: productsData, isLoading, isPlaceholderData, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
-    queryKey: ["products", "dispatch", debouncedQ, selectedCategory, showWithoutStock],
+    queryKey: ["products", "dispatch", debouncedQ, selectedCategory, showWithoutStock, sort],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({
@@ -103,6 +124,7 @@ export default function Despacho() {
         perPage: "50",
       });
       if (selectedCategory) params.set("category", selectedCategory);
+      if (sort) { params.set("sort", sort.id); params.set("order", sort.descending ? "desc" : "asc"); }
       return api.get<ProductPage>(`/products?${params.toString()}`);
     },
     getNextPageParam: (lastPage, pages) => pages.length < lastPage.meta.pages ? pages.length + 1 : undefined,
@@ -118,19 +140,24 @@ export default function Despacho() {
   const products = productsData?.pages.flatMap(page => page.data) ?? [];
   const categories = categoriesData?.data ?? [];
 
-  const stockBadge = (stockActual: number, stockMinimo: number) => {
-    if (stockActual === 0) return <StatusChip variant="critical" label="Sin stock" />;
-    if (stockActual <= stockMinimo) return <StatusChip variant="warning" label="Bajo stock" />;
-    return null;
-  };
+  // Only what limits a dispatch: a normal level needs no chip here.
+  const stockBadge = (stockActual: number, stockMinimo: number) => stockActual === 0 || stockActual <= stockMinimo ? stockStatusChip(stockActual, stockMinimo) : null;
 
   const columns: DataTableColumn<DispatchProduct>[] = [
-    { id: "codigo", header: "Código", cell: product => product.codigo, priority: "secondary" },
-    { id: "nombre", header: "Producto", cell: product => <span className="font-medium break-words">{product.nombre}</span>, priority: "primary", compare: (a, b) => a.nombre.localeCompare(b.nombre) },
+    { id: "codigo", header: "Código", cell: product => product.codigo, priority: "secondary", sortable: true },
+    { id: "nombre", header: "Producto", cell: product => <span className="font-medium break-words">{product.nombre}</span>, priority: "primary", sortable: true },
     { id: "categoria", header: "Categoría", cell: product => product.categoria?.nombre ?? "Sin categoría" },
-    { id: "stock", header: "Stock", cell: product => <div className="flex flex-wrap items-center gap-2"><span>{product.stockActual} uds.</span>{stockBadge(product.stockActual, product.stockMinimo)}</div>, priority: "secondary", compare: (a, b) => a.stockActual - b.stockActual },
-    { id: "costo", header: "Costo prom.", cell: product => currency(product.costoPromedioPonderado ?? "0"), compare: (a, b) => compareDecimal(a.costoPromedioPonderado ?? "0", b.costoPromedioPonderado ?? "0") },
-    { id: "agregar", header: "Acción", cell: product => <Button size="sm" aria-label={`Agregar ${product.nombre}`} disabled={product.stockActual <= 0} onClick={() => setSelectedProduct(product)}>Agregar</Button>, priority: "secondary" },
+    { id: "stock", header: "Stock", cell: product => <div className="flex flex-wrap items-center gap-2"><span>{product.stockActual} uds.</span>{stockBadge(product.stockActual, product.stockMinimo)}</div>, priority: "secondary", sortable: true },
+    { id: "costo", header: "Costo prom.", cell: averageCost, sortable: true },
+    { id: "agregar", header: "Acción", cell: product => {
+      const units = inCart.get(product.id);
+      return <button type="button" disabled={product.stockActual <= 0} onClick={() => setSelectedProduct(product)}
+        title={units ? "Ya está en el carrito. Agregar más" : "Agregar al carrito"}
+        aria-label={units ? `Agregar más ${product.nombre}, ${units} uds. en el carrito` : `Agregar ${product.nombre}`}
+        className="group inline-flex items-center gap-2 whitespace-nowrap rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--primary))] focus-visible:ring-offset-2 disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+        <CartMark added={!!units} />{units && <span className="pr-2 text-xs font-medium text-[hsl(var(--primary))]">{units} uds.</span>}
+      </button>;
+    }, priority: "secondary" },
   ];
 
   return (
@@ -189,7 +216,7 @@ export default function Despacho() {
       {error && (view === "cards" || products.length > 0) && <div role="alert" className="text-sm text-red-700">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar los productos."}<Button variant="outline" onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Reintentar</Button></div>}
       {/* Product grid */}
       <div key={view} className="animate-in fade-in-0 duration-200 motion-reduce:animate-none">
-      {view === "table" ? <DataTable refreshing={isPlaceholderData} columns={columns} rows={products} rowKey={product => product.id} loading={isLoading} error={products.length === 0 ? error : undefined} onRetry={() => void refetch()}
+      {view === "table" ? <DataTable sort={sort} onSortChange={setSort} refreshing={isPlaceholderData} columns={columns} rows={products} rowKey={product => product.id} rowClassName={product => inCart.has(product.id) ? "bg-[hsl(var(--primary)/0.06)] hover:bg-[hsl(var(--primary)/0.1)]" : undefined} loading={isLoading} error={products.length === 0 ? error : undefined} onRetry={() => void refetch()}
         empty={<div className="p-8 text-center text-sm text-gray-600">{showWithoutStock ? "Sin productos activos" : "Sin productos disponibles"}</div>}
         hasMore={hasNextPage} onLoadMore={() => void fetchNextPage()} loadingMore={isFetchingNextPage} total={productsData?.pages[0].meta.total} /> : isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -205,37 +232,31 @@ export default function Despacho() {
       ) : (
         <div aria-busy={isPlaceholderData} className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
           {products.map((p) => {
-            const inCart = items.some((i) => i.productoId === p.id);
+            const units = inCart.get(p.id);
             const outOfStock = p.stockActual <= 0;
+            const badge = stockBadge(p.stockActual, p.stockMinimo);
             return (
               <button
                 key={p.id}
                 onClick={() => !outOfStock && setSelectedProduct(p)}
                 disabled={outOfStock}
                 aria-disabled={outOfStock}
-                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-w-0 bg-white rounded-card p-4 shadow-sm border text-left transition-[border-color,box-shadow,translate] relative ${
-                  inCart ? "border-[hsl(var(--primary)/0.4)] ring-1 ring-[hsl(var(--primary)/0.2)]" : "border-gray-100"
+                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex flex-col items-stretch justify-start min-w-0 bg-white rounded-card p-4 shadow-sm border text-left transition-[border-color,box-shadow,translate] relative group ${
+                  units ? "border-[hsl(var(--primary))] ring-1 ring-[hsl(var(--primary))]" : "border-gray-100"
                 } ${outOfStock ? "opacity-50 cursor-not-allowed" : "hover:shadow-md hover:-translate-y-0.5"}`}
               >
-                {inCart && (
-                  <span className="absolute top-2 right-2 w-4 h-4 bg-[hsl(var(--primary))] rounded-full flex items-center justify-center">
-                    <ShoppingCart size={9} className="text-white" />
-                  </span>
-                )}
-                <div className="h-16 bg-gray-100 rounded-lg mb-3 flex items-center justify-center">
-                  <span className="text-2xl">📦</span>
-                </div>
-                <p className="text-sm font-semibold text-gray-800 truncate">{p.nombre}</p>
-                <p className="text-xs text-gray-400 mt-0.5 truncate">
-                  {p.categoria?.nombre ?? "Sin categoría"}
-                </p>
-                <div className="flex flex-wrap items-center justify-between mt-2 gap-1">
-                  <span className="text-xs text-gray-600 font-medium">{p.stockActual} uds.</span>
-                  {stockBadge(p.stockActual, p.stockMinimo)}
-                </div>
-                <p className="text-xs font-semibold text-[hsl(var(--primary))] mt-1">
-                  {currency(p.costoPromedioPonderado ?? "0")}
-                </p>
+                <span className="flex min-h-6 items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-xs font-medium text-gray-600">{p.codigo}</span>
+                  <CartMark added={!!units} />
+                </span>
+                <span title={p.nombre} className="mt-2 line-clamp-6 break-words md:line-clamp-4 text-sm font-semibold leading-snug text-gray-800">{p.nombre}</span>
+                <span className="mb-3 mt-1 truncate text-xs text-gray-600">{p.categoria?.nombre ?? "Sin categoría"}</span>
+                <span className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs">
+                  <span className="font-medium text-gray-700">{p.stockActual} uds.</span>
+                  {averageCost(p)}
+                </span>
+                {badge && <span className="mt-2">{badge}</span>}
+                {units && <p className="mt-1 text-xs font-medium text-[hsl(var(--primary))]">{units} uds. en el carrito</p>}
               </button>
             );
           })}

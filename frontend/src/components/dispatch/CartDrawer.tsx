@@ -6,13 +6,15 @@ import { Input } from "@/components/ui/Input";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X, ShoppingCart, AlertTriangle, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
+import { X, ShoppingCart, AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
-import { currency, decimalAdd, decimalMul, lotLabel, type LotLabelData } from "@/lib/formatters";
+import { currency, decimalAdd, decimalMul, formatDate, lotName, type LotLabelData } from "@/lib/formatters";
 import { useCartStore } from "@/stores/cartStore";
 import { toast } from "@/components/ui/Toast";
+import { useAuthStore } from "@/stores/authStore";
+import { needsAuthorization } from "@/lib/authorization";
 
 type StoredLine = ReturnType<typeof useCartStore.getState>["items"][number];
 type DispatchLine = Omit<StoredLine, "lotes"> & {
@@ -22,6 +24,8 @@ type DispatchLine = Omit<StoredLine, "lotes"> & {
 const lineCost = (item: StoredLine) => item.lotes.reduce(
   (sum, lot) => decimalAdd(sum, decimalMul(lot.costoUnitario, lot.cantidad)), "0",
 );
+
+const plural = (count: number, word: "unidad" | "caja") => `${count} ${count === 1 ? word : word === "caja" ? "cajas" : "unidades"}`;
 
 function CartLine({ item, cartId, onRemoved, onError }: {
   item: DispatchLine; cartId: string; onRemoved: (lineId: string) => void; onError: (error: Error) => void;
@@ -33,54 +37,50 @@ function CartLine({ item, cartId, onRemoved, onError }: {
     onSuccess: () => onRemoved(item.lineId),
     onError,
   });
-  const costoLinea = lineCost(item);
+  const boxes = item.unit === "caja" && item.cantidadSolicitada != null;
   return (
-    <div className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-3 rounded-btn border transition-colors border-gray-100 bg-gray-50">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-gray-800 break-words">{item.productoNombre}</p>
-          <p className="text-xs text-gray-500 mt-0.5">
-            {item.cantidad} {item.cantidad === 1 ? "unidad solicitada" : "unidades solicitadas"}
-          </p>
-        </div>
-        <div className="text-right shrink-0">
-          <p className="text-sm font-semibold text-gray-800">{currency(costoLinea)}</p>
-          <Button variant="destructive" loading={removeMutation.isPending} size="sm"
-            onClick={() => removeMutation.mutate()}
-            disabled={removeMutation.isPending}
-          >
-            Quitar
+    <li className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none overflow-hidden rounded-card border border-[hsl(var(--border))] bg-white">
+      <div className="flex items-start gap-3 px-4 pb-2 pt-4">
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-semibold text-gray-800">{item.productoNombre}</p>
+          <p className="mt-1 text-sm text-gray-600">{boxes && `${plural(item.cantidadSolicitada!, "caja")} · `}{plural(item.cantidad, "unidad")}</p>
+          <Button type="button" variant="ghost" size="sm" className="-ml-3 mt-1 text-[hsl(var(--primary))]" aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>
+            {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+            {expanded ? "Ocultar lotes" : `Ver lotes (${item.lotes.length})`}
           </Button>
         </div>
+        <p className="shrink-0 whitespace-nowrap py-1 text-sm font-semibold tabular-nums text-gray-800">{currency(lineCost(item))}</p>
+        <Button type="button" variant="ghost" size="sm" aria-label={`Quitar ${item.productoNombre}`} title="Quitar" className="w-8 shrink-0 p-0 text-gray-500 hover:text-[hsl(var(--error))]"
+          loading={removeMutation.isPending} disabled={removeMutation.isPending} onClick={() => removeMutation.mutate()}>
+          {!removeMutation.isPending && <Trash2 size={16} aria-hidden="true" />}
+        </Button>
       </div>
-
-      <Button type="button" variant="ghost" size="sm" aria-label="Ver detalle" aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}>
-        {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
-      </Button>
-      {expanded && <div id={detailId} className="animate-in fade-in-0 duration-150 motion-reduce:animate-none mt-2 text-xs text-gray-600 break-words">
-        <p>{item.cantidadSolicitada != null ? `${item.cantidadSolicitada} ${item.unit === "caja" ? "cajas" : "unidades"} solicitadas · ` : ""}{item.cantidad} unidades resueltas</p>
-        <ul className="mt-2 space-y-1">
-        {item.lotes.map((lot) => <li key={lot.loteId}>
-          {lotLabel(lot)}: {lot.cantidad} unidades
-          {lot.unidadesPorCaja != null && ` · ${lot.unidadesPorCaja} uds/caja`}
-          {lot.cantidadPresentacion != null && ` · ${lot.cantidadPresentacion} ${item.unit === "caja" ? "cajas" : "unidades"}`}
-          {` · ${currency(lot.costoUnitario)} por unidad`}
-        </li>)}
-        </ul>
+      {expanded && <div id={detailId} className="animate-in fade-in-0 duration-150 motion-reduce:animate-none border-t border-[hsl(var(--border))] bg-[hsl(var(--panel))] px-4 py-3">
+        <table className="w-full text-left text-xs text-gray-700">
+          <caption className="sr-only">Lotes de {item.productoNombre}</caption>
+          <thead className="text-gray-600"><tr>
+            <th scope="col" className="pb-2 pr-3 font-medium">Lote</th>
+            <th scope="col" className="pb-2 pr-3 font-medium">Vencimiento</th>
+            <th scope="col" className="pb-2 pr-3 font-medium">Cantidad</th>
+            <th scope="col" className="pb-2 text-right font-medium">Costo</th>
+          </tr></thead>
+          <tbody>{item.lotes.map(lot => <tr key={lot.loteId} className="border-t border-[hsl(var(--border))] align-top">
+            <td className="break-words py-2 pr-3 font-medium text-gray-800">{lotName(lot)}</td>
+            <td className="py-2 pr-3">{lot.fechaVencimiento ? formatDate(lot.fechaVencimiento) : lot.fechaVencimiento === undefined ? "—" : "Sin vencimiento"}</td>
+            <td className="py-2 pr-3"><p>{plural(lot.cantidad, "unidad")}</p>
+              {(lot.unidadesPorCaja ?? 1) > 1 && <p className="text-gray-600">{boxes && lot.cantidadPresentacion != null ? `${plural(lot.cantidadPresentacion, "caja")} de ${lot.unidadesPorCaja}` : `Caja de ${lot.unidadesPorCaja}`}</p>}</td>
+            <td className="py-2 text-right tabular-nums"><p className="whitespace-nowrap font-medium text-gray-800">{currency(decimalMul(lot.costoUnitario, lot.cantidad))}</p>
+              {lot.cantidad > 1 && <p className="whitespace-nowrap text-gray-600">{currency(lot.costoUnitario)} c/u</p>}</td>
+          </tr>)}</tbody>
+        </table>
       </div>}
-    </div>
+    </li>
   );
 }
 
 type CheckoutResult = { despachoId: string } & (
   { requiresAuthorization: true; solicitudId: string } | { requiresAuthorization: false; solicitudId?: null }
 );
-
-const HIDE_REMINDER_KEY = "stocklisto-hide-dispatch-reminder";
-
-function reminderHidden() {
-  try { return localStorage.getItem(HIDE_REMINDER_KEY) === "1"; } catch { return false; }
-}
 
 // ── Cart drawer ───────────────────────────────────────────────────────────────
 
@@ -100,14 +100,7 @@ export function CartDrawer({ open, onClose }: Props) {
     return () => window.clearTimeout(timer);
   }, [checkoutResult]);
   const drawerOpen = open && !checkoutResult;
-  const [reminder, setReminder] = useState(false);
-  const [dontShowAgain, setDontShowAgain] = useState(false);
-  function closeReminder() {
-    if (dontShowAgain) {
-      try { localStorage.setItem(HIDE_REMINDER_KEY, "1"); } catch { /* The reminder just shows again. */ }
-    }
-    setCheckoutResult(null);
-  }
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [destino, setDestino] = useState("");
   const [observaciones, setObservaciones] = useState("");
   const { cartId, items, removeItem, clearCart } = useCartStore();
@@ -115,6 +108,8 @@ export function CartDrawer({ open, onClose }: Props) {
   const { setCartId, setItems } = useCartStore();
   const totalCosto = items.reduce((sum, item) => decimalAdd(sum, lineCost(item)), "0");
   const totalUnidades = items.reduce((sum, item) => sum + item.cantidad, 0);
+  const user = useAuthStore(state => state.user);
+  const queued = needsAuthorization(user, "DESPACHO", totalUnidades, totalCosto) === true;
 
   const resetMutation = useMutation({
     mutationFn: async () => {
@@ -172,8 +167,6 @@ export function CartDrawer({ open, onClose }: Props) {
       const data = res.data;
       onClose();
       setCheckoutResult(data);
-      setReminder(false);
-      setDontShowAgain(false);
       clearCart();
       setDestino("");
       setObservaciones("");
@@ -181,11 +174,6 @@ export function CartDrawer({ open, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
-      if (data.requiresAuthorization) {
-        toast.info("Despacho enviado para autorización del administrador");
-      } else {
-        toast.success("Despacho confirmado exitosamente");
-      }
     },
     onError: handleError,
   });
@@ -194,82 +182,67 @@ export function CartDrawer({ open, onClose }: Props) {
     <><Dialog.Root open={drawerOpen} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="data-[state=closed]:pointer-events-none fixed inset-0 z-40 bg-black/30 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
-        <Dialog.Content ref={node => { if (node) node.inert = !drawerOpen; }} onCloseAutoFocus={event => { if (checkoutResult) event.preventDefault(); }} className="data-[state=closed]:pointer-events-none fixed right-0 top-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col max-h-dvh overflow-hidden ease-screen-modal data-[state=open]:duration-[280ms] data-[state=closed]:duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
+        <Dialog.Content ref={node => { if (node) node.inert = !drawerOpen; }} onCloseAutoFocus={event => { if (checkoutResult) event.preventDefault(); }} className="data-[state=closed]:pointer-events-none fixed right-0 top-0 bottom-0 z-50 w-full sm:max-w-xl lg:max-w-4xl bg-white shadow-2xl flex flex-col max-h-dvh overflow-hidden ease-screen-modal data-[state=open]:duration-[280ms] data-[state=closed]:duration-200 motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right focus:outline-none">
           {/* Header */}
           <div className="shrink-0 flex flex-wrap items-center justify-between px-5 py-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <ShoppingCart size={16} className="text-[hsl(var(--primary))]" />
               <ModalTitle>Carrito de despacho</ModalTitle>
-              {items.length > 0 && (
-                <span className="text-[11px] font-bold bg-[hsl(var(--primary))] text-white rounded-full px-1.5 py-0.5 leading-none">
-                  {items.length}
-                </span>
-              )}
             </div>
             <button aria-label="Cerrar carrito" onClick={onClose} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100">
               <X size={16} />
             </button>
+            <ModalDescription className="sr-only">Revisa las cantidades y los lotes antes de confirmar.</ModalDescription>
             {remaining != null && (
-              <p className="w-full mt-1 text-xs text-gray-500 tabular-nums">
+              <p className="w-full mt-1 text-xs text-gray-600 tabular-nums">
                 Reservado por {String(Math.floor(remaining / 60)).padStart(2, "0")}:{String(remaining % 60).padStart(2, "0")}
               </p>
             )}
           </div>
 
-          {/* Items */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 space-y-2" data-testid="cart-body">
-          <ModalDescription>Revisa las cantidades y los lotes antes de confirmar.</ModalDescription>
-          {cartError && <p role="alert" className=" text-sm text-red-600">{cartError instanceof ApiError ? cartError.problem.detail : "No se pudo verificar el carrito."}</p>}
-            {items.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full text-center">
-                <ShoppingCart size={32} className="text-gray-200 mb-3" />
-                <p className="text-sm text-gray-400">El carrito está vacío</p>
-                <p className="text-xs text-gray-300 mt-1">Selecciona productos para despachar</p>
-              </div>
-            ) : (
-              items.map((item) =>
-                cartId ? (
-                  <CartLine
-                    key={item.lineId}
-                    item={item}
-                    cartId={cartId}
-                    onRemoved={(id) => { removeItem(id); qc.invalidateQueries({ queryKey: ["dispatch-cart", cartId] }); }}
-                    onError={handleError}
-                  />
-                ) : null,
-              )
-            )}
-            {items.length > 0 && <div className="space-y-3 pt-3">
-              {expired && (
+          {/* Phones and tablets: one scroll plus a pinned footer. From lg: products on the left, checkout always in view on the right. */}
+          <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[minmax(0,1fr)_auto]">
+          <div className="min-h-0 flex-1 overflow-y-auto lg:contents" data-testid="cart-body">
+            <section aria-label="Productos del carrito" className={`space-y-3 p-5 lg:row-span-2 lg:min-h-0 lg:overflow-y-auto ${items.length === 0 ? "h-full lg:col-span-2" : ""}`}>
+              {cartError && <p role="alert" className="text-sm text-red-600">{cartError instanceof ApiError ? cartError.problem.detail : "No se pudo verificar el carrito."}</p>}
+              {items.length > 0 && expired && (
                 <div className="flex items-center gap-2 text-xs text-red-600 bg-red-50 border border-red-100 rounded-btn px-3 py-2">
                   <AlertTriangle size={13} />
                   Algunas reservas expiraron. Agrega los productos de nuevo.
                 </div>
               )}
-
+              {items.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center text-center">
+                  <ShoppingCart size={32} className="mb-3 text-gray-300" aria-hidden="true" />
+                  <p className="text-sm text-gray-700">El carrito está vacío</p>
+                  <p className="mt-1 text-xs text-gray-600">Selecciona productos para despachar</p>
+                </div>
+              ) : <>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-sm font-semibold text-gray-800">{items.length === 1 ? "1 producto" : `${items.length} productos`}</h2>
+                  <Button variant="ghost" size="sm" className="text-[hsl(var(--error))]" loading={resetMutation.isPending}
+                    onClick={() => setConfirmEmpty(true)} disabled={resetMutation.isPending || checkoutMutation.isPending}>Vaciar carrito</Button>
+                </div>
+                {cartId && <ul className="space-y-3">{items.map(item => <CartLine key={item.lineId} item={item} cartId={cartId}
+                  onRemoved={(id) => { removeItem(id); qc.invalidateQueries({ queryKey: ["dispatch-cart", cartId] }); }}
+                  onError={handleError} />)}</ul>}
+              </>}
+            </section>
+            {items.length > 0 && <section aria-label="Datos del despacho" className="space-y-4 border-t border-[hsl(var(--border))] p-5 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0">
               <Input label="Destino" required maxLength={160} value={destino} onChange={e => setDestino(e.target.value)} />
               <Textarea label="Observaciones" maxLength={500} value={observaciones} onChange={e => setObservaciones(e.target.value)} />
-              <Button variant="destructive" loading={resetMutation.isPending} className="w-full" size="sm"
-                onClick={() => resetMutation.mutate()}
-                disabled={resetMutation.isPending || checkoutMutation.isPending}
-              >
-                Vaciar carrito
-              </Button>
-            </div>}
+            </section>}
           </div>
 
-          {/* Footer summary + checkout */}
+          {/* Totals + checkout */}
           {items.length > 0 && (
-            <div data-testid="cart-footer" className="shrink-0 border-t border-gray-100 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-500">Total unidades</span>
-                <span className="font-semibold text-gray-800">{totalUnidades}</span>
-              </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-500">Costo total</span>
-                <span className="text-xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</span>
+            <div data-testid="cart-footer" className="shrink-0 space-y-3 border-t border-[hsl(var(--border))] px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:border-l">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm lg:flex-col lg:items-stretch lg:gap-y-3">
+                <p className="flex items-baseline justify-between gap-2"><span className="text-gray-600">Total unidades</span><span className="font-semibold text-gray-800">{totalUnidades}</span></p>
+                <p className="flex items-baseline justify-between gap-2"><span className="text-gray-600">Costo total</span><span className="text-xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</span></p>
               </div>
 
+              {queued && <p className="rounded-btn bg-amber-50 px-3 py-2 text-xs text-amber-900">Este despacho necesita autorización. El stock no cambia hasta que un administrador lo apruebe.</p>}
               <Button
                 variant="accent"
                 className="w-full"
@@ -278,38 +251,32 @@ export function CartDrawer({ open, onClose }: Props) {
                 disabled={!destino.trim() || expired || !!cartError || resetMutation.isPending || resetMutation.isError || items.length === 0}
               >
                 <CheckCircle2 size={16} />
-                Confirmar despacho
+                {queued ? "Enviar a autorización" : "Confirmar despacho"}
               </Button>
-
-
+              {!destino.trim() && <p className="text-center text-xs text-gray-600">Escribe el destino para continuar.</p>}
             </div>
           )}
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    <ConfirmDialog open={drawerOpen && confirmEmpty} onClose={() => setConfirmEmpty(false)} destructive
+      title="¿Vaciar el carrito?" description={`Se quitarán ${items.length === 1 ? "el producto" : `los ${items.length} productos`} y se liberarán sus reservas.`}
+      confirmLabel="Vaciar carrito" onConfirm={() => { setConfirmEmpty(false); resetMutation.mutate(); }} />
     <ConfirmDialog
-      key={reminder ? "reminder" : "review"}
       open={!!checkoutResult && confirmationReady}
-      onClose={() => reminder ? closeReminder() : reminderHidden() ? setCheckoutResult(null) : setReminder(true)}
-      title={reminder ? "Tu constancia queda guardada" : "¿Deseas revisar la constancia de despacho?"}
-      description={reminder
-        ? checkoutResult?.requiresAuthorization
-          ? "Tu despacho espera autorización. Síguelo en Solicitudes, en el menú lateral; cuando se apruebe, su nota aparecerá en Notas de despacho."
-          : "Encuéntrala cuando la necesites en Notas de despacho, en el menú lateral. Desde ahí puedes imprimirla o registrar devoluciones."
-        : checkoutResult?.requiresAuthorization ? "El despacho fue enviado para autorización." : "El despacho se confirmó exitosamente."}
-      confirmLabel={reminder ? "Entendido" : "Revisar"}
-      cancelLabel="Ver más tarde"
-      hideCancel={reminder}
+      onClose={() => setCheckoutResult(null)}
+      title={checkoutResult?.requiresAuthorization ? "Despacho enviado a autorización" : "Despacho confirmado"}
+      description={checkoutResult?.requiresAuthorization
+        ? "Un administrador debe aprobarlo. Puedes seguirlo en Solicitudes."
+        : "La nota quedó guardada en Notas de despacho, donde puedes imprimirla o registrar devoluciones."}
+      confirmLabel={checkoutResult?.requiresAuthorization ? "Ver solicitud" : "Ver nota"}
+      cancelLabel="Seguir despachando"
       onConfirm={() => {
         if (!checkoutResult) return;
-        if (reminder) { closeReminder(); return; }
         const path = checkoutResult.requiresAuthorization ? `/solicitudes?id=${checkoutResult.solicitudId}` : `/despachos/${checkoutResult.despachoId}`;
         setCheckoutResult(null); navigate(path);
       }}
-    >
-      {reminder && <label className="mt-4 flex w-fit items-center gap-2 text-sm text-gray-700 pointer-coarse:min-h-11">
-        <input type="checkbox" className="h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6" checked={dontShowAgain} onChange={event => setDontShowAgain(event.target.checked)} />No volver a mostrar
-      </label>}
-    </ConfirmDialog></>
+    /></>
   );
 }

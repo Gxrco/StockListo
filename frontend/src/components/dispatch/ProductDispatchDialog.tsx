@@ -40,6 +40,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
   const [cantidad, setCantidad] = useState<number | null>(1);
   const [automatico, setAutomatico] = useState(true);
   const [picks, setPicks] = useState<Record<string, number | null>>({});
+  const [showLots, setShowLots] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
   const { setCartId, addItem, clearCart } = useCartStore();
 
@@ -53,6 +54,8 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
   // Preview follows FEFO and each lot's own packaging. Reservations remain authoritative.
   const availableLots = lots.filter((l) => !l.fechaVencimiento || l.fechaVencimiento >= todayIso())
     .sort((a, b) => (a.fechaVencimiento ?? "9999").localeCompare(b.fechaVencimiento ?? "9999"));
+  // Boxes only mean something when a lot holds more than one unit per box.
+  const hasBoxes = availableLots.some(l => l.unidadesPorCaja > 1);
   let remaining = cantidad ?? 0;
   let resolvedUnits = 0;
   let totalCosto = "0";
@@ -148,35 +151,70 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
       </ModalHeader>
 
       <ModalBody className="space-y-5">
-        {/* Stock summary */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-gray-50 rounded-btn p-3 text-center">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Stock</p>
-            <p className="text-xl font-bold text-gray-800 mt-0.5">{product.stockActual}</p>
-            <p className="text-xs text-gray-400">unidades</p>
+        <p className="text-sm text-gray-600"><strong className="text-base text-gray-800">{product.stockActual} unidades</strong> en {lots.length === 1 ? "1 lote" : `${lots.length} lotes`} · costo promedio {currency(product.costoPromedioPonderado ?? "0")}</p>
+
+        {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
+        {/* Unit toggle */}
+        {automatico && <>{hasBoxes && <div>
+          <p className="text-xs font-semibold text-gray-500 mb-2">Unidad de despacho</p>
+          <div className="relative flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
+            {(["unidad", "caja"] as const).map((u) => (
+              <button
+                key={u}
+                type="button"
+                aria-pressed={unit === u}
+                onClick={() => { setUnit(u); setCantidad(1); }}
+                className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors capitalize ${
+                  unit === u ? "text-gray-800" : "text-gray-500 hover:text-gray-700"
+                }`}
+              >
+                {u === "caja" ? "Caja (según lote)" : "Unidad"}
+              </button>
+            ))}
+            <SlidingIndicator value={unit} selector='[aria-pressed="true"]' className="rounded-[calc(var(--radius-btn)-2px)] bg-white shadow-sm" />
           </div>
-          <div className="bg-gray-50 rounded-btn p-3 text-center">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Lotes activos</p>
-            <p className="text-xl font-bold text-gray-800 mt-0.5">{lots.length}</p>
-          </div>
-          <div className="bg-gray-50 rounded-btn p-3 text-center">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo prom.</p>
-            <p className="text-lg font-bold text-[hsl(var(--primary))] mt-0.5">
-              {currency(product.costoPromedioPonderado ?? "0")}
-            </p>
+        </div>}
+
+        {/* Quantity */}
+        <div>
+          <p className="text-xs font-semibold text-gray-500 mb-2">Cantidad</p>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setCantidad((c) => Math.max(1, (c ?? 1) - 1))}
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
+            >
+              −
+            </button>
+            <NumberField
+              required min={1}
+              max={maxCantidad}
+              value={cantidad}
+              onValueChange={setCantidad}
+              aria-label="Cantidad" className="pointer-coarse:min-h-11 w-20 h-9 text-center border border-gray-200 rounded-btn text-base md:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
+            />
+            <button
+              onClick={() => setCantidad((c) => Math.min(maxCantidad, (c ?? 0) + 1))}
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
+            >
+              +
+            </button>
+            <span className="text-xs text-gray-400">
+              máx. {maxCantidad} {unit === "caja" ? "cajas" : "unidades"}
+            </span>
           </div>
         </div>
 
-        {lotsError && <p role="alert" className="text-sm text-red-600">{lotsError instanceof ApiError ? lotsError.problem.detail : "No se pudieron cargar los lotes. Intenta de nuevo."}</p>}
+        </>}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-gray-700">FEFO</span>
           <InfoTip aria-label="¿Qué es FEFO?">Primero en vencer, primero en salir: se despachan primero los lotes con vencimiento más próximo. En modo manual puedes elegir los lotes y sus unidades.</InfoTip>
           <SegmentedControl aria-label="FEFO" value={automatico ? "automatico" : "manual"} onChange={value => setAutomatico(value === "automatico")} options={[{ value: "automatico", label: "Automático" }, { value: "manual", label: "Manual" }]} />
+          {automatico && availableLots.length > 0 && <Button type="button" variant="ghost" size="sm" aria-expanded={showLots} onClick={() => setShowLots(value => !value)}>{showLots ? "Ocultar lotes" : `Ver lotes (${availableLots.length})`}</Button>}
         </div>
         {/* Lots FEFO */}
-        {lots.length > 0 && (
+        {availableLots.length > 0 && (!automatico || showLots) && (
           <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lotes disponibles (FEFO)</p>
+            <p className="text-xs font-semibold text-gray-500 mb-2">Lotes disponibles (FEFO)</p>
             <div className="divide-y divide-gray-50 border border-gray-100 rounded-btn">
               {availableLots.map((l) => (
                 <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
@@ -206,57 +244,6 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
           {availableLots.some((lot, index) => (picks[lot.id] ?? 0) < lot.cantidadActual && availableLots.slice(index + 1).some((later) => (picks[later.id] ?? 0) > 0 && (lot.fechaVencimiento ?? "9999") < (later.fechaVencimiento ?? "9999"))) &&
             <p role="alert" className="text-sm text-yellow-800">La selección omite unidades de un lote que vence antes.</p>}
         </>}
-        {/* Unit toggle */}
-        {automatico && <><div>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Unidad de despacho</p>
-          <div className="relative flex gap-1 p-1 bg-gray-100 rounded-btn w-fit">
-            {(["unidad", "caja"] as const).map((u) => (
-              <button
-                key={u}
-                type="button"
-                aria-pressed={unit === u}
-                onClick={() => { setUnit(u); setCantidad(1); }}
-                className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-1.5 text-xs font-medium rounded-[calc(var(--radius-btn)-2px)] transition-colors capitalize ${
-                  unit === u ? "text-gray-800" : "text-gray-500 hover:text-gray-700"
-                }`}
-              >
-                {u === "caja" ? "Caja (según lote)" : "Unidad"}
-              </button>
-            ))}
-            <SlidingIndicator value={unit} selector='[aria-pressed="true"]' className="rounded-[calc(var(--radius-btn)-2px)] bg-white shadow-sm" />
-          </div>
-        </div>
-
-        {/* Quantity */}
-        <div>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Cantidad</p>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setCantidad((c) => Math.max(1, (c ?? 1) - 1))}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
-            >
-              −
-            </button>
-            <NumberField
-              required min={1}
-              max={maxCantidad}
-              value={cantidad}
-              onValueChange={setCantidad}
-              aria-label="Cantidad" className="pointer-coarse:min-h-11 w-20 h-9 text-center border border-gray-200 rounded-btn text-base md:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))]"
-            />
-            <button
-              onClick={() => setCantidad((c) => Math.min(maxCantidad, (c ?? 0) + 1))}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-9 h-9 rounded-btn border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-lg font-medium"
-            >
-              +
-            </button>
-            <span className="text-xs text-gray-400">
-              máx. {maxCantidad} {unit === "caja" ? "cajas" : "unidades"}
-            </span>
-          </div>
-        </div>
-
-        </>}
         {/* Cost preview */}
         <div className="bg-[hsl(var(--primary)/0.04)] border border-[hsl(var(--primary)/0.12)] rounded-btn p-4 grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
           <div>
@@ -267,7 +254,7 @@ function ProductDialog({ product, cartId, onClose, open }: Omit<Props, "product"
             <p className="text-xs text-gray-400">{automatico ? "Estimación FEFO; se confirma al reservar" : "Selección manual en unidades; se confirma al reservar"}</p>
           </div>
           <div className="sm:text-right">
-            <p className="text-[11px] uppercase text-gray-400 font-semibold">Costo estimado</p>
+            <p className="text-[11px] text-gray-400 font-semibold">Costo estimado</p>
             <p className="text-2xl font-bold text-[hsl(var(--primary))]">{currency(totalCosto)}</p>
           </div>
         </div>

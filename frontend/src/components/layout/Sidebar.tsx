@@ -6,7 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Package, ArrowDownToLine, ArrowUpFromLine,
-  ClipboardList, BookOpen, Bell, BarChart3, Users, Settings, LogOut, ShieldCheck, Menu, X
+  ClipboardCheck, FileText, BookOpen, Bell, BarChart3, Users, Settings, LogOut, ShieldCheck, Menu, X
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
@@ -20,24 +20,35 @@ type NavItem = {
   roles?: string[];
 };
 
-const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
+/** Grouped by what the user comes to do. A group with nothing for the role is not shown. */
+const NAV_SECTIONS: Array<{ id: string; label?: string; items: NavItem[] }> = [
+  { id: "inicio", items: [{ href: "/", icon: LayoutDashboard, label: "Dashboard" }] },
   {
-    label: "GENERAL",
+    id: "operaciones", label: "Operaciones",
     items: [
-      { href: "/", icon: LayoutDashboard, label: "Dashboard" },
-      { href: "/inventario", icon: Package, label: "Inventario" },
       { href: "/ingreso", icon: ArrowDownToLine, label: "Ingreso", roles: ["ADMIN", "OPERATOR"] },
       { href: "/despacho", icon: ArrowUpFromLine, label: "Despacho", roles: ["ADMIN", "OPERATOR"] },
-      { href: "/despachos", icon: ClipboardList, label: "Notas de despacho", roles: ["ADMIN", "OPERATOR"] },
-      { href: "/solicitudes", icon: ClipboardList, label: "Solicitudes", roles: ["ADMIN", "OPERATOR"] },
-      { href: "/kardex", icon: BookOpen, label: "Kardex" },
+      { href: "/despachos", icon: FileText, label: "Notas de despacho", roles: ["ADMIN", "OPERATOR"] },
     ],
   },
   {
-    label: "SOPORTE",
+    id: "seguimiento", label: "Seguimiento",
     items: [
+      { href: "/solicitudes", icon: ClipboardCheck, label: "Solicitudes", roles: ["ADMIN", "OPERATOR"] },
       { href: "/alertas", icon: Bell, label: "Alertas", badge: true, roles: ["ADMIN"] },
+    ],
+  },
+  {
+    id: "consultas", label: "Consultas",
+    items: [
+      { href: "/inventario", icon: Package, label: "Inventario" },
+      { href: "/kardex", icon: BookOpen, label: "Kardex" },
       { href: "/reportes", icon: BarChart3, label: "Reportes", roles: ["ADMIN"] },
+    ],
+  },
+  {
+    id: "administracion", label: "Administración",
+    items: [
       { href: "/usuarios", icon: Users, label: "Usuarios", roles: ["ADMIN"] },
       { href: "/configuracion", icon: Settings, label: "Configuración", roles: ["ADMIN"] },
     ],
@@ -68,15 +79,13 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav aria-label="Navegación principal" className="sidebar-nav relative flex-1 min-h-0 overflow-y-auto space-y-6">
+      <nav aria-label="Navegación principal" className="sidebar-nav relative flex-1 min-h-0 overflow-y-auto space-y-4">
         {NAV_SECTIONS.map((section) => ({ ...section,
           items: section.items.filter((item) => !item.roles || (user && item.roles.includes(user.rol))),
         })).filter((section) => section.items.length > 0).map((section) => (
-          <div key={section.label} className="px-3">
-            <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-              {section.label}
-            </p>
-            <ul className="space-y-1">
+          <div key={section.id} className="px-3">
+            {section.label && <p id={`nav-${section.id}`} className="mb-1 px-3 text-xs font-medium text-gray-500">{section.label}</p>}
+            <ul aria-labelledby={section.label && `nav-${section.id}`} className="space-y-0.5">
               {section.items.map((item) => {
                 if (item.roles && (!user || !item.roles.includes(user.rol))) return null;
                 const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`));
@@ -89,7 +98,7 @@ export function Sidebar() {
                       onClick={() => setOpen(false)}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "pointer-coarse:min-h-11 flex items-center gap-3 px-3 py-2.5 rounded-btn text-sm transition-[color,background-color,scale] active:scale-[0.98] motion-reduce:active:scale-100 relative z-10 border border-transparent",
+                        "pointer-coarse:min-h-11 flex items-center gap-3 px-3 py-2 rounded-btn text-sm transition-[color,background-color,scale] active:scale-[0.98] motion-reduce:active:scale-100 relative z-10 border border-transparent",
                         active
                           ? "font-semibold text-[hsl(var(--primary))]"
                           : "text-gray-600 hover:bg-white/70 hover:text-gray-900",

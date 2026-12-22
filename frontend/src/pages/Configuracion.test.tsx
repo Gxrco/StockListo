@@ -5,7 +5,7 @@ import { api, ApiError } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
 import Configuracion from "./Configuracion";
 
-vi.mock("@/lib/api", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/api")>(), api: { get: vi.fn(), patch: vi.fn() } }));
+vi.mock("@/lib/api", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/api")>(), api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() } }));
 vi.mock("@/components/ui/Toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 it("hides unwired notifications, omits them from patches, and restores the numeric input after a rejected patch", async () => {
@@ -66,4 +66,49 @@ it("keeps cleared counters and money empty, patches only valid values with decim
   fireEvent.change(amount, {target:{value:"900719925474.1250"}});
   fireEvent.blur(amount);
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/config", {despachoAuthUmbralMonto:"900719925474.1250"}));
+});
+
+it("suggests a prefix for a new category, announces its codes and rejects a taken one", async () => {
+  vi.clearAllMocks();
+  vi.mocked(api.get).mockImplementation(async path => path === "/categories"
+    ? { data: [{ id: "hem", nombre: "Hematología", descripcion: null, prefijoCodigo: "HEM" }] } : { data: {} });
+  vi.mocked(api.post).mockResolvedValue({ data: {} });
+  vi.mocked(api.patch).mockResolvedValue({ data: {} });
+  render(<QueryClientProvider client={new QueryClient()}><Configuracion /></QueryClientProvider>);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Categorías" }), { button: 0, ctrlKey: false });
+  expect(await screen.findByText("HEM")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Nueva categoría" }));
+  fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Hormonas" } });
+  const prefix = screen.getByLabelText("Prefijo de código");
+  expect(prefix).toHaveValue("HOR");
+  expect(screen.getByText("HOR001, HOR002, HOR003…")).toBeInTheDocument();
+  fireEvent.change(prefix, { target: { value: "hem" } });
+  expect(screen.getByText(/Ya lo usa Hematología/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+  fireEvent.change(prefix, { target: { value: "horm" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/categories", { nombre: "Hormonas", descripcion: undefined, prefijoCodigo: "HORM" }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Categoría creada. Su primer código será HORM001"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Editar categoría Hematología" }));
+  expect(screen.getByText(/los códigos actuales no cambian/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/categories/hem", { nombre: "Hematología", descripcion: undefined, prefijoCodigo: undefined }));
+});
+
+it("turns code suggestions off above the category list", async () => {
+  vi.clearAllMocks();
+  const config = { sugerirCodigo: true };
+  vi.mocked(api.get).mockImplementation(async path => ({ data: path === "/config" ? config : [] }));
+  vi.mocked(api.patch).mockResolvedValue({ data: { ...config, sugerirCodigo: false } });
+  render(<QueryClientProvider client={new QueryClient()}><Configuracion /></QueryClientProvider>);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Categorías" }), { button: 0, ctrlKey: false });
+  const toggle = await screen.findByRole("switch", { name: "Sugerir código al registrar productos" });
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/config", { sugerirCodigo: false }));
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  fireEvent.click(await screen.findByRole("button", { name: "Nueva categoría" }));
+  fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Hormonas" } });
+  expect(screen.getByText(/La sugerencia está desactivada/)).toBeInTheDocument();
 });

@@ -19,8 +19,15 @@ AdminOnly = Annotated[CurrentUser, Depends(require_role("ADMIN"))]
 class UserCreate(BaseModel):
     nombre: str
     email: EmailStr
-    password: str
+    password: str = Field(min_length=10)
     rol: Literal["ADMIN", "OPERATOR", "VIEWER"] = "OPERATOR"
+
+    @field_validator("password")
+    @classmethod
+    def password_cannot_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("La contraseña no puede estar vacía.")
+        return value
 
 
 class UserUpdate(BaseModel):

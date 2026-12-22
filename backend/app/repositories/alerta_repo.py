@@ -34,6 +34,9 @@ def request_list_load() -> LoaderOption:
     )
 
 
+condition_alert_types = ("STOCK_MINIMO", "VENCIMIENTO")
+
+
 class AlertaRepository(BaseRepository[AlertaSistema]):
     model = AlertaSistema
     auth_alert_types = auth_alert_types
@@ -56,24 +59,14 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
             stmt = stmt.where(
                 or_(
                     and_(self._is_auth_type(), Solicitud.estado != "PENDIENTE"),
-                    and_(
-                        self._is_non_auth_type(),
-                        or_(
-                            AlertaSistema.leida.is_(True),
-                            AlertaSistema.estado != "PENDIENTE",
-                        ),
-                    ),
+                    and_(self._is_non_auth_type(), AlertaSistema.estado != "PENDIENTE"),
                 )
             )
         else:
             stmt = stmt.where(
                 or_(
                     and_(self._is_auth_type(), Solicitud.estado == "PENDIENTE"),
-                    and_(
-                        self._is_non_auth_type(),
-                        AlertaSistema.estado == "PENDIENTE",
-                        AlertaSistema.leida.is_(False),
-                    ),
+                    and_(self._is_non_auth_type(), AlertaSistema.estado == "PENDIENTE"),
                 )
             )
 
@@ -167,6 +160,18 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
         )
         return int(result.scalar_one())
 
+    @staticmethod
+    def _read_values() -> dict:
+        # Reading never resolves a stock or expiry alert: only the evaluations do, once the
+        # condition clears. Notices (self-approvals) have no condition, so reading closes them.
+        return {
+            "leida": True,
+            "estado": case(
+                (AlertaSistema.tipo.in_(condition_alert_types), AlertaSistema.estado),
+                else_="RESUELTA",
+            ),
+        }
+
     async def mark_read(self, alerta_id: uuid.UUID) -> None:
         await self.session.execute(
             update(AlertaSistema)
@@ -174,7 +179,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
                 AlertaSistema.id == alerta_id,
                 self._is_non_auth_type(),
             )
-            .values(leida=True, estado="RESUELTA")
+            .values(**self._read_values())
         )
 
     async def mark_all_read(self) -> None:
@@ -184,7 +189,7 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
                 AlertaSistema.estado == "PENDIENTE",
                 self._is_non_auth_type(),
             )
-            .values(leida=True, estado="RESUELTA")
+            .values(**self._read_values())
         )
 
     async def claim_for_resolution(
@@ -303,13 +308,20 @@ class AlertaRepository(BaseRepository[AlertaSistema]):
                 set_={
                     "severidad": severidad,
                     "detalle": detalle,
-                    "leida": False,
+                    # Unread again when it worsens or comes back after being resolved.
+                    "leida": case(
+                        (
+                            or_(
+                                AlertaSistema.estado != "PENDIENTE",
+                                case(rank, value=AlertaSistema.severidad, else_=-1)
+                                < rank[severidad],
+                            ),
+                            False,
+                        ),
+                        else_=AlertaSistema.leida,
+                    ),
                     "estado": "PENDIENTE",
                 },
-                where=or_(
-                    and_(AlertaSistema.estado == "PENDIENTE", AlertaSistema.leida.is_(False)),
-                    case(rank, value=AlertaSistema.severidad, else_=-1) < rank[severidad],
-                ),
             )
         )
         await self.session.execute(stmt)

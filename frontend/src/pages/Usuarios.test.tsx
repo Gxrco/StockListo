@@ -17,6 +17,13 @@ function page() {
 }
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => { cleanup(); vi.useRealTimers(); useAuthStore.setState({ user: null, tokens: null }); });
+async function act(item: string) {
+  const menu = "Acciones de Ana";
+  fireEvent.keyDown(await screen.findByRole("button", { name: menu }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+  await screen.findByRole("dialog", { name: /^(?!Lotes de)/ });
+}
+
 it("shows loading, empty and query error states with retry", async () => {
   vi.mocked(api.get).mockReturnValue(new Promise(() => {}));
   const loading = page();
@@ -37,11 +44,11 @@ it("requires confirmation and shows the deactivation problem detail", async () =
   vi.mocked(api.get).mockResolvedValue({ data: [user] });
   vi.mocked(api.delete).mockRejectedValue(new ApiError({ type: "conflict", title: "Conflicto", status: 409, detail: "No puedes desactivarte" }));
   page();
-  fireEvent.click(await screen.findByRole("button", { name: "Desactivar Ana" }));
+  await act("Desactivar");
   expect(api.delete).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Cancelar"));
   expect(api.delete).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Desactivar Ana" }));
+  await act("Desactivar");
   fireEvent.click(screen.getByText("Confirmar desactivación"));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No puedes desactivarte"));
 });
@@ -81,9 +88,13 @@ it("shows create and edit problem details and confirms edit-form deactivation", 
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ana@test.dev" } });
   fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Test1234!" } });
   fireEvent.click(screen.getByText("Crear usuario"));
+  expect(await screen.findByText("Mínimo 10 caracteres")).toBeInTheDocument();
+  expect(api.post).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Test12345!" } });
+  fireEvent.click(screen.getByText("Crear usuario"));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Cambio rechazado"));
   fireEvent.click(screen.getByText("Cancelar"));
-  fireEvent.click(await screen.findByRole("button", { name: "Editar Ana" }));
+  await act("Editar");
   fireEvent.click(screen.getByLabelText("Usuario activo"));
   fireEvent.click(screen.getByText("Guardar cambios"));
   await screen.findByText("Confirmar desactivación");
@@ -113,7 +124,7 @@ it("validates password length and confirmation before resetting", async () => {
   vi.mocked(api.get).mockResolvedValue({ data: [user] });
   vi.mocked(api.patch).mockResolvedValue({ data: { id: user.id } });
   page();
-  fireEvent.click(await screen.findByRole("button", { name: "Restablecer contraseña de Ana" }));
+  await act("Restablecer contraseña");
   expect(screen.getByRole("dialog", { name: "Restablecer contraseña" })).toBeInTheDocument();
   const password = screen.getByLabelText("Nueva contraseña");
   const confirmation = screen.getByLabelText("Confirmar contraseña");
@@ -139,8 +150,7 @@ it("shows the reset problem detail and clears passwords after cancellation", asy
   vi.mocked(api.get).mockResolvedValue({ data: [user] });
   vi.mocked(api.patch).mockRejectedValue(new ApiError({ type: "conflict", title: "Conflicto", status: 409, detail: "No se pudo restablecer la contraseña" }));
   page();
-  const open = await screen.findByRole("button", { name: "Restablecer contraseña de Ana" });
-  fireEvent.click(open);
+  await act("Restablecer contraseña");
   for (const label of ["Nueva contraseña", "Confirmar contraseña"]) {
     fireEvent.change(screen.getByLabelText(label), { target: { value: "NuevaClave123!" } });
   }
@@ -148,7 +158,7 @@ it("shows the reset problem detail and clears passwords after cancellation", asy
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo restablecer la contraseña"));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-  fireEvent.click(open);
+  await act("Restablecer contraseña");
   expect(screen.getByLabelText("Nueva contraseña")).toHaveValue("");
   expect(screen.getByLabelText("Confirmar contraseña")).toHaveValue("");
 });
@@ -173,11 +183,10 @@ it("keeps phone actions outside details and uses the modal form for submission",
   vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList));
   vi.mocked(api.get).mockResolvedValue({ data: [user], meta: { total: 1 } });
   page();
-  const edit = await screen.findByRole("button", { name: "Editar Ana" });
+  const edit = await screen.findByRole("button", { name: "Acciones de Ana" });
   expect(edit.closest("details")).toBeNull();
   expect(edit).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:min-w-11");
-  expect(screen.getByRole("button", { name: "Desactivar Ana" }).closest("details")).toBeNull();
-  fireEvent.click(edit);
+  await act("Editar");
   const submit = screen.getByRole("button", { name: "Guardar cambios" });
   expect(submit.closest("form")).toContainElement(screen.getByLabelText("Nombre"));
   expect(screen.getByRole("dialog").querySelectorAll("form")).toHaveLength(1);
@@ -187,7 +196,7 @@ it("keeps phone actions outside details and uses the modal form for submission",
 it.each([false, true])("describes the selected role and marks required fields (edit: %s)", async edit => {
   vi.mocked(api.get).mockResolvedValue({data:[user]});
   page();
-  if (edit) fireEvent.click(await screen.findByRole("button", {name:"Editar Ana"}));
+  if (edit) await act("Editar");
   else fireEvent.click(screen.getByRole("button", {name:"Nuevo usuario"}));
   for (const label of ["Nombre", "Rol", ...(edit ? [] : ["Email", "Contraseña"])]) expect(screen.getByLabelText(label)).toBeRequired();
   const role = screen.getByLabelText("Rol");

@@ -57,7 +57,8 @@ export function AppLayout() {
         if (user.activo === false) current.logout();
         else if (current.user?.rol !== user.rol || current.user?.activo !== true ||
           current.user?.nombre !== user.nombre || current.user?.email !== user.email ||
-          current.user?.zonaHoraria !== user.zonaHoraria) {
+          current.user?.zonaHoraria !== user.zonaHoraria ||
+          JSON.stringify(current.user?.autorizaciones) !== JSON.stringify(user.autorizaciones)) {
           current.setUser({ ...user, activo: true });
         }
       } catch (error) {

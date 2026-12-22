@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel
 
 from app.core.policy import load_policy
 from app.core.rate_limit import limiter
@@ -35,8 +36,18 @@ async def logout(body: LogoutRequest) -> None:
         await AuthService(uow).logout(body.refreshToken)
 
 
+class AuthorizationPolicyRead(BaseModel):
+    """What `needs_authorization` will look at, so the UI can say it before submitting."""
+
+    ingresoOperador: bool
+    despacho: bool
+    umbralUnidades: int
+    umbralMonto: str
+
+
 class SessionUserRead(UserRead):
     zonaHoraria: str
+    autorizaciones: AuthorizationPolicyRead
 
 
 @router.get("/me", response_model=SessionUserRead)
@@ -53,4 +64,10 @@ async def me(current_user: Annotated[CurrentUser, Depends(get_current_user)]) ->
         return {
             "id": str(user.id), "email": user.email, "rol": user.rol, "nombre": user.nombre,
             "zonaHoraria": policy.zona_horaria,
+            "autorizaciones": {
+                "ingresoOperador": policy.requerir_auth_ingreso_operador,
+                "despacho": policy.requerir_auth_despacho,
+                "umbralUnidades": policy.despacho_auth_umbral_unidades,
+                "umbralMonto": str(policy.despacho_auth_umbral_monto),
+            },
         }

@@ -41,3 +41,9 @@ it("uses DateCell in history on desktop and phone", async () => {
   fireEvent.focus(time);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(time.title);
 });
+
+it.each([[true, "Tus ingresos requieren autorización"], [false, "Tus ingresos se registran directamente"]])("tells operators what the policy does (queued=%s)", async (ingresoOperador, title) => {
+  useAuthStore.setState({ user: { id: "op", nombre: "Olga", email: "o@test.dev", rol: "OPERATOR", autorizaciones: { ingresoOperador, despacho: true, umbralUnidades: 100, umbralMonto: "100" } } });
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Ingreso /></MemoryRouter></QueryClientProvider>);
+  expect(screen.getByText(title)).toBeInTheDocument();
+});

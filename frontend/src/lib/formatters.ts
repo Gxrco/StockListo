@@ -67,6 +67,13 @@ export function setDisplayTimeZone(tz: string): void {
   } catch { /* Keep the configured default when an old session has an invalid zone. */ }
 }
 
+/** "Buenos días" / "Buenas tardes" / "Buenas noches" by the clock of the platform zone. */
+export function greeting(now = new Date()): string {
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: displayTimeZone, hour: "2-digit", hourCycle: "h23" }).format(now));
+  if (hour >= 5 && hour < 12) return "Buenos días";
+  return hour >= 12 && hour < 19 ? "Buenas tardes" : "Buenas noches";
+}
+
 export function todayIso(): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: displayTimeZone, year: "numeric", month: "2-digit", day: "2-digit",
@@ -104,10 +111,15 @@ export interface LotLabelData {
   fechaIngreso?: string | null;
 }
 
-export function lotLabel(lot: LotLabelData): string {
-  const identity = lot.numeroFactura?.trim()
+/** The lot without its expiry, for tables that give the expiry its own column. */
+export function lotName(lot: LotLabelData): string {
+  return lot.numeroFactura?.trim()
     ? `Fact. ${lot.numeroFactura.trim()}`
     : lot.fechaIngreso ? `Ingreso ${formatDate(lot.fechaIngreso)}` : `Lote ${lot.loteId.slice(0, 8)}`;
+}
+
+export function lotLabel(lot: LotLabelData): string {
+  const identity = lotName(lot);
   if (!lot.numeroFactura?.trim() && !lot.fechaIngreso && !lot.fechaVencimiento) return identity;
   return `${identity} · ${lot.fechaVencimiento ? `vence ${formatDate(lot.fechaVencimiento)}` : "sin vencimiento"}`;
 }

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.categoria import Categoria
 from app.repositories.base_repo import BaseRepository
@@ -23,4 +23,13 @@ class CategoriaRepository(BaseRepository[Categoria]):
 
     async def find_by_nombre(self, nombre: str) -> Categoria | None:
         result = await self.session.execute(select(Categoria).where(Categoria.nombre == nombre))
+        return result.scalar_one_or_none()
+
+    async def find_by_prefijo(self, prefijo: str) -> Categoria | None:
+        result = await self.session.execute(
+            select(Categoria)
+            .where(func.upper(Categoria.prefijo_codigo) == prefijo.upper())
+            .order_by(Categoria.activo.desc(), Categoria.id)
+            .limit(1)
+        )
         return result.scalar_one_or_none()

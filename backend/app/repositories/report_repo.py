@@ -169,7 +169,7 @@ class ReportRepository:
         unread = (
             select(func.count())
             .select_from(AlertaSistema)
-            .where(AlertaSistema.leida.is_(False))
+            .where(AlertaSistema.leida.is_(False), AlertaSistema.estado == "PENDIENTE")
             .scalar_subquery()
         )
         result = (
@@ -179,11 +179,7 @@ class ReportRepository:
                     func.coalesce(
                         func.sum(Producto.stock_actual * Producto.costo_promedio_ponderado), 0
                     ).label("valor"),
-                    func.count()
-                    .filter(
-                        Producto.activo.is_(True), Producto.stock_actual <= Producto.stock_minimo
-                    )
-                    .label("bajo"),
+                    func.count().filter(low_stock_condition()).label("bajo"),
                     despachos.label("despachos"),
                     unread.label("alertas"),
                 ).select_from(Producto)

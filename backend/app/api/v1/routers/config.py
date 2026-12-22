@@ -20,6 +20,7 @@ AdminOnly = Annotated[CurrentUser, Depends(require_role("ADMIN"))]
 def _serialize(cfg: ConfiguracionSistema) -> dict:
     return {
         "zonaHoraria": cfg.zona_horaria,
+        "sugerirCodigo": cfg.sugerir_codigo,
         "alertasStockActivas": cfg.alertas_stock_activas,
         "alertasVencimientoActivas": cfg.alertas_vencimiento_activas,
         "alertasIngresoPendiente": cfg.alertas_ingreso_pendiente,
@@ -34,6 +35,7 @@ def _serialize(cfg: ConfiguracionSistema) -> dict:
 
 class ConfigUpdate(BaseModel):
     zonaHoraria: str | None = Field(default=None, min_length=1, max_length=64)
+    sugerirCodigo: bool | None = None
     alertasStockActivas: bool | None = None
     alertasVencimientoActivas: bool | None = None
     alertasIngresoPendiente: bool | None = None
@@ -47,6 +49,7 @@ class ConfigUpdate(BaseModel):
 
 _FIELD_MAP = {
     "zonaHoraria": "zona_horaria",
+    "sugerirCodigo": "sugerir_codigo",
     "alertasStockActivas": "alertas_stock_activas",
     "alertasVencimientoActivas": "alertas_vencimiento_activas",
     "alertasIngresoPendiente": "alertas_ingreso_pendiente",

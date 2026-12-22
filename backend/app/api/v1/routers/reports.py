@@ -52,7 +52,10 @@ async def page(report: Report, limit: int | None, cursor: str | None, **filters:
     defaults = {"stock": 500, "movements": 500, "expiry": None, "valuation": 1000}
     effective_limit = limit if limit is not None else defaults[report]
     async with AsyncUnitOfWork() as uow:
-        repo = ReportRepository(uow.session, business_tz(await load_policy(uow)))
+        policy = await load_policy(uow)
+        repo = ReportRepository(uow.session, business_tz(policy))
+        if report == "expiry" and filters.get("within_days") is None:
+            filters["within_days"] = policy.dias_anticipacion_vencimiento
         if report == "movements":
             filters["from_dt"], filters["to_dt"] = date_range(
                 cast(date | datetime | None, filters.get("from_dt")),
@@ -63,10 +66,10 @@ async def page(report: Report, limit: int | None, cursor: str | None, **filters:
     data: list | dict = [wire(row) for row in rows]
     if report == "valuation":
         data = {"totalValuacion": str(valuation), "productos": total, "detalle": data}
-    return {
-        "data": data,
-        "meta": {"limit": effective_limit, "nextCursor": next_cursor, "total": total},
-    }
+    meta: dict[str, object] = {"limit": effective_limit, "nextCursor": next_cursor, "total": total}
+    if report == "expiry":
+        meta["withinDays"] = filters["within_days"]
+    return {"data": data, "meta": meta}
 
 
 @router.get("/stock")
@@ -95,7 +98,7 @@ async def report_movements(
 @router.get("/expiry")
 async def report_expiry(
     _: AdminOnly,
-    within_days: int = Query(default=30, alias="withinDays"),
+    within_days: int | None = Query(default=None, ge=0, le=3650, alias="withinDays"),
     limit: Limit = None,
     cursor: str | None = None,
 ) -> dict:
@@ -172,7 +175,7 @@ async def export_report(
     from_: Annotated[DateFilter | None, Query(alias="from")] = None,
     to: DateFilter | None = None,
     type_: str | None = Query(default=None, alias="type"),
-    within_days: int = Query(default=30, alias="withinDays"),
+    within_days: int | None = Query(default=None, ge=0, le=3650, alias="withinDays"),
 ) -> StreamingResponse:
     filters = {
         "category": category_id or category,
@@ -182,8 +185,11 @@ async def export_report(
         "within_days": within_days,
     }
     async with AsyncUnitOfWork() as uow:
-        tz = business_tz(await load_policy(uow))
+        policy = await load_policy(uow)
+        tz = business_tz(policy)
         filters["from_dt"], filters["to_dt"] = date_range(from_, to, tz)
+        if within_days is None:
+            filters["within_days"] = policy.dias_anticipacion_vencimiento
     headers = _HEADERS[report]
     resource = {"stock": "reporte-stock", "movements": "reporte-movimientos",
                 "expiry": "reporte-vencimientos", "valuation": "reporte-valuacion"}[report]

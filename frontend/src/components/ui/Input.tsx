@@ -30,6 +30,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             error
               ? "border-[hsl(var(--error))] focus-visible:ring-[hsl(var(--error))]"
               : "border-[hsl(var(--border))]",
+            // Safari paints today's date in an empty date field: grey tells it apart from a chosen one.
+            props.type === "date" && props.value === "" && "text-gray-500",
             className,
           )}
           {...props}

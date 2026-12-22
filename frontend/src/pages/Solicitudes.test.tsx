@@ -38,6 +38,8 @@ function mockRequests(path: string): Promise<unknown> {
   if (path.startsWith("/products")) return Promise.resolve({ data: [{ id: "product", nombre: "Producto", codigo: "P-1" }], meta: { total: 1 } });
   if (path.startsWith("/users?")) return Promise.resolve({ data: [{ id: "operator", nombre: "Ana" }, { id: "admin", nombre: "Luis" }], meta: { total: 2 } });
   if (path === "/solicitudes/request") return Promise.resolve({ data: detail });
+  // Nothing is pending, so an admin's list falls back to every request.
+  if (path === "/solicitudes?estado=PENDIENTE&page=1&limit=20") return Promise.resolve({ data: [], meta: { total: 0 } });
   return Promise.resolve({ data: [detail], meta: { total: 41 } });
 }
 
@@ -260,8 +262,9 @@ it("keeps advanced filters applied in Básico and shows invoice fields only for 
   fireEvent.change(screen.getByLabelText("Factura"), { target: { value: "F-33" } });
   fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?numeroFactura=F-33&page=1&limit=20"));
+  expect(screen.queryByRole("button", { name: "Aplicar filtros" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Básico" }));
-  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   expect(screen.queryByLabelText("Factura")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
   expect(screen.getByLabelText("Factura")).toHaveValue("F-33");
@@ -314,4 +317,42 @@ it("returns focus to the review button after closing the detail", async () => {
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cerrar" }));
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("starts an admin on the pending requests and lets them see everything", async () => {
+  vi.mocked(api.get).mockImplementation(path => path === "/solicitudes?estado=PENDIENTE&page=1&limit=20"
+    ? Promise.resolve({ data: [{ ...detail, id: "open", referencia: "SOL-40", estado: "PENDIENTE" }], meta: { total: 1 } }) : mockRequests(path));
+  setup();
+  expect(await screen.findByRole("button", { name: "Revisar SOL-40" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Estado")).toHaveValue("PENDIENTE");
+  expect(api.get).not.toHaveBeenCalledWith("/solicitudes?page=1&limit=20");
+  fireEvent.click(screen.getByRole("button", { name: "Quitar filtro Estado: Pendiente" }));
+  expect(await screen.findByRole("button", { name: "Revisar SOL-33" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Estado")).toHaveValue("");
+  expect(screen.queryByRole("group", { name: "Filtros activos" })).not.toBeInTheDocument();
+});
+
+it("does not preselect pending for operators", async () => {
+  setup("OPERATOR");
+  await screen.findByRole("button", { name: "Revisar SOL-33" });
+  expect(api.get).not.toHaveBeenCalledWith("/solicitudes?estado=PENDIENTE&page=1&limit=20");
+});
+
+it("shows hidden filters as removable chips and drops invoice filters for other types", async () => {
+  setup();
+  await screen.findByRole("button", { name: "Revisar SOL-33" });
+  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
+  fireEvent.change(screen.getByLabelText("Factura"), { target: { value: "F-33" } });
+  fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-11-01" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Básico" }));
+  const chips = screen.getByRole("group", { name: "Filtros activos" });
+  expect(within(chips).getAllByRole("button")).toHaveLength(2);
+  fireEvent.click(within(chips).getByRole("button", { name: "Quitar filtro Factura: F-33" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?desde=2026-11-01&page=1&limit=20"));
+  fireEvent.click(screen.getByRole("radio", { name: "Avanzado" }));
+  fireEvent.change(screen.getByLabelText("Factura"), { target: { value: "F-99" } });
+  fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "DESPACHO" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith("/solicitudes?tipo=DESPACHO&desde=2026-11-01&page=1&limit=20"));
 });

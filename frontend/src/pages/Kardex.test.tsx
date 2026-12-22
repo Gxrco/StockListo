@@ -31,7 +31,7 @@ it("searches and continues product options without preloading a catalogue", asyn
         }
         return { data: [], meta: { nextCursor: null } };
     });
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><Kardex /></MemoryRouter></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={["/kardex"]}><Routes><Route path="/kardex/:productId?" element={<Kardex />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(get).not.toHaveBeenCalled();
     const picker = screen.getByRole("combobox", { name: "Producto" });
     fireEvent.focus(picker);
@@ -68,7 +68,7 @@ it("offers print and file exports to a viewer and passes the selected date range
 });
 
 
-it("persists chosen export columns and includes them in the print URL without changing the ledger table", async () => {
+it("persists chosen export columns and includes them in the print URL and applies them to the ledger table", async () => {
     localStorage.setItem("stocklisto-kardex-columns", JSON.stringify(["tipo"]));
     vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/products/") ? { data: { id: "p1", codigo: "P", nombre: "Producto" } } : { data: [], meta: { nextCursor: null } });
     const Location = () => { const { search } = useLocation(); return <p>{search}</p>; };
@@ -78,7 +78,7 @@ it("persists chosen export columns and includes them in the print URL without ch
     await user.click(screen.getByRole("menuitemcheckbox", { name: "Tipo" }));
     expect(JSON.parse(localStorage.getItem("stocklisto-kardex-columns")!)).toEqual(["fecha", "cantidad", "saldo"]);
     await user.keyboard("{Escape}");
-    expect(screen.getByRole("columnheader", { name: "Tipo" })).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Fecha", "Cantidad", "Saldo", "Descripción"]);
     await user.click(screen.getByRole("button", { name: "Exportar" }));
     await user.click(screen.getByRole("menuitem", { name: "Imprimir / PDF" }));
     expect(await screen.findByText("?from=2026-12-01&cols=fecha%2Ccantidad%2Csaldo")).toBeInTheDocument();
@@ -98,4 +98,19 @@ it("keeps movements for date filters but never for a different product", async (
     fireEvent.focus(screen.getByRole("combobox", { name: "Producto" }));
     fireEvent.click(await screen.findByRole("option", { name: "Segundo (P2)" }));
     expect(screen.queryByText("Movimiento del primero")).not.toBeInTheDocument();
+});
+
+it("keeps the product and date range in the URL", async () => {
+    vi.spyOn(api, "get").mockImplementation(async path => path.startsWith("/products?") ? { data: [{ id: "p2", nombre: "Segundo", codigo: "P2" }], meta: { total: 1 } } : { data: [], meta: { nextCursor: null } });
+    const Where = () => { const { pathname, search } = useLocation(); return <output>{pathname}{search}</output>; };
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/kardex?from=2026-11-02"]}><Where /><Routes><Route path="/kardex/:productId?" element={<Kardex />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(screen.getByText("Selecciona un producto para ver su kardex")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    fireEvent.focus(screen.getByRole("combobox", { name: "Producto" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Segundo (P2)" }));
+    expect(screen.getByText("/kardex/p2?from=2026-11-02")).toBeInTheDocument();
+    expect(screen.getByLabelText("Desde")).toHaveValue("2026-11-02");
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));
+    expect(screen.getByText("/kardex/p2")).toBeInTheDocument();
 });

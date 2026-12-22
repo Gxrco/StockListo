@@ -34,7 +34,8 @@ it("loads every cursor page before printing and summarizes the full range in pla
   for (const [label, value] of [["Saldo inicial", "10"], ["Entradas", "8"], ["Salidas", "3"], ["Saldo final", "15"], ["Costo promedio actual", "Q 2.12"]]) {
     expect(within(within(totals).getByText(label).parentElement!).getByText(value)).toBeInTheDocument();
   }
-  expect(screen.getByRole("heading", { name: /P-1 · Producto de prueba/ })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Producto de prueba" })).toBeInTheDocument();
+  expect(screen.getByText("P-1")).toBeInTheDocument();
   expect(screen.getByText("Medicinas")).toBeInTheDocument();
   expect(screen.getByText(/por Lectora/)).toBeInTheDocument();
   expect(screen.getByText("Factura 12")).toBeInTheDocument();
@@ -48,7 +49,7 @@ it("loads every cursor page before printing and summarizes the full range in pla
   expect(bodyRows[0].querySelector(".col-cantidad")).toHaveTextContent("+8");
   expect(bodyRows[1].querySelector(".col-cantidad")).toHaveTextContent("−3");
   expect(bodyRows[0].querySelector(".col-saldo")).toHaveTextContent("18");
-  expect(bodyRows[0].querySelector(".type-ingreso")).toHaveTextContent("Ingreso");
+  expect(bodyRows[0].querySelector(".col-tipo")).toHaveTextContent("Ingreso");
   fireEvent.click(screen.getByRole("button", { name: "Imprimir / Guardar PDF" }));
   expect(print).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("link", { name: "Volver" }));
@@ -102,11 +103,14 @@ it.each([true, false])("prints all rows in a table with repeatable headers with 
   expect(table.querySelector("img")).toBeNull();
   expect(document.querySelector("#kardex-report style")).toHaveTextContent("thead { display: table-header-group; }");
   const styles = document.querySelector("#kardex-report style");
-  for (const rule of ["size: A4 landscape; margin: 12mm", "print-color-adjust: exact", "background: hsl(var(--primary))", "break-inside: avoid", "font-variant-numeric: tabular-nums", "white-space: nowrap", "tbody tr:nth-child(even)", "counter(page)", "counter(pages)"]) {
+  for (const rule of ["size: A4 landscape", "break-inside: avoid", "font-variant-numeric: tabular-nums", "white-space: nowrap", "counter(page)", "counter(pages)"]) {
     expect(styles).toHaveTextContent(rule);
   }
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("Generado con StockListo el");
   expect(screen.getByText("Kardex de producto")).toBeInTheDocument();
-  expect(screen.getByRole("contentinfo")).toHaveTextContent("Generado");
+  // One card on screen, no card on paper.
+  expect(table.closest(".app-card")).toHaveClass("report-sheet");
+  expect(styles).toHaveTextContent(".report-sheet { margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none;");
   fireEvent(window, new Event("beforeprint"));
   expect(screen.getByRole("table", { name: "Movimientos del Kardex" })).toBe(table);
   fireEvent(window, new Event("afterprint"));
@@ -151,6 +155,7 @@ it("forces mandatory columns, ignores unknown keys and restores the previous PDF
   const { unmount } = show("&cols=tipo,desconocida");
   await screen.findByRole("table");
   expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["Fecha", "Tipo", "Cantidad", "Saldo"]);
+  expect(document.querySelector("#kardex-report style")).toHaveTextContent("size: A4 portrait");
   expect(document.title).toBe(`stocklisto_kardex_Cafe-N-1_${fileTimestamp()}`);
   unmount();
   expect(document.title).toBe("Título anterior");

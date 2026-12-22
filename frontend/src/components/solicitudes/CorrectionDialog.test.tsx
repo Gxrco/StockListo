@@ -76,7 +76,7 @@ it("prefills all latest ingress lines at review, including supplier, invoice, co
   const request = detail("INGRESO");
   mockRequest(request);
   show(<CorrectionDialog id="request" onClose={vi.fn()} />);
-  expect(await screen.findByText("Revisar factura · 2 líneas")).toBeVisible();
+  expect(await screen.findByText("Productos de la factura (2)")).toBeVisible();
   expect(screen.getByText("Arroz")).toBeInTheDocument();
   expect(screen.getByText("Frijol")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByLabelText("Proveedor")).toHaveValue("supplier"));
@@ -169,11 +169,21 @@ it("renders request lines and version changes as phone cards retaining presentat
     expect(cards.children[0]).toHaveTextContent("2 caja");
     expect(cards.children[0]).toHaveTextContent("2 u./caja");
     expect(cards.children[0]).toHaveTextContent("9.13");
-    expect(cards.children[0]).toHaveTextContent("2099-12-01");
+    expect(cards.children[0]).toHaveTextContent("01 dic 2099");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     const history = screen.getByRole("region", {name:"Historial de versiones"});
     expect(within(history).getByText("Cantidad modificada (1)")).toBeInTheDocument();
     expect(within(history).getByText(/: 20 → 4 uds\.$/)).toBeInTheDocument();
     expect(within(history).queryByText(/2099-12-01|Presentación|Costo total/)).not.toBeInTheDocument();
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("shows only the fields that have data and no history for a single version", async () => {
+  const request = detail("INGRESO");
+  mockRequest({ ...request, versiones: request.versiones.filter(v => v.numero === request.versionActual).map(v => ({ ...v, comentario: null })), destino: null, observaciones: null } as typeof request);
+  show(<MemoryRouter><SolicitudDrawer id="request" onClose={vi.fn()} supplierName={id => id} authorName={id => id} /></MemoryRouter>);
+  expect(await screen.findByRole("region", {name:"Líneas de la versión"})).toBeInTheDocument();
+  expect(screen.queryByRole("region", {name:"Historial de versiones"})).not.toBeInTheDocument();
+  for (const label of ["Destino", "Observaciones"]) expect(screen.queryByText(label)).not.toBeInTheDocument();
+  expect(screen.getByText("Solicitante")).toBeInTheDocument();
 });

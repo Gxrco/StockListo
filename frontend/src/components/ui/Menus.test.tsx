@@ -70,3 +70,12 @@ it("closes an action menu on Escape and disables an empty menu", async () => {
   rerender(<ActionMenu label="Acciones" items={[]} />);
   expect(screen.getByRole("button", { name: "Acciones" })).toBeDisabled();
 });
+
+it("runs an action only after its menu has closed, so a dialog it opens cannot freeze the page", async () => {
+  const seen: boolean[] = [];
+  render(<ActionMenu label="Acciones" items={[{ label: "Editar", onSelect: () => seen.push(!!document.querySelector('[role="menu"]')) }]} />);
+  fireEvent.keyDown(screen.getByRole("button", { name: "Acciones" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Editar" }));
+  await waitFor(() => expect(seen).toEqual([false]));
+  expect(document.body.style.pointerEvents).not.toBe("none");
+});

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
+import { useCartStore } from "@/stores/cartStore";
 import Despacho from "./Despacho";
 vi.mock("@/components/dispatch/ProductDispatchDialog", () => ({ ProductDispatchDialog: () => null }));
 vi.mock("@/components/dispatch/CartDrawer", () => ({ CartDrawer: () => null }));
@@ -114,4 +115,34 @@ it.each(["table", "cards"])("retains visible products while a category is loadin
   await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining("category=cat")));
   expect(screen.getByText("Arroz")).toBeVisible();
   expect(screen.getByText("Arroz").closest('[aria-busy="true"]')).not.toBeNull();
+});
+
+it.each(["table", "cards"])("marks products already in the cart, summing their lines (%s)", async view => {
+  localStorage.setItem("stocklisto-dispatch-view", view);
+  const line = { productoId: "p", productoNombre: "Arroz", unit: "unidad", expiresAt: 0, lotes: [] };
+  useCartStore.setState({ cartId: "cart", items: [{ ...line, lineId: "1", cantidad: 2 }, { ...line, lineId: "2", cantidad: 3 }] });
+  const product = { codigo: "A", stockActual: 10, stockMinimo: 0, costoPromedioPonderado: "1" };
+  vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : { data: [{ ...product, id: "p", nombre: "Arroz" }, { ...product, id: "q", nombre: "Maíz" }], meta: { pages: 1, total: 2 } });
+  render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  await screen.findByText("Arroz");
+  const added = screen.getByRole("button", { name: view === "table" ? "Agregar más Arroz, 5 uds. en el carrito" : /Arroz.*5 uds\. en el carrito/ });
+  const other = screen.getByRole("button", { name: view === "table" ? "Agregar Maíz" : /Maíz/ });
+  expect(added.querySelector('[data-added="true"]')).not.toBeNull();
+  expect(other.querySelector('[data-added="false"]')).not.toBeNull();
+  expect(added).toBeEnabled();
+  if (view === "table") expect(added.closest("tr")?.className).not.toBe(other.closest("tr")?.className);
+  useCartStore.getState().clearCart();
+});
+
+it("identifies each card by code and full name, and says when there is no cost", async () => {
+  localStorage.setItem("stocklisto-dispatch-view", "cards");
+  const product = { stockActual: 10, stockMinimo: 0 };
+  vi.spyOn(api, "get").mockImplementation(async path => path === "/categories" ? { data: [] } : { data: [
+    { ...product, id: "p", codigo: "CONSUM02", nombre: "Aceite de inmersión 50 ml", costoPromedioPonderado: "1.9600" },
+    { ...product, id: "q", codigo: "BACT012", nombre: "Agar chocolate", costoPromedioPonderado: "0.0000" },
+  ], meta: { pages: 1, total: 2 } });
+  render(<QueryClientProvider client={new QueryClient()}><Despacho /></QueryClientProvider>);
+  expect(await screen.findByRole("button", { name: /CONSUM02.*Aceite de inmersión 50 ml.*Q 1\.96/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /BACT012.*Agar chocolate.*Sin costo/ })).toBeInTheDocument();
+  expect(screen.queryByText("Q 0.00")).not.toBeInTheDocument();
 });

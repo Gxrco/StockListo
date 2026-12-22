@@ -23,6 +23,11 @@ export function Modal({ open, onClose, children, className, onSubmit }: ModalPro
         <Dialog.Overlay style={{ pointerEvents: open ? "auto" : "none" }} className="data-[state=closed]:pointer-events-none screen-modal-overlay motion-reduce:animate-none fixed inset-0 z-40 bg-slate-950/10" />
         <Dialog.Content
           onOpenAutoFocus={event => { if (event.target instanceof HTMLElement && !event.target.contains(document.activeElement)) returnFocus.current = document.activeElement; }}
+          onEscapeKeyDown={event => {
+            // Radix hears Escape before the combobox does: let an open list close first.
+            const focused = document.activeElement;
+            if (focused?.getAttribute("role") === "combobox" && focused.getAttribute("aria-expanded") === "true") event.preventDefault();
+          }}
           onCloseAutoFocus={event => { event.preventDefault(); if (returnFocus.current instanceof HTMLElement) returnFocus.current.focus(); }}
           {...(!open ? { inert: "" } : {})}
           className={cn(

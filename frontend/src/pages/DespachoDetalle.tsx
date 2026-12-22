@@ -3,18 +3,20 @@ import { useEffect, useState } from "react";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "@/components/ui/Toast";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { ArrowLeft, ClipboardCheck, Printer, Undo2 } from "lucide-react";
 import { exportFilename } from "@/lib/download";
 import { api, ApiError } from "@/lib/api";
 import { currency, decimalMul, formatDateTime, lotLabel, type LotLabelData } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/ButtonLink";
 import { usePhoneLayout } from "@/components/ui/usePhoneLayout";
 import { NumberField } from "@/components/ui/NumberField";
 import { Textarea } from "@/components/ui/Textarea";
 import { DataTable } from "@/components/ui/DataTable";
 import { SidePanel } from "@/components/ui/SidePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, autoaprobadaChip } from "@/components/ui/StatusChip";
 import { despachoEstados, type DespachoHeader } from "./Despachos";
 
 interface DespachoLinea extends LotLabelData {
@@ -78,21 +80,25 @@ export default function DespachoDetalle() {
       html, body, #root, #root > div, main { height: auto !important; overflow: visible !important; background: white !important; }
       @page { margin: 15mm; }
     }`}</style>
-    <div className="no-print flex flex-wrap gap-4 items-center"><Link to="/despachos" className="underline pointer-coarse:min-h-11 content-center">Volver a despachos</Link><Button onClick={() => window.print()}>Imprimir</Button></div>
+    <div className="no-print flex flex-wrap items-center gap-2">
+      <ButtonLink variant="ghost" to="/despachos" className="mr-auto basis-full justify-start sm:basis-auto"><ArrowLeft size={16} aria-hidden="true" />Volver a despachos</ButtonLink>
+      {note.solicitudId && <ButtonLink to={`/solicitudes?id=${note.solicitudId}`} aria-label={`Ver solicitud ${note.solicitudReferencia}`}><ClipboardCheck size={16} aria-hidden="true" />Ver solicitud</ButtonLink>}
+      <Button onClick={() => window.print()}><Printer size={16} aria-hidden="true" />Imprimir</Button>
+    </div>
     <header className="app-card p-6 space-y-5">
     <div>
     <p className="hidden print:block text-xl font-bold mb-2">StockListo</p>
     <h1 className="text-xl font-bold">Nota de despacho #{note.numero}</h1>
     </div>
     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm [&_dd]:break-words">
-      <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</dd></div>
+      <div><dt>Estado</dt><dd className="flex flex-wrap gap-2"><StatusChip {...despachoEstados[note.estado]} />{note.autoaprobada && autoaprobadaChip()}</dd></div>
       <div><dt>Fecha de solicitud</dt><dd>{formatDateTime(note.createdAt)}</dd></div>
       <div><dt>Solicitante</dt><dd>{note.solicitante}</dd></div>
       <div><dt>Autorizó</dt><dd>{authorizationText(note)}</dd></div>
       <div><dt>Destino</dt><dd>{note.destino || "Sin especificar"}</dd></div>
       <div><dt>Fecha de ejecución</dt><dd>{note.fechaEjecucion ? formatDateTime(note.fechaEjecucion) : "Sin ejecutar"}</dd></div>
+      {note.solicitudId && <div><dt>Solicitud</dt><dd>{note.solicitudReferencia}</dd></div>}
     </dl>
-    {note.solicitudId && <Link className="inline-flex items-center underline pointer-coarse:min-h-11" to={`/solicitudes?id=${note.solicitudId}`}>Solicitud {note.solicitudReferencia}</Link>}
     {note.observaciones && <p className="whitespace-pre-wrap text-sm">Observaciones: {note.observaciones}</p>}
     </header>
     <section className="app-card p-6 space-y-4" aria-label="Detalle de productos">
@@ -121,13 +127,14 @@ export default function DespachoDetalle() {
     </div>
     <div className="text-right font-semibold"><p>Total unidades: {note.totalUnidades}</p><p>Costo total: {currency(note.totalCosto)}</p></div>
     </section>
-    {writer && note.estado === "EJECUTADO" && <section aria-label="Devoluciones" className="no-print app-card p-6 space-y-4"><h2 className="font-semibold">Devoluciones</h2><DataTable rows={note.lineas} rowKey={line => line.id} columns={[
+    {writer && note.estado === "EJECUTADO" && <section aria-label="Devoluciones" className="no-print space-y-3"><h2 className="font-semibold">Devoluciones</h2><DataTable rows={note.lineas} rowKey={line => line.id} columns={[
       { id: "producto", header: "Producto", priority: "primary", cell: line => <><p className="font-medium">{line.productoNombre}</p><p>{productCode(line)}</p></> },
       { id: "lote", header: "Lote", priority: "secondary", cell: line => lotLabel(line) },
       { id: "despachadas", header: "Despachadas", priority: "secondary", cell: line => line.cantidad },
       { id: "devueltas", header: "Devueltas", priority: "secondary", cell: line => line.cantidadDevuelta },
       { id: "pendientes", header: "Pendientes", priority: "secondary", cell: line => <strong>{line.cantidadRetornable}</strong> },
-      { id: "accion", header: "Acción", priority: "secondary", cell: line => <Button variant="outline" size="sm" disabled={line.cantidadRetornable <= 0} title={line.cantidadRetornable <= 0 ? "No hay unidades pendientes de devolución" : undefined} onClick={() => setReturnLine(line)}>Registrar devolución</Button> },
+      { id: "accion", header: "Acción", priority: "secondary", cell: line => line.cantidadRetornable <= 0 ? <StatusChip variant="neutral" label="Devuelto" />
+        : <Button variant="ghost" size="sm" className="-ml-2 px-2 text-[hsl(var(--primary))]" aria-label={`Devolver ${line.productoNombre}`} onClick={() => setReturnLine(line)}><Undo2 size={14} aria-hidden="true" />Devolver</Button> },
     ]} />
     {returned.item && <ReturnPanel key={returned.key} open={returned.open} despachoId={note.id} line={{ ...(note.lineas.find(line => line.id === returned.item?.id) ?? returned.item), productoCodigo: productCode(returned.item) }} isAdmin={role === "ADMIN"} onClose={() => setReturnLine(null)} />}</section>}
     <footer className="signatures hidden print:grid grid-cols-2 gap-12 pt-16 text-sm">

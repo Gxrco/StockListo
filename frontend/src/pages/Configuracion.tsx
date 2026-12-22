@@ -1,13 +1,11 @@
+import { MAX_PREFIX, normalizePrefix, prefixProblem, suggestPrefix } from "@/lib/productCode";
 import { useDialogPresence } from "@/lib/useDialogPresence";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { useEffect, useState, useId, cloneElement, isValidElement } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Tabs from "@radix-ui/react-tabs";
-import {
-  Bell, Shield, Tag, Truck, Globe,
-  Plus, Pencil, Trash2, Check, X,
-} from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { Select } from "@/components/ui/Select";
 import { compareDecimal, setDisplayTimeZone } from "@/lib/formatters";
@@ -59,28 +57,28 @@ function Toggle({
 }
 
 // ── Section card ──────────────────────────────────────────────────────────────
+/** Content of one tab. The tab card is the only frame, and the tab itself is the visible title. */
 function Section({
-  icon: Icon,
   title,
+  heading,
   description,
   action,
   children,
 }: {
-  icon: React.ElementType;
   title: string;
+  /** Visible title, for a tab with more than one block. */
+  heading?: string;
   description: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div className="app-card overflow-hidden">
-      <div className="flex flex-wrap items-start gap-3 border-b border-[hsl(var(--border))] px-5 py-4">
-        <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary)/0.08)]">
-          <Icon size={16} className="text-[hsl(var(--primary))]" />
-        </div>
+    <div className="overflow-hidden rounded-b-card">
+      <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-5 py-4">
+        <h2 className="sr-only">{title}</h2>
         <div className="min-w-48 flex-1">
-          <h2 className="text-sm font-semibold text-gray-800">{title}</h2>
-          <p className="text-xs text-gray-500 mt-0.5">{description}</p>
+          {heading && <h3 className="mb-1 text-base font-semibold text-gray-800">{heading}</h3>}
+          <p className="text-sm text-gray-600">{description}</p>
         </div>
         {action && <div className="ml-auto shrink-0">{action}</div>}
       </div>
@@ -115,6 +113,7 @@ function SettingRow({
 
 // ── System config (Alertas + Autorizaciones tabs) ─────────────────────────────
 interface SysConfig {
+  sugerirCodigo: boolean;
   zonaHoraria: string;
   alertasStockActivas: boolean;
   alertasVencimientoActivas: boolean;
@@ -140,7 +139,6 @@ function AlertasSection({ config, onPatch }: { config: SysConfig; onPatch: (patc
 
   return (
     <Section
-      icon={Bell}
       title="Alertas"
       description="Controla qué tipos de alertas se generan automáticamente"
     >
@@ -202,7 +200,6 @@ function AutorizacionesSection({ config, onPatch }: { config: SysConfig; onPatch
 
   return (
     <Section
-      icon={Shield}
       title="Autorizaciones"
       description="Define qué operaciones requieren aprobación del administrador"
     >
@@ -274,39 +271,50 @@ interface Categoria {
   id: string;
   nombre: string;
   descripcion: string | null;
+  prefijoCodigo: string | null;
 }
 
-function CategoriasSection() {
+function CategoriasSection({ suggests }: { suggests: boolean }) {
   const [confirming, setConfirming] = useState<{ id: string; nombre: string } | null>(null);
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [addNombre, setAddNombre] = useState("");
   const [addDesc, setAddDesc] = useState("");
+  /** null: still following the prefix suggested from the name. */
+  const [addPrefijo, setAddPrefijo] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [editNombre, setEditNombre] = useState("");
   const [editDesc, setEditDesc] = useState("");
+  const [editPrefijo, setEditPrefijo] = useState("");
 
   const { data, isLoading } = useQuery({
     queryKey: ["categories"],
     queryFn: () => api.get<{ data: Categoria[] }>("/categories"),
   });
   const categorias = data?.data ?? [];
+  const prefixesExcept = (id?: string) => new Map(categorias.flatMap(cat => cat.prefijoCodigo && cat.id !== id ? [[cat.prefijoCodigo.toUpperCase(), cat.nombre] as const] : []));
+  const usedPrefixes = prefixesExcept();
+  const prefijo = addPrefijo ?? suggestPrefix(addNombre, usedPrefixes);
+  const newPrefix = normalizePrefix(prefijo);
+  const addProblem = prefixProblem(prefijo, usedPrefixes);
+  const editProblem = editId ? prefixProblem(editPrefijo, prefixesExcept(editId)) : null;
 
   const createMut = useMutation({
-    mutationFn: (body: { nombre: string; descripcion?: string }) =>
+    mutationFn: (body: { nombre: string; descripcion?: string; prefijoCodigo: string }) =>
       api.post("/categories", body),
-    onSuccess: () => {
+    onSuccess: (_, body) => {
       qc.invalidateQueries({ queryKey: ["categories"] });
       setAddOpen(false);
       setAddNombre("");
       setAddDesc("");
-      toast.success("Categoría creada");
+      setAddPrefijo(null);
+      toast.success(suggests ? `Categoría creada. Su primer código será ${body.prefijoCodigo}001` : "Categoría creada");
     },
     onError: (e: any) => toast.error(e?.problem?.detail ?? "Error al crear"),
   });
 
   const updateMut = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { nombre?: string; descripcion?: string } }) =>
+    mutationFn: ({ id, body }: { id: string; body: { nombre?: string; descripcion?: string; prefijoCodigo?: string } }) =>
       api.patch(`/categories/${id}`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["categories"] });
@@ -330,6 +338,7 @@ function CategoriasSection() {
     setEditId(cat.id);
     setEditNombre(cat.nombre);
     setEditDesc(cat.descripcion ?? "");
+    setEditPrefijo(cat.prefijoCodigo ?? "");
     setAddOpen(false);
   }
 
@@ -338,24 +347,26 @@ function CategoriasSection() {
   }
 
   function saveEdit() {
-    if (!editId || !editNombre.trim()) return;
+    if (!editId || !editNombre.trim() || editProblem) return;
+    const next = normalizePrefix(editPrefijo);
+    const changed = next !== normalizePrefix(categorias.find(cat => cat.id === editId)?.prefijoCodigo ?? "");
     updateMut.mutate({
       id: editId,
-      body: { nombre: editNombre.trim(), descripcion: editDesc.trim() || undefined },
+      body: { nombre: editNombre.trim(), descripcion: editDesc.trim() || undefined, prefijoCodigo: changed && next ? next : undefined },
     });
   }
 
   function saveAdd() {
-    if (!addNombre.trim()) return;
-    createMut.mutate({ nombre: addNombre.trim(), descripcion: addDesc.trim() || undefined });
+    if (!addNombre.trim() || !newPrefix || addProblem) return;
+    createMut.mutate({ nombre: addNombre.trim(), descripcion: addDesc.trim() || undefined, prefijoCodigo: newPrefix });
   }
 
   const confirmation = useDialogPresence(confirming, item => item.id);
   return (
     <Section
-      icon={Tag}
       title="Categorías"
-      description="Organiza tus productos por categorías. Se requiere al menos una al registrar un producto"
+      heading="Registradas"
+      description="Organiza tus productos. Cada categoría tiene un prefijo con el que empiezan los códigos de sus productos"
       action={
         <Button variant="outline" size="sm" onClick={() => { setAddOpen(true); setEditId(null); }}>
           <Plus size={13} />
@@ -375,28 +386,43 @@ function CategoriasSection() {
               onChange={(e) => setAddNombre(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && saveAdd()}
               autoFocus
-              className="w-44"
+              className="w-40"
+            />
+            <Input
+              required label="Prefijo de código"
+              value={prefijo}
+              maxLength={MAX_PREFIX}
+              onChange={(e) => setAddPrefijo(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && saveAdd()}
+              className="w-32 uppercase"
             />
             <Input
               label="Descripción"
               value={addDesc}
               onChange={(e) => setAddDesc(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && saveAdd()}
-              className="flex-1"
+              className="w-36"
             />
+            <div className="flex items-center gap-1">
             <Button
               size="sm"
               variant="primary"
               onClick={saveAdd}
               loading={createMut.isPending}
-              disabled={!addNombre.trim()}
+              disabled={!addNombre.trim() || !newPrefix || !!addProblem}
             >
               Guardar
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setAddOpen(false)}>
               Cancelar
             </Button>
+            </div>
           </div>
+          <p role="status" className={`mt-3 text-sm ${addProblem ? "text-[hsl(var(--error))]" : "text-gray-600"}`}>
+            {addProblem ? <>Prefijo {newPrefix}: {addProblem}</>
+              : newPrefix ? <>Sus productos llevarán los códigos <strong className="font-medium text-gray-800">{newPrefix}001, {newPrefix}002, {newPrefix}003…</strong> {suggests ? "El que sigue se propone solo al crear un producto." : "La sugerencia está desactivada: se escriben a mano."}</>
+              : "Escribe el nombre y se sugiere el prefijo con el que empezarán los códigos de sus productos."}
+          </p>
         </div>
       )}
 
@@ -418,6 +444,12 @@ function CategoriasSection() {
                   className="w-44"
                 />
                 <Input
+                  label="Prefijo de código" value={editPrefijo} maxLength={MAX_PREFIX}
+                  onChange={(e) => setEditPrefijo(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveEdit()}
+                  className="w-36 uppercase"
+                />
+                <Input
                   label="Descripción" value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && saveEdit()}
@@ -427,7 +459,7 @@ function CategoriasSection() {
                 <button
                   aria-label="Guardar cambios"
                   onClick={saveEdit}
-                  disabled={updateMut.isPending}
+                  disabled={updateMut.isPending || !!editProblem}
                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-9 w-9 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary))] text-white hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
                 >
                   <Check size={14} />
@@ -438,6 +470,9 @@ function CategoriasSection() {
                 >
                   <X size={14} />
                 </button>
+                <p role="status" className={`basis-full text-sm ${editProblem ? "text-[hsl(var(--error))]" : "text-gray-600"}`}>
+                  {editProblem ? <>Prefijo {normalizePrefix(editPrefijo)}: {editProblem}</> : "Cambiar el prefijo solo afecta a los próximos productos; los códigos actuales no cambian."}
+                </p>
               </div>
             ) : (
               <div key={cat.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-gray-50 group">
@@ -447,6 +482,7 @@ function CategoriasSection() {
                     <p className="text-xs text-gray-500 truncate">{cat.descripcion}</p>
                   )}
                 </div>
+                <p className="shrink-0 text-xs text-gray-600">{cat.prefijoCodigo ? <>Prefijo <span className="font-medium text-gray-800">{cat.prefijoCodigo}</span></> : "Sin prefijo"}</p>
                 <div className="flex items-center gap-1 opacity-100">
                   <button
                     aria-label={`Editar categoría ${cat.nombre}`}
@@ -566,7 +602,6 @@ function ProveedoresSection() {
   const confirmation = useDialogPresence(confirming, item => item.id);
   return (
     <Section
-      icon={Truck}
       title="Proveedores"
       description="Registra los proveedores disponibles para asignarlos en el ingreso de lotes"
       action={
@@ -758,7 +793,10 @@ export default function Configuracion() {
       qc.setQueryData(["config"], res);
       setDisplayTimeZone(res.data.zonaHoraria);
       const session = useAuthStore.getState();
-      if (session.user) session.setUser({ ...session.user, zonaHoraria: res.data.zonaHoraria });
+      if (session.user) session.setUser({ ...session.user, zonaHoraria: res.data.zonaHoraria, autorizaciones: {
+        ingresoOperador: res.data.requerirAuthIngresoOperador, despacho: res.data.requerirAuthDespacho,
+        umbralUnidades: res.data.despachoAuthUmbralUnidades, umbralMonto: String(res.data.despachoAuthUmbralMonto),
+      } });
       void qc.invalidateQueries({ predicate: query => query.queryKey[0] !== "config" });
       toast.success("Configuración guardada");
     },
@@ -770,19 +808,8 @@ export default function Configuracion() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold text-gray-800">Configuración</h1>
-        <p className="text-xs text-gray-500 mt-0.5">Administra alertas, autorizaciones, categorías y proveedores</p>
+        <p className="text-xs text-gray-500 mt-0.5">Administra alertas, autorizaciones, categorías, proveedores y zona horaria</p>
       </div>
-
-      {config && <Section icon={Globe} title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
-        <div className="px-5 py-4"><div className="max-w-sm">
-          <Select required label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
-            onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
-            className="max-w-full sm:max-w-sm" options={[
-              ...TIME_ZONES.map(value => ({ value, label: value })),
-              ...(config.zonaHoraria && !TIME_ZONES.includes(config.zonaHoraria) ? [{ value: config.zonaHoraria, label: config.zonaHoraria }] : []),
-            ]} />
-        </div></div>
-      </Section>}
 
       <Tabs.Root value={tab} onValueChange={setTab}>
         <div className="bg-white rounded-card shadow-sm border border-[hsl(var(--border))] mb-5">
@@ -799,9 +826,12 @@ export default function Configuracion() {
             <Tabs.Trigger value="proveedores" className={TAB_TRIGGER}>
               Proveedores
             </Tabs.Trigger>
+            <Tabs.Trigger value="regional" className={TAB_TRIGGER}>
+              Regional
+            </Tabs.Trigger>
           <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>
 
-          <Tabs.Content value="alertas" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+          <Tabs.Content value="alertas" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
             {isLoading || !config ? (
               <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
             ) : (
@@ -809,7 +839,7 @@ export default function Configuracion() {
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="autorizaciones" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+          <Tabs.Content value="autorizaciones" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
             {isLoading || !config ? (
               <div role="status" aria-label="Cargando configuración" className="space-y-3 p-5">{[0, 1, 2].map(row => <Skeleton key={row} className="h-12 w-full" />)}</div>
             ) : (
@@ -817,12 +847,33 @@ export default function Configuracion() {
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
-            <CategoriasSection />
+          <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+            {config && <div className="px-5 pb-4 pt-6">
+              <h3 className="text-base font-semibold text-gray-800">Configuración</h3>
+              <div className="mt-3 rounded-card bg-gray-50">
+                <SettingRow label="Sugerir código al registrar productos" description="Al elegir la categoría se llena el código que sigue, y se puede cambiar. Si lo desactivas, se escribe a mano">
+                  <Toggle checked={config.sugerirCodigo} onChange={sugerirCodigo => patchMut.mutate({ sugerirCodigo })} />
+                </SettingRow>
+              </div>
+            </div>}
+            <CategoriasSection suggests={config?.sugerirCodigo ?? true} />
           </Tabs.Content>
 
-          <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none p-5">
+          <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
             <ProveedoresSection />
+          </Tabs.Content>
+
+          <Tabs.Content value="regional" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+            {config && <Section title="Regional" description="Zona horaria compartida para fechas, filtros y reportes de la plataforma">
+              <div className="px-5 py-4"><div className="max-w-sm">
+                <Select required label="Zona horaria" value={config.zonaHoraria ?? "America/Guatemala"} disabled={patchMut.isPending}
+                  onChange={e => patchMut.mutate({ zonaHoraria: e.target.value })}
+                  className="max-w-full sm:max-w-sm" options={[
+                    ...TIME_ZONES.map(value => ({ value, label: value })),
+                    ...(config.zonaHoraria && !TIME_ZONES.includes(config.zonaHoraria) ? [{ value: config.zonaHoraria, label: config.zonaHoraria }] : []),
+                  ]} />
+              </div></div>
+            </Section>}
           </Tabs.Content>
         </div>
       </Tabs.Root>

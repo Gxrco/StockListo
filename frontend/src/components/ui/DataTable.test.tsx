@@ -10,6 +10,10 @@ type Row = {
 const columns: DataTableColumn<Row>[] = [{ id: "costo", header: "Costo", cell: row => row.costo, compare: (a, b) => compareDecimal(a.costo, b.costo) }];
 const props = { columns, rows: [] as Row[], rowKey: (row: Row) => row.id };
 describe("DataTable", () => {
+    it("escribe los nombres de columna como vienen, también en las ordenables", () => {
+        render(<DataTable {...props} rows={[{ id: "a", costo: "1" }]} columns={[...columns, { id: "x", header: "Código", cell: () => "x" }]} />);
+        for (const header of screen.getAllByRole("columnheader")) expect(header.outerHTML).not.toMatch(/uppercase/);
+    });
     it("distingue carga, vacío y error", () => {
         const { rerender } = render(<DataTable {...props} loading/>);
         expect(screen.getByRole("status")).toHaveAccessibleName("Cargando datos");
@@ -137,4 +141,24 @@ it("keeps previous rows readable and announces refreshing until replacement data
     expect(screen.getByRole("table")).toHaveAttribute("aria-busy", "false");
     expect(screen.getByText("13.0000")).toBeInTheDocument();
     expect(screen.queryByText("12.5000")).not.toBeInTheDocument();
+});
+
+describe("DataTable sorting scope", () => {
+    const rows = [{ id: "1", costo: "2" }, { id: "2", costo: "10" }] as Row[];
+    it("offers no local sorting while the list is partial", () => {
+        const { rerender } = render(<DataTable columns={columns} rows={rows} rowKey={row => row.id} hasMore onLoadMore={() => {}} />);
+        expect(screen.queryByRole("button", { name: /Costo/ })).not.toBeInTheDocument();
+        rerender(<DataTable columns={columns} rows={rows} rowKey={row => row.id} pagination={{ mode: "server", page: 1, pageSize: 2, total: 5, onPageChange: () => {} }} />);
+        expect(screen.queryByRole("button", { name: /Costo/ })).not.toBeInTheDocument();
+        rerender(<DataTable columns={columns} rows={rows} rowKey={row => row.id} hasMore={false} onLoadMore={() => {}} />);
+        expect(screen.getByRole("button", { name: /Costo/ })).toBeInTheDocument();
+    });
+    it("delegates sorting to the server without reordering rows", () => {
+        const change = vi.fn();
+        const sortable = [{ id: "costo", header: "Costo", cell: (row: Row) => row.costo, sortable: true }];
+        render(<DataTable columns={sortable} rows={rows} rowKey={row => row.id} hasMore onLoadMore={() => {}} sort={{ id: "costo", descending: false }} onSortChange={change} />);
+        fireEvent.click(screen.getByRole("button", { name: /Costo/ }));
+        expect(change).toHaveBeenCalledWith({ id: "costo", descending: true });
+        expect(screen.getAllByRole("cell").map(cell => cell.textContent)).toEqual(["2", "10"]);
+    });
 });

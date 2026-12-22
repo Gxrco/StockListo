@@ -56,9 +56,10 @@ it.each(["ADMIN", "OPERATOR"] as const)("opens returns from the table and submit
   expect(section).toHaveClass("no-print");
   expect(await within(section).findByText("ARR-01")).toBeInTheDocument();
   for (const name of ["Producto", "Lote", "Despachadas", "Devueltas", "Pendientes", "Acción"]) expect(within(section).getByRole("columnheader", { name })).toBeInTheDocument();
-  const buttons = within(section).getAllByRole("button", { name: "Registrar devolución" });
-  expect(buttons[1]).toBeDisabled();
-  expect(buttons[1]).toHaveAttribute("title", "No hay unidades pendientes de devolución");
+  expect(section).not.toHaveClass("app-card");
+  const buttons = within(section).getAllByRole("button", { name: /^Devolver / });
+  expect(buttons).toHaveLength(1);
+  expect(within(section).getByText("Devuelto")).toBeInTheDocument();
   await userEvent.click(buttons[0]);
   const dialog = screen.getByRole("dialog", { name: "Registrar devolución" });
   expect(within(dialog).getByText("ARR-01")).toBeInTheDocument();

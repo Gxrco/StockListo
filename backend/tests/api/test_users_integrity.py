@@ -15,7 +15,7 @@ async def test_invalid_role(client, as_user, admin_user, method, role):
     path = "/api/v1/users"
     body = {"rol": role}
     if method == "post":
-        body.update(nombre="Prueba", email="invalid-role@test.dev", password="Test1234!")
+        body.update(nombre="Prueba", email="invalid-role@test.dev", password="Test12345!")
     else:
         path += f"/{admin_user.id}"
     response = await getattr(client, method)(path, json=body)
@@ -27,7 +27,7 @@ async def test_duplicate_email(client, as_user, admin_user):
     as_user(admin_user)
     response = await client.post(
         "/api/v1/users",
-        json={"nombre": "Duplicado", "email": admin_user.email, "password": "Test1234!"},
+        json={"nombre": "Duplicado", "email": admin_user.email, "password": "Test12345!"},
     )
     assert response.status_code == 409
     assert response.json()["type"] == "conflict"

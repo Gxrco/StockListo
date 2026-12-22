@@ -8,21 +8,25 @@ import { Button } from "@/components/ui/Button";
 import { LotPanel } from "@/components/inventory/LotPanel";
 import { useAuthStore } from "@/stores/authStore";
 import { Select } from "@/components/ui/Select";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, type DataTableSort } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { Search, Plus, Pencil, PackageMinus, PackagePlus, ArrowDownToLine } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import { currency } from "@/lib/formatters";
 import { toast } from "@/components/ui/Toast";
 import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
+import { HelpToggle } from "@/components/ui/HelpToggle";
+import { NewProductFields, productSchema, useNewProduct, type ProductForm } from "@/components/products/NewProductFields";
 import { IngressWizardDialog } from "@/components/ingress/IngressWizardDialog";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { useUrlFilters } from "@/lib/useUrlFilters";
+import { unidadOptions } from "@/lib/units";
+import { activoChip, stockStatusChip } from "@/components/ui/StatusChip";
 const STATUS_OPTIONS = [
     { value: "", label: "Todos" },
     { value: "active", label: "Activos" },
@@ -30,51 +34,48 @@ const STATUS_OPTIONS = [
     { value: "low", label: "Bajo stock" },
     { value: "out", label: "Sin stock" },
 ];
-const UNIDADES = ["unidad", "caja", "bolsa", "paquete", "litro", "kg", "par"];
-const productSchema = z.object({
-    codigo: z.string().min(1, "Requerido").max(60),
-    nombre: z.string().min(1, "Requerido").max(200),
-    idCategoria: z.string().uuid("Selecciona una categoría"),
-    unidadBase: z.string().min(1),
-    stockMinimo: z.number().int().min(0),
-    descripcion: z.string().optional(),
-});
-type ProductForm = z.infer<typeof productSchema>;
-function StatusChip({ stock, minimo }: {
-    stock: number;
-    minimo: number;
-}) {
-    if (stock === 0)
-        return <span className="bg-red-100 text-red-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Sin stock</span>;
-    if (stock <= minimo)
-        return <span className="bg-yellow-100 text-yellow-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Bajo stock</span>;
-    return <span className="bg-green-100 text-green-800 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">Normal</span>;
-}
 export default function Inventario() {
     const rol = useAuthStore(state => state.user?.rol);
     const canWrite = rol === "ADMIN" || rol === "OPERATOR";
     const navigate = useNavigate();
     const qc = useQueryClient();
     const [lotProduct, setLotProduct] = useState<{ id: string; nombre: string } | null>(null);
-    const [q, setQ] = useState("");
+    const { get, page, update } = useUrlFilters();
+    const search = get("q"), status = get("estado"), lotsFor = get("lotes");
+    const [q, setQ] = useState(search);
     const debouncedQ = useDebouncedValue(q.trim(), 300);
-    const [status, setStatus] = useState("");
-    const [page, setPage] = useState(1);
+    // The last search this page wrote; any other value in the URL came from a link or "back".
+    const written = useRef(search);
+    useEffect(() => {
+        if (search === written.current) return;
+        written.current = search;
+        setQ(search);
+    }, [search]);
+    useEffect(() => {
+        if (debouncedQ === written.current) return;
+        written.current = debouncedQ;
+        update({ q: debouncedQ, pagina: null });
+    }, [debouncedQ, update]);
+    const [sort, setSort] = useState<DataTableSort | null>(null);
     const [showIngress, setShowIngress] = useState(false);
     const [showCreate, setShowCreate] = useState(false);
     const [editing, setEditing] = useState<any | null>(null);
     const lotPresence = useDialogPresence(lotProduct);
     const editPresence = useDialogPresence(editing);
     const { data, isLoading, isPlaceholderData, error, refetch } = useQuery({
-        queryKey: ["products", debouncedQ, status, page],
+        queryKey: ["products", search, status, page, sort],
         queryFn: () => {
             const params = new URLSearchParams({
-                q: debouncedQ,
+                q: search,
                 page: String(page),
                 perPage: "50",
             });
             if (status)
                 params.set("status", status);
+            if (sort) {
+                params.set("sort", sort.id);
+                params.set("order", sort.descending ? "desc" : "asc");
+            }
             return api.get<any>(`/products?${params.toString()}`);
         },
         placeholderData: keepPreviousData,
@@ -85,26 +86,25 @@ export default function Inventario() {
         queryFn: () => api.get<any>("/categories"),
     });
     const products: any[] = data?.data ?? [];
+    // "?lotes=<id>" (expiry alerts) opens that product's lots once it is listed.
+    const linkedProduct = lotsFor && !isPlaceholderData ? products.find(p => p.id === lotsFor) : undefined;
+    useEffect(() => {
+        if (!linkedProduct) return;
+        setLotProduct(linkedProduct);
+        update({ lotes: null });
+    }, [linkedProduct, update]);
     const categories: any[] = catData?.data ?? [];
     const meta = data?.meta;
-    const createForm = useForm<ProductForm>({
-        resolver: zodResolver(productSchema),
-        defaultValues: { unidadBase: "unidad", stockMinimo: 0 },
-    });
     const editForm = useForm<ProductForm>({
         resolver: zodResolver(productSchema),
         defaultValues: { unidadBase: "unidad", stockMinimo: 0 },
     });
-    const createMut = useMutation({
-        mutationFn: (d: ProductForm) => api.post("/products", d),
-        onSuccess: () => {
-            qc.invalidateQueries({ queryKey: ["products"] });
-            toast.success("Producto creado");
-            setShowCreate(false);
-            createForm.reset();
-        },
-        onError: (e) => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo crear el producto"),
-    });
+    const [guided, setGuided] = useState(false);
+    const create = useNewProduct(() => { toast.success("Producto creado"); closeCreate(); }, message => toast.error(message));
+    function closeCreate() {
+        setShowCreate(false);
+        create.reset();
+    }
     const editMut = useMutation({
         mutationFn: ({ id, data }: {
             id: string;
@@ -169,10 +169,10 @@ export default function Inventario() {
       <div className="bg-white rounded-card p-4 shadow-sm border border-gray-100 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[min(100%,16rem)]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
-          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Buscar por nombre o código..." className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 pl-8 pr-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
+          <input aria-label="Buscar producto" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre o código..." className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm w-full h-9 pl-8 pr-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
         <div role="group" aria-label="Filtrar por estado" className="relative flex flex-wrap gap-1 self-center rounded-btn bg-gray-100">
-          {STATUS_OPTIONS.map((opt) => (<button key={opt.value} onClick={() => { setStatus(opt.value); setPage(1); }} aria-pressed={status === opt.value} className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${status === opt.value
+          {STATUS_OPTIONS.map((opt) => (<button key={opt.value} onClick={() => update({ estado: opt.value, pagina: null })} aria-pressed={status === opt.value} className={`relative z-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-1.5 text-xs font-medium rounded-btn transition-colors ${status === opt.value
                 ? "text-white"
                 : "text-gray-600 hover:bg-gray-200"}`}>
               {opt.label}
@@ -183,42 +183,29 @@ export default function Inventario() {
 
       {/* Table */}
       <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable refreshing={isPlaceholderData} rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: setPage } : undefined} columns={[{ id: "c0", header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "c1", header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "c4", header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "c5", header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => <>{!p.activo ? <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-1 text-gray-500">Inactivo</span> : <StatusChip stock={p.stockActual} minimo={p.stockMinimo}/>}</> }, { id: "c7", header: "", priority: "secondary", cell: (p) => <ActionMenu label={`Acciones de ${p.nombre}`} items={[
-                    { label: "Ver lotes", onSelect: () => { setTimeout(() => setLotProduct(p), 0); } },
+        <DataTable embedded sort={sort} onSortChange={next => { setSort(next); update({ pagina: null }); }} refreshing={isPlaceholderData} rows={products} rowKey={p => p.id} loading={isLoading} error={error} onRetry={() => void refetch()} empty={<EmptyState title="Sin productos" action={canWrite ? <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>Crear el primero</Button> : undefined}/>} pagination={meta ? { mode: "server", page, pageSize: 50, total: meta.total, onPageChange: next => update({ pagina: next > 1 ? String(next) : null }) } : undefined} columns={[{ id: "codigo", sortable: true, header: "Código", priority: "primary", cell: (p) => <>{p.codigo}</> }, { id: "nombre", sortable: true, header: "Nombre", priority: "primary", cell: (p) => <>{p.nombre}</> }, { id: "c2", header: "Categoría", priority: "detail", cell: (p) => <>{p.categoria?.nombre ?? "—"}</> }, { id: "c3", header: "Unidad", priority: "detail", cell: (p) => <>{p.unidadBase}</> }, { id: "stock", sortable: true, header: "Stock", priority: "secondary", cell: (p) => <>{p.stockActual}</> }, { id: "costo", sortable: true, header: "Costo prom.", priority: "detail", cell: (p) => <>{currency(p.costoPromedioPonderado ?? "0")}</> }, { id: "c6", header: "Estado", priority: "secondary", cell: (p) => p.activo ? stockStatusChip(p.stockActual, p.stockMinimo) : activoChip(false) }, { id: "c7", header: "", priority: "secondary", cell: (p) => <ActionMenu label={`Acciones de ${p.nombre}`} items={[
+                    { label: "Ver lotes", onSelect: () => setLotProduct(p) },
                     { label: "Kardex", onSelect: () => navigate(`/kardex/${p.id}`) },
-                    ...(canWrite ? [{ label: "Editar", icon: <Pencil size={13}/>, onSelect: () => { setTimeout(() => openEdit(p), 0); } }] : []),
+                    ...(canWrite ? [{ label: "Editar", icon: <Pencil size={13}/>, onSelect: () => openEdit(p) }] : []),
                     ...(rol === "ADMIN" && p.stockActual === 0 && p.activo ? [{ label: "Desactivar", icon: <PackageMinus size={13}/>, destructive: true, disabled: deactivateMut.isPending, onSelect: () => deactivateMut.mutate(p.id) }] : []),
                     ...(rol === "ADMIN" && !p.activo ? [{ label: "Reactivar", icon: <PackagePlus size={13}/>, disabled: reactivateMut.isPending, onSelect: () => reactivateMut.mutate(p.id) }] : []),
                   ]} /> }]}/>
       </div>
 
       {/* Create modal */}
-      <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }} onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
+      <Modal open={showCreate} onClose={closeCreate} onSubmit={create.submit}>
         <ModalHeader>
           <ModalTitle>Nuevo producto</ModalTitle>
           <ModalDescription>Define las características del producto</ModalDescription>
         </ModalHeader>
         <ModalBody>
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input required label="Código" error={createForm.formState.errors.codigo?.message} {...createForm.register("codigo")} placeholder="ej. PROD-001" />
-                <Select required label="Unidad base" error={createForm.formState.errors.unidadBase?.message} {...createForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
-              </div>
-              <Input required label="Nombre del producto" error={createForm.formState.errors.nombre?.message} {...createForm.register("nombre")} placeholder="ej. Agua pura 500ml" />
-              <Select required label="Categoría" error={createForm.formState.errors.idCategoria?.message} {...createForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
-              <Controller name="stockMinimo" control={createForm.control} render={({ field }) => <NumberField required label="Stock mínimo (alerta)" min={0} error={createForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
-              <Textarea label="Descripción" {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." />
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="outline" type="button" onClick={() => { setShowCreate(false); createForm.reset(); }}>
-              Cancelar
-            </Button>
-            <Button variant="primary" loading={createMut.isPending} type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? "Creando..." : "Crear producto"}
-            </Button>
-          </ModalFooter>
-
+          <div className={`flex justify-end ${guided ? "" : "mb-4"}`}><HelpToggle guided={guided} onChange={setGuided} /></div>
+          <NewProductFields form={create.form} guided={guided} />
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="outline" type="button" onClick={closeCreate}>Cancelar</Button>
+          <Button variant="primary" type="submit" loading={create.pending}>{create.pending ? "Creando..." : "Crear producto"}</Button>
+        </ModalFooter>
       </Modal>
 
       {/* Edit modal */}
@@ -232,8 +219,8 @@ export default function Inventario() {
               <Input required label="Nombre" error={editForm.formState.errors.nombre?.message} {...editForm.register("nombre")} />
               <Select required label="Categoría" error={editForm.formState.errors.idCategoria?.message} {...editForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Select required label="Unidad base" error={editForm.formState.errors.unidadBase?.message} {...editForm.register("unidadBase")} options={UNIDADES.map(u => ({ value: u, label: u }))}/>
-                <Controller name="stockMinimo" control={editForm.control} render={({ field }) => <NumberField required label="Stock mínimo" min={0} error={editForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
+                <Select required label="Unidad base" error={editForm.formState.errors.unidadBase?.message} {...editForm.register("unidadBase")} options={unidadOptions}/>
+                <Controller name="stockMinimo" control={editForm.control} render={({ field }) => <NumberField required label="Stock mínimo" hint="Con 0 no se generan alertas de stock." min={0} error={editForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
               </div>
               <Textarea label="Descripción" {...editForm.register("descripcion")} rows={2} />
             </div>

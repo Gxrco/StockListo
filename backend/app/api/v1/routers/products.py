@@ -6,14 +6,17 @@ from datetime import date
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import business_today, load_business_tz
+from app.core.policy import load_policy
 from app.core.problems import conflict, forbidden, not_found
 from app.core.redis import get_redis
 from app.core.security import CurrentUser, get_current_user, require_role
 from app.db.uow import AsyncUnitOfWork
 from app.models.lote import Lote
 from app.models.producto import Producto
+from app.repositories.producto_repo import next_code
 from app.schemas.producto import LoteRead, LoteUpdate, ProductoCreate, ProductoRead, ProductoUpdate
 
 router = APIRouter()
@@ -30,6 +33,8 @@ async def list_products(
     status: str | None = None,
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=500, alias="perPage"),
+    sort: Literal["nombre", "codigo", "stock", "costo"] = "nombre",
+    order: Literal["asc", "desc"] = "asc",
 ) -> dict:
     async with AsyncUnitOfWork() as uow:
         skip = (page - 1) * per_page
@@ -39,6 +44,8 @@ async def list_products(
             status=status,
             skip=skip,
             limit=per_page,
+            sort=sort,
+            descending=order == "desc",
         )
         pages = (total + per_page - 1) // per_page
         return {
@@ -52,14 +59,69 @@ async def create_product(body: ProductoCreate, _: AdminOrOp) -> dict:
     async with AsyncUnitOfWork() as uow:
         existing = await uow.productos.find_by_codigo(body.codigo)
         if existing:
-            raise conflict(f"Ya existe un producto con código '{body.codigo}'.")
+            raise conflict(f"Ya existe un producto con código '{existing.codigo}'.")
         cat = await uow.categorias.find_by_id(body.id_categoria)
         if not cat:
             raise not_found("Categoría")
         product = Producto(**body.model_dump(by_alias=False))
-        await uow.productos.add(product)
-        await uow.commit()
+        try:
+            await uow.productos.add(product)
+            await uow.commit()
+        except IntegrityError as exc:
+            # Someone else took the same suggested code first.
+            raise conflict(f"Ya existe un producto con código '{body.codigo}'.") from exc
         return {"data": {"id": str(product.id), "codigo": product.codigo, "nombre": product.nombre}}
+
+
+@router.get("/next-code")
+async def suggest_code(
+    _: AdminOrOp, category_id: Annotated[uuid.UUID, Query(alias="categoryId")]
+) -> dict:
+    """The code that follows in a category (null when suggestions are off), and the latest ones."""
+    async with AsyncUnitOfWork() as uow:
+        cat = await uow.categorias.find_by_id(category_id)
+        if not cat:
+            raise not_found("Categoría")
+        prefijo = cat.prefijo_codigo
+        latest = await uow.productos.latest_codes(prefijo) if prefijo else []
+        suggest = bool(prefijo) and (await load_policy(uow)).sugerir_codigo
+        return {
+            "data": {
+                "prefijo": prefijo,
+                "siguiente": next_code(prefijo, [c for c, _ in latest])
+                if prefijo and suggest
+                else None,
+                "ultimos": [{"codigo": c, "nombre": n} for c, n in latest],
+            }
+        }
+
+
+@router.get("/check-code")
+async def check_code(
+    _: AdminOrOp, codigo: Annotated[str, Query(min_length=1, max_length=60)]
+) -> dict:
+    """The product already using a code, if any."""
+    async with AsyncUnitOfWork() as uow:
+        return {"data": {"producto": _match(await uow.productos.find_by_codigo(codigo))}}
+
+
+@router.get("/similar")
+async def similar_products(
+    _: AdminOrOp, nombre: Annotated[str, Query(min_length=3, max_length=200)]
+) -> dict:
+    async with AsyncUnitOfWork() as uow:
+        return {"data": [_match(p) for p in await uow.productos.find_similar(nombre.strip())]}
+
+
+def _match(product: Producto | None) -> dict | None:
+    if product is None:
+        return None
+    return {
+        "id": str(product.id),
+        "codigo": product.codigo,
+        "nombre": product.nombre,
+        "activo": product.activo,
+    }
 
 
 @router.get("/{product_id}")

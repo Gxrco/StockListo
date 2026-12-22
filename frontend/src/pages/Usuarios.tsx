@@ -1,5 +1,6 @@
 import { useDialogPresence } from "@/lib/useDialogPresence";
 import { useAuthStore } from "@/stores/authStore";
+import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Button } from "@/components/ui/Button";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useState } from "react";
@@ -7,7 +8,8 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tansta
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { UserPlus, Pencil, UserX } from "lucide-react";
+import { KeyRound, UserPlus, Pencil, UserX } from "lucide-react";
+import { activoChip, rolChip } from "@/components/ui/StatusChip";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Select } from "@/components/ui/Select";
@@ -27,7 +29,7 @@ const ROL_OPTIONS = ["ADMIN", "OPERATOR", "VIEWER"] as const;
 const createSchema = z.object({
   nombre: z.string().min(2, "Mínimo 2 caracteres"),
   email: z.string().email("Email inválido"),
-  password: z.string().min(8, "Mínimo 8 caracteres"),
+  password: z.string().min(10, "Mínimo 10 caracteres").refine(value => value.trim().length > 0, "La contraseña no puede estar vacía"),
   rol: z.enum(ROL_OPTIONS),
 });
 
@@ -58,19 +60,6 @@ function RoleSummary({ rol }: { rol: Usuario["rol"] }) {
   return <div className="rounded-card border bg-gray-50 p-3 text-sm text-gray-700" role="status" aria-live="polite">
     <p className="font-semibold">{rol}</p><p>{ROLE_DESCRIPTIONS[rol]}</p>
   </div>;
-}
-
-function RolChip({ rol }: { rol: string }) {
-  const map: Record<string, string> = {
-    ADMIN: "bg-purple-100 text-purple-800",
-    OPERATOR: "bg-blue-100 text-blue-800",
-    VIEWER: "bg-gray-100 text-gray-600",
-  };
-  return (
-    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${map[rol] ?? "bg-gray-100 text-gray-600"}`}>
-      {rol}
-    </span>
-  );
 }
 
 export default function Usuarios() {
@@ -178,13 +167,13 @@ export default function Usuarios() {
         columns={[
           { id: "nombre", header: "Nombre", priority: "primary", cell: (u) => u.nombre },
           { id: "email", header: "Email", priority: "detail", cell: (u) => u.email },
-          { id: "rol", header: "Rol", priority: "secondary", cell: (u) => <RolChip rol={u.rol} /> },
-          { id: "estado", header: "Estado", priority: "secondary", cell: (u) => u.activo ? "Activo" : "Inactivo" },
-          { id: "acciones", header: "Acciones", priority: "secondary", cell: (u) => <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" title="Editar" aria-label={`Editar ${u.nombre}`} onClick={() => openEdit(u)}><Pencil size={14} /></Button>
-            <Button variant="outline" size="sm" aria-label={`Restablecer contraseña de ${u.nombre}`} onClick={() => { passwordForm.reset(); setResetting(u); }}>Restablecer contraseña</Button>
-            {u.activo && <Button variant="outline" loading={deactivateMut.isPending} size="sm" title="Desactivar" aria-label={`Desactivar ${u.nombre}`} disabled={deactivateMut.isPending} onClick={() => setConfirming({ user: u })}><UserX size={14} /></Button>}
-          </div> },
+          { id: "rol", header: "Rol", priority: "secondary", cell: (u) => rolChip(u.rol) },
+          { id: "estado", header: "Estado", priority: "secondary", cell: (u) => activoChip(u.activo) },
+          { id: "acciones", header: "Acciones", priority: "secondary", cell: (u) => <ActionMenu label={`Acciones de ${u.nombre}`} items={[
+            { label: "Editar", icon: <Pencil size={14} />, onSelect: () => openEdit(u) },
+            { label: "Restablecer contraseña", icon: <KeyRound size={14} />, onSelect: () => { passwordForm.reset(); setResetting(u); } },
+            ...(u.activo ? [{ label: "Desactivar", icon: <UserX size={14} />, destructive: true, disabled: deactivateMut.isPending, onSelect: () => setConfirming({ user: u }) }] : []),
+          ]} /> },
         ]}
       />
 

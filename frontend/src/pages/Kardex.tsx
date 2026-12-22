@@ -6,16 +6,17 @@ import { DateCell } from "@/components/ui/DateCell";
 import { Input } from "@/components/ui/Input";
 import { toast } from "@/components/ui/Toast";
 import { downloadFile } from "@/lib/download";
-import { ColumnPicker, readKardexColumns, saveKardexColumns } from "@/components/ui/ColumnPicker";
-import { DataTable } from "@/components/ui/DataTable";
+import { ColumnPicker, readKardexColumns, saveKardexColumns, type KardexColumn } from "@/components/ui/ColumnPicker";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import { compareDecimal, currency } from "@/lib/formatters";
-import { StatusChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
+import { currency } from "@/lib/formatters";
+import { useUrlFilters } from "@/lib/useUrlFilters";
+import { autoaprobadaChip, tipoMovimientoChip } from "@/components/ui/StatusChip";
 export interface KardexMovement {
     autoaprobada: boolean; autorizador_nombre: string | null; usuario_nombre: string | null;
     id: string; fecha_movimiento: string; tipo: string; referencia: string | null; id_lote: string | null;
@@ -26,23 +27,34 @@ export interface KardexPage {
     meta: { nextCursor: string | null; productoNombre?: string; saldoInicial: number };
 }
 
+/** Same ids and order as the column picker, the print view and the export. */
+const ledgerColumns: (DataTableColumn<KardexMovement> & { id: KardexColumn })[] = [
+    { id: "fecha", header: "Fecha", priority: "primary", cell: r => <DateCell iso={r.fecha_movimiento} /> },
+    { id: "tipo", header: "Tipo", priority: "secondary", cell: r => tipoMovimientoChip(r.tipo) },
+    { id: "referencia", header: "Referencia", priority: "detail", cell: r => <span className="break-words">{r.referencia ?? "—"}</span> },
+    { id: "lote", header: "Lote", priority: "detail", cell: r => <span title={r.id_lote ?? undefined}>{r.id_lote?.slice(0, 8) ?? "—"}</span> },
+    { id: "usuario", header: "Usuario", priority: "detail", cell: r => r.usuario_nombre ?? "—" },
+    { id: "autorizo", header: "Autorizó", priority: "detail", cell: r => <div className="flex flex-wrap items-center gap-2">{r.autorizador_nombre ?? "—"}{r.autoaprobada && autoaprobadaChip()}</div> },
+    { id: "cantidad", header: "Cantidad", priority: "secondary", cell: r => r.cantidad > 0 ? `+${r.cantidad}` : r.cantidad },
+    { id: "saldo", header: "Saldo", priority: "secondary", cell: r => r.saldo_calculado ?? r.saldo_post_movimiento },
+    { id: "costo", header: "Costo unit.", priority: "detail", cell: r => r.costo_unitario != null ? currency(r.costo_unitario) : "—" },
+];
+const descriptionColumn: DataTableColumn<KardexMovement> = { id: "descripcion", header: "Descripción", priority: "detail", cell: r => r.descripcion ?? "—" };
+
 export default function Kardex() {
     const user = useAuthStore(s => s.user);
     const navigate = useNavigate();
     const [columns, setColumns] = useState(readKardexColumns);
-    const { productId: paramProductId } = useParams<{
-        productId?: string;
-    }>();
-    const [productId, setProductId] = useState<string>(paramProductId ?? "");
-    const [search] = useSearchParams();
-    const [from, setFrom] = useState(search.get("from") ?? "");
-    const [to, setTo] = useState(search.get("to") ?? "");
+    const { productId = "" } = useParams<{ productId?: string }>();
+    const { get, update } = useUrlFilters();
+    const from = get("from"), to = get("to");
     const [exporting, setExporting] = useState(false);
-    const [selectedProduct, setSelectedProduct] = useState<ProductOption | null>(null);
+    const [picked, setPicked] = useState<ProductOption | null>(null);
+    const selectedProduct = picked?.id === productId ? picked : null;
     const product = useQuery({
-        queryKey: ["products", "kardex-selection", paramProductId],
-        queryFn: () => api.get<{ data: ProductOption }>(`/products/${paramProductId}`),
-        enabled: !!paramProductId && productId === paramProductId && !selectedProduct,
+        queryKey: ["products", "kardex-selection", productId],
+        queryFn: () => api.get<{ data: ProductOption }>(`/products/${productId}`),
+        enabled: !!productId && !selectedProduct,
     });
     const params = new URLSearchParams({ limit: "50" });
     if (from)
@@ -75,6 +87,11 @@ export default function Kardex() {
         catch (error) { toast.error(error instanceof ApiError ? error.problem.detail : "No se pudo exportar el Kardex."); }
         finally { setExporting(false); }
     }
+    function chooseProduct(value: ProductOption | null) {
+        setPicked(value);
+        const range = filters.toString();
+        navigate(`/kardex${value ? `/${value.id}` : ""}${range ? `?${range}` : ""}`, { replace: true });
+    }
     const rows = data?.pages.flatMap(page => page.data) ?? [];
     const meta = data?.pages[0]?.meta;
     return (<div className="space-y-4">
@@ -94,40 +111,32 @@ export default function Kardex() {
       <div className="bg-white rounded-card p-4 shadow-sm border border-gray-100 flex flex-wrap gap-4 items-end">
         <div className="flex-1 min-w-[200px]">
           <SearchSelect label="Producto" fetchPage={fetchProductOptions} getKey={optionKey} getLabel={productLabel}
-            value={selectedProduct ?? (productId === paramProductId ? product.data?.data ?? null : null)}
-            onChange={value => { setSelectedProduct(value); setProductId(value?.id ?? ""); }} placeholder="Seleccionar producto…" />
+            value={selectedProduct ?? (productId ? product.data?.data ?? null : null)}
+            onChange={chooseProduct} placeholder="Seleccionar producto…" />
           {product.error && <p role="alert">{product.error instanceof ApiError ? product.error.problem.detail : "No se pudo cargar el producto seleccionado."}</p>}
         </div>
 
+        {productId && <>
         <div>
-          <Input label="Desde" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
+          <Input label="Desde" type="date" value={from} onChange={(e) => update({ from: e.target.value })} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
 
         <div>
-          <Input label="Hasta" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
+          <Input label="Hasta" type="date" value={to} onChange={(e) => update({ to: e.target.value })} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-base md:text-sm h-9 px-3 border border-gray-200 rounded-btn focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/0.3)]"/>
         </div>
 
-        {(from || to) && (<button onClick={() => { setFrom(""); setTo(""); }} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 h-9 flex items-center gap-1.5 px-3 text-sm text-gray-500 hover:text-gray-700 border border-gray-200 rounded-btn transition-colors">
+        {(from || to) && (<button onClick={() => { update({ from: null, to: null }); }} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 h-9 flex items-center gap-1.5 px-3 text-sm text-gray-500 hover:text-gray-700 border border-gray-200 rounded-btn transition-colors">
             <X size={14}/>
             Limpiar
           </button>)}
+        </>}
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
-        <DataTable rows={rows} rowKey={r => r.id} refreshing={isPlaceholderData} loading={!!productId && isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title={productId ? "Sin movimientos en el rango seleccionado" : "Selecciona un producto para ver su kardex"}/>} columns={[{ id: "c0", header: "Fecha", priority: "primary", cell: (r) => <>
-                    <DateCell iso={r.fecha_movimiento} />
-                  </> }, { id: "c1", header: "Tipo", priority: "secondary", cell: (r) => <>{tipoMovimientoChip(r.tipo)}</> }, { id: "c2", header: "Cantidad", priority: "secondary", cell: (r) => <>
-                    {r.cantidad > 0 ? `+${r.cantidad}` : r.cantidad}
-                  </> }, { id: "c3", header: "Costo unit.", priority: "detail", cell: (r) => <>
-                    {r.costo_unitario != null ? currency(r.costo_unitario) : "—"}
-                  </>, compare: (a, b) => compareDecimal(a.costo_unitario ?? "0", b.costo_unitario ?? "0") }, { id: "c4", header: "Saldo", priority: "secondary", cell: (r) => <>
-                    {r.saldo_calculado ?? r.saldo_post_movimiento}
-                  </> }, { id: "autorizo", header: "Autorizó", priority: "detail", cell: (r) => <div className="flex flex-wrap items-center gap-2">{r.autorizador_nombre ?? "—"}{r.autoaprobada && <StatusChip variant="selfApproval" label="Autoaprobada" />}</div> }, { id: "c5", header: "Descripción", priority: "detail", cell: (r) => <>
-                    {r.descripcion ?? "—"}
-                  </> }]}/>
+      {!productId ? <EmptyState title="Selecciona un producto para ver su kardex" /> : <div className="bg-white rounded-card shadow-sm border border-gray-100 overflow-hidden">
+        <DataTable embedded rows={rows} rowKey={r => r.id} refreshing={isPlaceholderData} loading={isLoading} error={isFetchNextPageError ? null : error} onRetry={() => void refetch()} empty={<EmptyState title="Sin movimientos en el rango seleccionado"/>} columns={[...ledgerColumns.filter(column => columns.includes(column.id)), descriptionColumn]}/>
         {isFetchNextPageError && <p role="alert" className="p-4 text-sm text-red-600">{error instanceof ApiError ? error.problem.detail : "No se pudieron cargar más movimientos."}</p>}
         {hasNextPage && <div className="p-4"><button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-2 border rounded-btn text-sm disabled:opacity-50">{isFetchingNextPage ? "Cargando…" : isFetchNextPageError ? "Reintentar cargar más" : "Cargar más"}</button></div>}
-      </div>
+      </div>}
     </div>);
 }
