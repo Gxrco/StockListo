@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="es-GT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ayuda de StockListo</title>
+  <meta name="description" content="Respuestas sobre cómo ingresar, despachar y consultar inventario en StockListo.">
+  <meta name="theme-color" content="#025864">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="canonical" href="https://help.stocklisto.io/">
+  <meta property="og:title" content="Ayuda de StockListo">
+  <meta property="og:description" content="Respuestas sobre cómo ingresar, despachar y consultar inventario.">
+  <meta property="og:url" content="https://help.stocklisto.io/">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<!--
+  CÓMO EDITAR ESTA PÁGINA
+  Pregunta nueva: copia un bloque <details id="..."> completo y cambia el id, la pregunta y la respuesta.
+    data-buscar agrega palabras con las que la gente podría buscarla.
+  Video nuevo: en la sección "Videos", pega el código de YouTube en data-youtube.
+    De https://youtu.be/AbC123xyz_0 el código es AbC123xyz_0. Mientras esté vacío dice "En preparación".
+-->
+<a class="saltar" href="#contenido">Ir al contenido</a>
+
+<header class="portada">
+  <div class="ancho">
+    <div class="marca">
+      <a href="#inicio" class="logo"><img src="icon.svg" alt="" width="36" height="36">StockListo <span>Ayuda</span></a>
+      <a class="abrir" href="https://stocklisto.io">Abrir StockListo</a>
+    </div>
+    <h1 id="inicio">¿Qué necesitas hacer?</h1>
+    <form id="buscador" role="search" hidden>
+      <label for="q">Busca con tus palabras</label>
+      <input id="q" type="search" autocomplete="off" placeholder="Por ejemplo: devolver un producto">
+    </form>
+    <ul class="tareas">
+      <li><a href="#registrar-ingreso">Registrar lo que llegó</a></li>
+      <li><a href="#hacer-despacho">Despachar productos</a></li>
+      <li><a href="#devolver">Devolver algo despachado</a></li>
+      <li><a href="#solicitud-devuelta">Corregir una solicitud</a></li>
+      <li><a href="#ajustar">Corregir una cantidad</a></li>
+    </ul>
+  </div>
+</header>
+
+<div class="ancho cuerpo">
+  <nav aria-label="Temas" class="temas">
+    <h2>Temas</h2>
+    <ul>
+      <li><a href="#pantallas">Qué hace cada pantalla</a></li>
+      <li><a href="#videos">Videos</a></li>
+      <li><a href="#empezar">Primeros pasos</a></li>
+      <li><a href="#ingreso">Ingreso</a></li>
+      <li><a href="#despacho">Despacho y devoluciones</a></li>
+      <li><a href="#solicitudes">Solicitudes</a></li>
+      <li><a href="#inventario">Inventario y lotes</a></li>
+      <li><a href="#kardex">Kardex y reportes</a></li>
+      <li><a href="#alertas">Alertas</a></li>
+      <li><a href="#administrar">Administrar</a></li>
+    </ul>
+  </nav>
+
+  <main id="contenido" tabindex="-1">
+    <p id="resultado" role="status"></p>
+
+    <section id="pantallas" data-fuera-de-busqueda>
+      <h2>Qué hace cada pantalla</h2>
+      <p>Los nombres son los mismos que ves en el menú. Si te falta alguna, <a href="#roles">depende de tu rol</a>.</p>
+      <dl class="pantallas">
+        <div><dt>Dashboard</dt><dd>El resumen del día: qué tiene poco stock y qué está por vencer.</dd></div>
+        <div><dt>Ingreso</dt><dd>Registras lo que llega, factura por factura.</dd></div>
+        <div><dt>Despacho</dt><dd>Eliges lo que sale y a dónde va.</dd></div>
+        <div><dt>Notas de despacho</dt><dd>El comprobante de cada salida. Aquí se imprime y se registran devoluciones.</dd></div>
+        <div><dt>Solicitudes</dt><dd>Lo que espera la aprobación de un administrador.</dd></div>
+        <div><dt>Alertas</dt><dd>Avisos de poco stock, vencimientos y solicitudes. <em>Solo administradores.</em></dd></div>
+        <div><dt>Inventario</dt><dd>Todos los productos, cuánto hay y en qué lotes.</dd></div>
+        <div><dt>Kardex</dt><dd>La historia de un producto: cada entrada y cada salida.</dd></div>
+        <div><dt>Reportes</dt><dd>Stock, movimientos, vencimientos y valor del inventario. <em>Solo administradores.</em></dd></div>
+        <div><dt>Usuarios</dt><dd>Quién puede entrar y qué puede hacer. <em>Solo administradores.</em></dd></div>
+        <div><dt>Configuración</dt><dd>Categorías, proveedores, alertas y qué necesita autorización. <em>Solo administradores.</em></dd></div>
+      </dl>
+    </section>
+
+    <section id="videos" data-fuera-de-busqueda>
+      <h2>Videos</h2>
+      <ul class="videos">
+        <li data-youtube="8drTYBsc-r8"><h3><a href="#registrar-ingreso">Registrar un ingreso</a></h3><p>De la factura al inventario.</p></li>
+        <li data-youtube="rVIdp6dChUk"><h3><a href="#hacer-despacho">Hacer un despacho</a></h3><p>Elegir productos, revisar el carrito y confirmar.</p></li>
+        <li data-youtube="u46VuSu2hLY"><h3><a href="#aprobar">Revisar solicitudes</a></h3><p>Aprobar, rechazar o devolver para corrección.</p></li>
+        <li data-youtube="5qQFuWl9T4k"><h3><a href="#ajustar">Corregir una cantidad</a></h3><p>Ajustar un lote y darlo de baja si venció.</p></li>
+      </ul>
+    </section>
+
+    <section id="empezar">
+      <h2>Primeros pasos</h2>
+
+      <details id="entrar" data-buscar="login iniciar sesion cuenta acceso">
+        <summary>¿Cómo entro a StockListo?</summary>
+        <ol>
+          <li>Abre <a href="https://stocklisto.io">stocklisto.io</a>.</li>
+          <li>Escribe tu email y tu contraseña.</li>
+          <li>Toca <b>Iniciar sesión</b>.</li>
+        </ol>
+        <p>Tu cuenta la crea un administrador de tu empresa.</p>
+      </details>
+
+      <details id="contrasena" data-buscar="clave password recuperar cambiar no puedo entrar">
+        <summary>Olvidé mi contraseña</summary>
+        <p>Pídele a un administrador de tu empresa que te ponga una nueva. Lo hace en <b>Usuarios</b>, en el menú de tu cuenta, con <b>Restablecer contraseña</b>.</p>
+        <p>Cuando la cambie, tendrás que volver a entrar en todos tus dispositivos.</p>
+      </details>
+
+      <details id="roles" data-buscar="permisos admin operator viewer no aparece falta menu">
+        <summary>¿Por qué no veo algunas pantallas?</summary>
+        <p>El menú cambia según tu rol:</p>
+        <ul>
+          <li><b>VIEWER</b> solo consulta: Dashboard, Inventario y Kardex.</li>
+          <li><b>OPERATOR</b> también registra ingresos y despachos, y sigue sus solicitudes.</li>
+          <li><b>ADMIN</b> ve todo, aprueba solicitudes y configura la plataforma.</li>
+        </ul>
+        <p>Si necesitas otro rol, pídeselo a un administrador.</p>
+      </details>
+
+      <details id="telefono" data-buscar="celular movil instalar app aplicacion iphone android">
+        <summary>¿Puedo usarlo en el teléfono?</summary>
+        <p>Sí. Ábrelo en el navegador y entra con tu misma cuenta. Para tenerlo como una aplicación:</p>
+        <ul>
+          <li><b>iPhone:</b> en Safari, toca Compartir y luego Agregar a inicio.</li>
+          <li><b>Android:</b> en Chrome, abre el menú de tres puntos y toca Agregar a la pantalla principal o Instalar.</li>
+        </ul>
+        <p>Siempre necesitas conexión a internet.</p>
+      </details>
+    </section>
+
+    <section id="ingreso">
+      <h2>Ingreso</h2>
+
+      <details id="registrar-ingreso" data-buscar="entrada compra factura recibir mercaderia agregar stock llego">
+        <summary>¿Cómo registro lo que llegó?</summary>
+        <ol>
+          <li>Entra a <b>Ingreso</b> y toca <b>Nuevo ingreso</b>.</li>
+          <li>Llena los datos de la factura: proveedor, número y fecha.</li>
+          <li>Toca <b>Agregar producto</b> y búscalo por nombre o código.</li>
+          <li>Escribe cuánto llegó, cuánto costó y cuándo vence.</li>
+          <li>Toca <b>Agregar a la factura</b>. Si hay más productos, usa <b>Guardar y agregar otro</b>.</li>
+          <li>Revisa el total y toca <b>Confirmar ingreso</b>.</li>
+        </ol>
+        <p>Si el botón dice <b>Enviar a autorización</b>, el stock sube cuando un administrador lo apruebe.</p>
+        <p>¿Es tu primera vez? Toca <b>Ayuda</b> al agregar el producto: verás el mismo formulario con explicaciones.</p>
+      </details>
+
+      <details id="cajas" data-buscar="unidades presentacion paquete cantidad suelto">
+        <summary>¿Qué escribo si viene en cajas?</summary>
+        <p>Escribe cuántas cajas llegaron y cuántas unidades trae cada una. StockListo guarda el total en unidades.</p>
+        <p class="ejemplo">10 cajas de 25 unidades suman 250 unidades.</p>
+        <p>Si viene suelto, deja <b>1</b> en las unidades por presentación.</p>
+      </details>
+
+      <details id="costo" data-buscar="precio total unitario dinero quetzales">
+        <summary>¿Pongo el costo total o el de cada unidad?</summary>
+        <p>El que tengas en la factura. Escribe uno y el otro se calcula solo.</p>
+      </details>
+
+      <details id="producto-nuevo" data-buscar="crear no existe codigo no encuentro">
+        <summary>El producto no aparece en la lista</summary>
+        <p>Busca primero con otra palabra o con el código. Si de verdad no existe:</p>
+        <ol>
+          <li>Toca <b>Crear nuevo producto</b>, debajo de la búsqueda.</li>
+          <li>Elige la categoría y escribe el código y el nombre.</li>
+          <li>Toca <b>Crear y seleccionar</b> para seguir con la factura.</li>
+        </ol>
+        <p>StockListo te avisa si el código ya se usa o si hay un producto con nombre parecido.</p>
+      </details>
+
+      <details id="error-ingreso" data-buscar="equivoque corregir borrar eliminar editar ingreso mal">
+        <summary>Me equivoqué en un ingreso que ya confirmé</summary>
+        <p>Los ingresos no se borran, para que la historia quede completa. Según el error:</p>
+        <ul>
+          <li><b>Anoté de más:</b> <a href="#ajustar">ajusta el lote</a> con una cantidad negativa.</li>
+          <li><b>Anoté de menos:</b> registra otro ingreso por lo que faltó.</li>
+          <li><b>Vencimiento o número de factura:</b> un administrador los cambia en <b>Inventario</b>, en los lotes del producto.</li>
+          <li><b>Costo:</b> no se puede cambiar después. Consúltalo con un administrador antes de hacer un ajuste.</li>
+        </ul>
+        <p>Si todavía espera autorización, puedes <a href="#cancelar-solicitud">cancelar la solicitud</a> y hacerla de nuevo.</p>
+      </details>
+    </section>
+
+    <section id="despacho">
+      <h2>Despacho y devoluciones</h2>
+
+      <details id="hacer-despacho" data-buscar="salida entregar sacar carrito enviar">
+        <summary>¿Cómo despacho productos?</summary>
+        <ol>
+          <li>Entra a <b>Despacho</b> y busca el producto.</li>
+          <li>En la tabla, pulsa <b>+</b> junto al producto. En la vista de tarjetas, toca la tarjeta.</li>
+          <li>Elige la cantidad y toca <b>Agregar al carrito</b>.</li>
+          <li>Repite con los demás productos.</li>
+          <li>Abre el <b>Carrito</b> y escribe el destino.</li>
+          <li>Toca <b>Confirmar despacho</b>.</li>
+        </ol>
+        <p>Si el botón dice <b>Enviar a autorización</b>, el stock baja cuando un administrador lo apruebe.</p>
+      </details>
+
+      <details id="fefo" data-buscar="lote vence primero automatico manual elegir">
+        <summary>¿Qué es FEFO?</summary>
+        <p>Es sacar primero lo que vence primero. En <b>Automático</b>, StockListo elige los lotes por ti.</p>
+        <p>Si necesitas un lote en particular, cambia a <b>Manual</b> y escribe cuántas unidades salen de cada uno.</p>
+      </details>
+
+      <details id="carrito-expiro" data-buscar="tiempo reloj reserva vencio perdi productos">
+        <summary>El carrito expiró</summary>
+        <p>Mientras un producto está en tu carrito, queda apartado para que nadie más lo despache. Para no apartarlo siempre, el carrito tiene un tiempo, que ves dentro de él. Cada vez que agregas o quitas algo, el tiempo vuelve a empezar.</p>
+        <p>Si se acaba, el carrito se vacía y hay que agregar los productos otra vez. El inventario no cambia.</p>
+      </details>
+
+      <details id="disponible" data-buscar="maximo menos stock no me deja cantidad apartado">
+        <summary>Hay stock, pero me deja despachar menos</summary>
+        <p>Suele ser por una de estas razones:</p>
+        <ul>
+          <li>Otra persona tiene unidades apartadas en su carrito.</li>
+          <li>Parte del stock está en lotes vencidos o desactivados.</li>
+        </ul>
+        <p>Para verlo, abre <b>Inventario</b> y elige <b>Ver lotes</b> en el menú del producto.</p>
+      </details>
+
+      <details id="devolver" data-buscar="devolucion regresar retorno">
+        <summary>¿Cómo registro una devolución?</summary>
+        <ol>
+          <li>Entra a <b>Notas de despacho</b> y toca <b>Ver nota</b> en la salida.</li>
+          <li>Baja hasta <b>Devoluciones</b> y toca <b>Devolver</b> en el producto.</li>
+          <li>Escribe cuántas unidades regresan y toca <b>Confirmar devolución</b>.</li>
+        </ol>
+        <p>Las unidades vuelven al mismo lote del que salieron. Si eres OPERATOR, un administrador debe aprobarla.</p>
+      </details>
+
+      <details id="imprimir-nota" data-buscar="pdf comprobante papel impresora">
+        <summary>¿Cómo imprimo una nota de despacho?</summary>
+        <p>Abre la nota en <b>Notas de despacho</b> y toca <b>Imprimir</b>. Para guardarla, elige «Guardar como PDF» en la ventana de impresión.</p>
+      </details>
+    </section>
+
+    <section id="solicitudes">
+      <h2>Solicitudes</h2>
+
+      <details id="que-es-solicitud" data-buscar="autorizacion permiso aprobar esperar pendiente">
+        <summary>¿Por qué mi operación quedó como solicitud?</summary>
+        <p>Porque necesita el visto bueno de un administrador. Pasa cuando tu empresa pide autorización para ingresos o despachos, o cuando un despacho es muy grande.</p>
+        <p>El inventario no cambia hasta que la aprueben. Puedes seguirla en <b>Solicitudes</b>.</p>
+      </details>
+
+      <details id="estados" data-buscar="pendiente aprobada rechazada vencida cancelada devuelta significado">
+        <summary>¿Qué significa cada estado?</summary>
+        <dl class="estados">
+          <div><dt>Pendiente</dt><dd>Espera a un administrador.</dd></div>
+          <div><dt>Devuelta para corrección</dt><dd>Te toca corregirla y enviarla otra vez.</dd></div>
+          <div><dt>Aprobada</dt><dd>Se hizo. El inventario ya cambió.</dd></div>
+          <div><dt>Rechazada</dt><dd>No se hizo. El motivo aparece en la solicitud.</dd></div>
+          <div><dt>Cancelada</dt><dd>Quien la pidió la canceló.</dd></div>
+          <div><dt>Vencida</dt><dd>Pasó demasiado tiempo sin respuesta y se cerró sola.</dd></div>
+        </dl>
+      </details>
+
+      <details id="solicitud-devuelta" data-buscar="corregir devuelta cambiar editar comentario">
+        <summary>Me devolvieron una solicitud</summary>
+        <ol>
+          <li>Entra a <b>Solicitudes</b> y busca la que dice <b>Devuelta para corrección</b>.</li>
+          <li>Toca <b>Revisar</b> para leer el comentario del administrador.</li>
+          <li>Toca <b>Corregir</b>, cambia lo necesario y toca <b>Enviar corrección</b>.</li>
+        </ol>
+        <p>Vuelve a quedar pendiente hasta que la revisen.</p>
+      </details>
+
+      <details id="cancelar-solicitud" data-buscar="anular quitar arrepentir">
+        <summary>¿Puedo cancelar una solicitud?</summary>
+        <p>Sí, mientras esté <b>Pendiente</b> y sea tuya. Ábrela en <b>Solicitudes</b> y elige <b>Cancelar solicitud</b>.</p>
+      </details>
+
+      <details id="aprobar" data-buscar="autorizar rechazar administrador revisar">
+        <summary>¿Cómo apruebo o rechazo una solicitud?</summary>
+        <p>Solo los administradores pueden hacerlo.</p>
+        <ol>
+          <li>Entra a <b>Solicitudes</b> y toca <b>Revisar</b>.</li>
+          <li>Comprueba los productos, las cantidades y el costo.</li>
+          <li>Elige <b>Aprobar</b>, <b>Rechazar</b> o <b>Devolver para corrección</b>.</li>
+          <li>Si rechazas, escribe el motivo. Si devuelves, explica qué debe corregirse. Confirma tu decisión.</li>
+        </ol>
+        <p>Al aprobar, el inventario cambia en ese momento. Si solo falta un detalle, devuélvela: así no tienen que empezar de cero.</p>
+      </details>
+    </section>
+
+    <section id="inventario">
+      <h2>Inventario y lotes</h2>
+
+      <details id="lote" data-buscar="que es lote significado">
+        <summary>¿Qué es un lote?</summary>
+        <p>Es lo que entró de un producto en un ingreso, con su costo y su vencimiento. Un producto puede tener varios lotes a la vez.</p>
+        <p>Para verlos, abre <b>Inventario</b> y elige <b>Ver lotes</b> en el menú del producto.</p>
+      </details>
+
+      <details id="ajustar" data-buscar="conteo fisico no cuadra daño perdida diferencia ajuste">
+        <summary>El conteo físico no coincide</summary>
+        <ol>
+          <li>En <b>Inventario</b>, abre el menú del producto y elige <b>Ver lotes</b>.</li>
+          <li>En el lote que no cuadra, elige <b>Ajustar</b>.</li>
+          <li>Escribe la diferencia: negativa si falta, positiva si sobra.</li>
+          <li>Elige el motivo y revisa la cantidad que quedará.</li>
+          <li>Toca <b>Registrar ajuste</b> y luego <b>Confirmar ajuste</b>.</li>
+        </ol>
+        <p class="ejemplo">Si el sistema dice 50 y contaste 47, escribe -3.</p>
+        <p>Un lote no puede quedar con más unidades de las que entraron. Si eres OPERATOR, un administrador debe aprobar el ajuste.</p>
+      </details>
+
+      <details id="vencido" data-buscar="caducado botar desechar baja expirado">
+        <summary>¿Qué hago con un lote vencido?</summary>
+        <p>Abre los lotes del producto en <b>Inventario</b> y elige <b>Dar de baja</b>. Verifica que la cantidad reste todo el saldo y que el motivo sea <b>Vencimiento</b>. Toca <b>Registrar ajuste</b> y luego <b>Confirmar ajuste</b>.</p>
+      </details>
+
+      <details id="stock-minimo" data-buscar="bajo stock poco aviso alerta minimo">
+        <summary>¿Para qué sirve el stock mínimo?</summary>
+        <p>Es la cantidad desde la que quieres que StockListo avise que queda poco. Con <b>0</b> no avisa.</p>
+      </details>
+
+      <details id="desactivar" data-buscar="eliminar borrar producto quitar inactivo">
+        <summary>¿Puedo eliminar un producto?</summary>
+        <p>No se elimina, se desactiva, y así conserva su historia. Lo hace un administrador desde <b>Inventario</b>, y solo cuando el producto ya no tiene stock.</p>
+        <p>Para volver a usarlo, búscalo en el filtro <b>Inactivos</b> y elige <b>Reactivar</b>.</p>
+      </details>
+    </section>
+
+    <section id="kardex">
+      <h2>Kardex y reportes</h2>
+
+      <details id="que-es-kardex" data-buscar="historial movimientos quien saco historia">
+        <summary>¿Cómo veo quién movió un producto?</summary>
+        <p>Entra a <b>Kardex</b> y elige el producto. Verás cada entrada y salida con su fecha, quién la hizo, quién la autorizó y cuánto quedó.</p>
+      </details>
+
+      <details id="exportar" data-buscar="excel csv descargar pdf imprimir">
+        <summary>¿Cómo lo paso a Excel o PDF?</summary>
+        <p>En <b>Kardex</b>, toca <b>Exportar</b> y elige <b>Excel</b>, <b>CSV</b> o <b>Imprimir / PDF</b>. Con <b>Columnas</b> decides qué datos incluir.</p>
+        <p>Los administradores también pueden exportar cada reporte desde <b>Reportes</b>.</p>
+      </details>
+
+      <details id="valor" data-buscar="valorizacion cuanto vale dinero sin costo">
+        <summary>¿Cómo sé cuánto vale mi inventario?</summary>
+        <p>En <b>Reportes</b>, abre <b>Valorización</b>. Se calcula con el costo promedio de cada producto.</p>
+        <p>Los productos sin costo registrado cuentan como cero, así que el total puede quedar más bajo de lo real.</p>
+      </details>
+    </section>
+
+    <section id="alertas">
+      <h2>Alertas</h2>
+
+      <details id="alerta-sigue" data-buscar="leida no desaparece resolver quitar">
+        <summary>Ya leí una alerta y sigue ahí</summary>
+        <p>Leerla la quita de <b>Todas</b>, pero sigue en <b>Stock</b> o en <b>Vencimientos</b> hasta que el problema se resuelva: que entre más producto o que salga el lote por vencer.</p>
+        <p>Si la situación empeora, vuelve a aparecer como no leída.</p>
+      </details>
+
+      <details id="dias-aviso" data-buscar="anticipacion vencimiento cuando avisa dias">
+        <summary>¿Con cuánto tiempo avisa que algo va a vencer?</summary>
+        <p>Con los días que elija un administrador en <b>Configuración</b>, en la pestaña <b>Alertas</b>.</p>
+      </details>
+    </section>
+
+    <section id="administrar">
+      <h2>Administrar</h2>
+      <p>Solo para administradores.</p>
+
+      <details id="crear-usuario" data-buscar="nuevo usuario agregar persona cuenta rol">
+        <summary>¿Cómo agrego a una persona?</summary>
+        <ol>
+          <li>Entra a <b>Usuarios</b> y toca <b>Nuevo usuario</b>.</li>
+          <li>Escribe su nombre, su email y una contraseña de al menos 10 caracteres.</li>
+          <li>Elige su <a href="#roles">rol</a> y guarda.</li>
+        </ol>
+        <p>Si alguien deja la empresa, usa <b>Desactivar</b>. Ya no podrá entrar, pero lo que hizo queda registrado.</p>
+      </details>
+
+      <details id="autorizaciones" data-buscar="limite monto umbral operadores permiso">
+        <summary>¿Cómo decido qué necesita autorización?</summary>
+        <p>En <b>Configuración</b>, abre <b>Autorizaciones</b>. Puedes pedirla para los ingresos y para los despachos de quienes no son administradores.</p>
+        <p>También puedes poner un límite de unidades y otro de dinero. Un despacho que llegue a cualquiera de los dos necesita autorización, aunque lo haga un administrador.</p>
+      </details>
+
+      <details id="codigos" data-buscar="categoria prefijo sugerir codigo automatico">
+        <summary>¿Cómo funcionan los códigos de producto?</summary>
+        <p>Cada categoría tiene un prefijo con el que empiezan sus códigos.</p>
+        <p class="ejemplo">Con el prefijo HOR, los códigos son HOR001, HOR002, HOR003…</p>
+        <p>StockListo puede proponer el que sigue al crear un producto. Lo activas en <b>Configuración</b>, en la pestaña <b>Categorías</b>.</p>
+      </details>
+    </section>
+
+    <section class="contacto" id="contacto" data-fuera-de-busqueda>
+      <h2>¿No encontraste la respuesta?</h2>
+      <p>Pregúntale a un administrador de StockListo en tu empresa. Cuéntale en qué pantalla estabas y qué mensaje apareció.</p>
+      <p>Nunca compartas tu contraseña, ni siquiera para pedir ayuda.</p>
+    </section>
+  </main>
+</div>
+
+<footer class="pie"><div class="ancho"><a href="https://stocklisto.io">Abrir StockListo</a><a href="#inicio">Volver arriba</a></div></footer>
+</body>
+</html>
