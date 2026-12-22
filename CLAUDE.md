@@ -669,6 +669,10 @@ Pending requests are never marked as read, so "Todas" always shows them.
 **Row actions are visible buttons.** Dispatch notes offer "Ver nota" and, when linked, "Ver solicitud";
 Solicitudes offers "Revisar". Use `<ButtonLink>` when a button navigates, not an underlined link.
 
+**Products already in the cart** look the same in Tabla and Tarjetas (`CartMark` in `Despacho.tsx`): a
+grey plus that takes colour on hover, a filled check with the units once added, and a tinted row
+(`DataTable` `rowClassName`) or outlined card. Clicking an added product adds more.
+
 **URL state and policy hints.** Inventario (`q`, `estado`, `pagina`, `lotes=<productId>` opens its
 lots), Kardex (`/kardex/:id?from&to`), Despachos and Reportes (`reporte`) keep their filters in the
 URL through `lib/useUrlFilters`. Solicitudes starts an ADMIN on "Pendiente" when any exist and shows
