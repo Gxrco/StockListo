@@ -176,7 +176,9 @@ async def test_expiry_today_and_alert_day_use_business_date(client, uow, as_user
     alerts = (await uow.session.scalars(select(AlertaSistema).where(AlertaSistema.id_producto == product.id))).all()
     assert {a.tipo for a in alerts} == {"STOCK_MINIMO", "VENCIMIENTO"}
     assert all(a.fecha_evaluacion_dia == date(2026, 12, 8) for a in alerts)
-    assert "vence en 0 días" in next(a.detalle for a in alerts if a.tipo == "VENCIMIENTO")
+    expiry = {a.id_lote: a.detalle for a in alerts if a.tipo == "VENCIMIENTO"}
+    assert "vence en 0 días" in expiry[lot.id]
+    assert "vence en 1 día" in expiry[tomorrow.id]
     report = (await client.get("/api/v1/reports/expiry", params={"withinDays": 0})).json()["data"]
     assert str(lot.id) in {r["loteId"] for r in report}
     assert str(tomorrow.id) not in {r["loteId"] for r in report}

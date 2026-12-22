@@ -151,15 +151,17 @@ async def test_type_filter_precedes_latest_500(
     assert {str(p.id) for p in products} <= {r["productoId"] for r in rows}
 
 
-async def test_dashboard_utc_chart_and_two_queries(
+async def test_dashboard_business_day_chart_and_two_queries(
     uow: AsyncUnitOfWork,
     client: AsyncClient,
     as_user: Callable,
     admin_user: Usuario,
 ) -> None:
     as_user(admin_user)
+    now = datetime.now(UTC)
+    today = now.astimezone(ZoneInfo("America/Guatemala")).date()
     before = (await client.get("/api/v1/reports/dashboard")).json()["data"]
-    _, products = await seed_reports(uow, admin_user)
+    _, products = await seed_reports(uow, admin_user, now)
     products[0].activo = False
     await uow.commit()
     statements = []
@@ -183,7 +185,7 @@ async def test_dashboard_utc_chart_and_two_queries(
     chart = after["chartData"]
     assert len(chart) == 30
     assert [r["fecha"] for r in chart] == [
-        (datetime.now(UTC).date() - timedelta(days=29 - i)).isoformat() for i in range(30)
+        (today - timedelta(days=29 - i)).isoformat() for i in range(30)
     ]
     # Existing dev rows may populate any day; compare seeded increments instead of global zeroes.
     assert sum(r["ingresos"] for r in chart) == sum(r["ingresos"] for r in before["chartData"]) + 30
