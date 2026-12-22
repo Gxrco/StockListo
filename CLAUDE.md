@@ -669,6 +669,10 @@ Pending requests are never marked as read, so "Todas" always shows them.
 **Row actions are visible buttons.** Dispatch notes offer "Ver nota" and, when linked, "Ver solicitud";
 Solicitudes offers "Revisar". Use `<ButtonLink>` when a button navigates, not an underlined link.
 
+**One frame per table.** `<DataTable>` draws its own card. Never wrap it in a padded one; inside a panel
+or a flush card pass `embedded` so it drops its frame. Repeated row actions are short (`Devolver`, ghost
+button with icon), and a row with nothing left to do shows a chip instead of a disabled button.
+
 **Products already in the cart** look the same in Tabla and Tarjetas (`CartMark` in `Despacho.tsx`): a
 grey plus that takes colour on hover, a filled check with the units once added, and a tinted row
 (`DataTable` `rowClassName`) or outlined card. Clicking an added product adds more.
