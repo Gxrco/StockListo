@@ -379,7 +379,7 @@ function CategoriasSection({ suggests }: { suggests: boolean }) {
               onChange={(e) => setAddNombre(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && saveAdd()}
               autoFocus
-              className="w-44"
+              className="w-40"
             />
             <Input
               required label="Prefijo de código"
@@ -387,7 +387,7 @@ function CategoriasSection({ suggests }: { suggests: boolean }) {
               maxLength={MAX_PREFIX}
               onChange={(e) => setAddPrefijo(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && saveAdd()}
-              className="w-36 uppercase"
+              className="w-32 uppercase"
             />
             <Input
               label="Descripción"
@@ -799,7 +799,7 @@ export default function Configuracion() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold text-gray-800">Configuración</h1>
-        <p className="text-xs text-gray-500 mt-0.5">Administra los ajustes de la plataforma, las categorías y los proveedores</p>
+        <p className="text-xs text-gray-500 mt-0.5">Administra alertas, autorizaciones, categorías, proveedores y zona horaria</p>
       </div>
 
       <Tabs.Root value={tab} onValueChange={setTab}>
@@ -811,17 +811,14 @@ export default function Configuracion() {
             <Tabs.Trigger value="autorizaciones" className={TAB_TRIGGER}>
               Autorizaciones
             </Tabs.Trigger>
-            <Tabs.Trigger value="productos" className={TAB_TRIGGER}>
-              Productos
-            </Tabs.Trigger>
-            <Tabs.Trigger value="regional" className={TAB_TRIGGER}>
-              Regional
-            </Tabs.Trigger>
             <Tabs.Trigger value="categorias" className={TAB_TRIGGER}>
               Categorías
             </Tabs.Trigger>
             <Tabs.Trigger value="proveedores" className={TAB_TRIGGER}>
               Proveedores
+            </Tabs.Trigger>
+            <Tabs.Trigger value="regional" className={TAB_TRIGGER}>
+              Regional
             </Tabs.Trigger>
           <SlidingIndicator value={tab} selector='[role="tab"][data-state="active"]' variant="underline" className="bg-[hsl(var(--primary))]" /></Tabs.List>
 
@@ -841,16 +838,21 @@ export default function Configuracion() {
             )}
           </Tabs.Content>
 
-          <Tabs.Content value="productos" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
-            {config && <Section title="Productos" description="Cómo se registran los productos nuevos">
-              <SettingRow label="Sugerir código al registrar productos" description="Al elegir la categoría se llena el código que sigue, y se puede cambiar. Si lo desactivas, se escribe a mano">
-                <Toggle checked={config.sugerirCodigo} onChange={sugerirCodigo => patchMut.mutate({ sugerirCodigo })} />
-              </SettingRow>
-            </Section>}
-          </Tabs.Content>
-
           <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
-            <CategoriasSection suggests={config?.sugerirCodigo ?? true} />
+            {/* The setting beside the list from `lg`, above it on smaller screens. */}
+            <div className="lg:grid lg:grid-cols-[19rem_minmax(0,1fr)]">
+              <div className="border-b-8 border-gray-100 px-5 py-6 lg:border-b-0 lg:border-r lg:p-6">
+                {config && <>
+                  <div className="flex items-start justify-between gap-6">
+                    <p id="sugerir-codigo" className="text-sm font-medium text-gray-800">Sugerir código al registrar productos</p>
+                    <Toggle aria-labelledby="sugerir-codigo" checked={config.sugerirCodigo} onChange={sugerirCodigo => patchMut.mutate({ sugerirCodigo })} />
+                  </div>
+                  <p className="mt-3 text-sm leading-relaxed text-gray-600">Al elegir la categoría se llena el código que sigue, y se puede cambiar.</p>
+                  <p className="mt-2 text-sm leading-relaxed text-gray-600">Si lo desactivas, se escribe a mano.</p>
+                </>}
+              </div>
+              <CategoriasSection suggests={config?.sugerirCodigo ?? true} />
+            </div>
           </Tabs.Content>
 
           <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
