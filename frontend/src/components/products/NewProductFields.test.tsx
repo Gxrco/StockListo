@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { NewProductFields, useNewProduct } from "./NewProductFields";
 
 vi.mock("@/lib/api", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/api")>(), api: { get: vi.fn(), post: vi.fn() } }));
 
-let nextInm: string;
+let nextInm: string | null;
 const created = vi.fn(), failed = vi.fn();
 
 function Harness() {
@@ -43,7 +43,7 @@ it("proposes the code that follows and changes it with the category", async () =
   show();
   await choose("inm");
   await waitFor(() => expect(code()).toHaveValue("INM0068"));
-  expect(screen.getByText("Último: INM0067 · Reactivo A")).toBeInTheDocument();
+  expect(screen.queryByText(/Último/)).not.toBeInTheDocument();
   expect(await screen.findByText("Disponible")).toBeInTheDocument();
   await choose("bact");
   await waitFor(() => expect(code()).toHaveValue("BACT061"));
@@ -74,13 +74,14 @@ it("warns about similar names", async () => {
   expect(await screen.findByText("CONSUM10 · GUANTES M (inactivo)")).toBeInTheDocument();
 });
 
-it("shows the latest codes with help, without losing what was typed", async () => {
+it("shows only the last code with help, without losing what was typed", async () => {
   show();
   await choose("inm");
   await userEvent.type(screen.getByLabelText("Nombre del producto"), "Kit");
-  expect(screen.queryByText("INM0066")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Último/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Ayuda" }));
-  expect(within(screen.getByRole("list")).getByText("INM0066")).toBeInTheDocument();
+  expect(screen.getByText("Último: INM0067 · Reactivo A")).toBeInTheDocument();
+  expect(screen.queryByText(/INM0066/)).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "¿De qué categoría es?" })).toBeInTheDocument();
   expect(screen.getByLabelText("Nombre del producto")).toHaveValue("Kit");
   expect(code()).toHaveValue("INM0068");
@@ -100,4 +101,15 @@ it("proposes the following code when someone took it first, keeping the rest", a
   expect(screen.getByLabelText("Nombre del producto")).toHaveValue("Kit");
   await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
   await waitFor(() => expect(created).toHaveBeenCalledWith({ id: "new", codigo: "INM0069", nombre: "Kit", unidadBase: "unidad" }));
+});
+
+it("leaves the code to the user when suggestions are off, still checking it", async () => {
+  nextInm = null;
+  show();
+  await choose("inm");
+  expect(await screen.findByText("Los códigos de esta categoría empiezan con INM.")).toBeInTheDocument();
+  expect(code()).toHaveValue("");
+  await userEvent.type(code(), "INM0067");
+  expect(await screen.findByText("Ya lo usa Reactivo A (INM0067).")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Usar/ })).not.toBeInTheDocument();
 });

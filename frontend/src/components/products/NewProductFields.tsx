@@ -88,14 +88,16 @@ export function NewProductFields({ form, guided }: { form: UseFormReturn<Product
   const alike = typedName.length >= 4 ? similar.data?.data ?? [] : [];
 
   const last = series?.ultimos?.[0];
-  const reference = !idCategoria ? "Elige la categoría y se propone el que sigue."
+  const reference = !idCategoria ? "Primero elige la categoría."
     : next.isError ? "No se pudo consultar el código que sigue. Escríbelo a mano."
     : !series ? "Buscando el código que sigue…"
     : !series.prefijo ? "Esta categoría no tiene prefijo. Escribe el código completo; un administrador puede definir el prefijo en Configuración."
-    : last ? `Último: ${last.codigo} · ${last.nombre}` : "Será el primer código de esta categoría.";
+    : last && guided ? `Último: ${last.codigo} · ${last.nombre}`
+    : !suggested ? `Los códigos de esta categoría empiezan con ${series.prefijo}.`
+    : last ? "" : "Será el primer código de esta categoría.";
 
   return <div className={guided ? "divide-y divide-gray-200" : "grid items-start gap-5 sm:grid-cols-2"}>
-    <FieldGroup guided={guided} title="¿De qué categoría es?" hint="La categoría define con qué letras empieza el código. El número es el que sigue del último registrado; puedes cambiarlo.">
+    <FieldGroup guided={guided} title="¿De qué categoría es?" hint="La categoría define con qué letras empieza el código. El número es el que sigue del último registrado.">
       <div className={guided ? "grid items-start gap-x-8 gap-y-5 sm:grid-cols-2" : "contents"}>
         <div>
           <Select required label="Categoría" error={errors.idCategoria?.message} {...register("idCategoria")} placeholder="Selecciona una categoría"
@@ -107,16 +109,12 @@ export function NewProductFields({ form, guided }: { form: UseFormReturn<Product
             error={owner ? `Ya lo usa ${owner.nombre} (${owner.codigo}${owner.activo ? "" : ", inactivo"}).` : errors.codigo?.message} />
           <div role="status" className="space-y-1 text-xs text-gray-600">
             {checked && !owner && <p className="flex items-center gap-1 font-medium text-green-700"><Check size={13} aria-hidden="true" />Disponible</p>}
-            {!(owner && owner.codigo === last?.codigo) && <p className="break-words">{reference}</p>}
+            {reference && !(guided && owner && owner.codigo === last?.codigo) && <p className="break-words">{reference}</p>}
           </div>
           {suggested && typedCode !== suggested && <button type="button" onClick={() => { proposed.current = suggested; setValue("codigo", suggested, { shouldValidate: true }); }}
             className="rounded text-xs font-medium text-[hsl(var(--primary))] hover:underline pointer-coarse:min-h-11">Usar {suggested}</button>}
         </div>
       </div>
-      {guided && !!series?.ultimos?.length && <div className="text-sm">
-        <p className="text-xs font-medium text-gray-700">Últimos códigos con {series.prefijo}</p>
-        <ul className="mt-1 divide-y divide-gray-100">{series.ultimos.map(item => <li key={item.codigo} className="flex gap-4 py-1.5"><span className="shrink-0 font-medium text-gray-800">{item.codigo}</span><span className="min-w-0 break-words text-gray-600">{item.nombre}</span></li>)}</ul>
-      </div>}
     </FieldGroup>
     <FieldGroup guided={guided} title="¿Cómo se llama?" hint="Incluye la marca, el tamaño o la presentación para distinguirlo. Si ya hay uno parecido, aparece debajo.">
       <div className="space-y-2 sm:col-span-full">

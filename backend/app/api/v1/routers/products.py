@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import business_today, load_business_tz
+from app.core.policy import load_policy
 from app.core.problems import conflict, forbidden, not_found
 from app.core.redis import get_redis
 from app.core.security import CurrentUser, get_current_user, require_role
@@ -76,17 +77,20 @@ async def create_product(body: ProductoCreate, _: AdminOrOp) -> dict:
 async def suggest_code(
     _: AdminOrOp, category_id: Annotated[uuid.UUID, Query(alias="categoryId")]
 ) -> dict:
-    """The code that follows in a category, with the latest ones as reference."""
+    """The code that follows in a category (null when suggestions are off), and the latest ones."""
     async with AsyncUnitOfWork() as uow:
         cat = await uow.categorias.find_by_id(category_id)
         if not cat:
             raise not_found("Categoría")
         prefijo = cat.prefijo_codigo
         latest = await uow.productos.latest_codes(prefijo) if prefijo else []
+        suggest = bool(prefijo) and (await load_policy(uow)).sugerir_codigo
         return {
             "data": {
                 "prefijo": prefijo,
-                "siguiente": next_code(prefijo, [c for c, _ in latest]) if prefijo else None,
+                "siguiente": next_code(prefijo, [c for c, _ in latest])
+                if prefijo and suggest
+                else None,
                 "ultimos": [{"codigo": c, "nombre": n} for c, n in latest],
             }
         }

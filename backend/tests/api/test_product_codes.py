@@ -181,3 +181,29 @@ async def test_migration_backfills_the_most_common_prefix(uow: AsyncUnitOfWork) 
     await uow.session.refresh(plain)
     assert cat.prefijo_codigo == "ZQT"
     assert plain.prefijo_codigo is None
+
+
+async def test_suggestions_can_be_turned_off(
+    uow: AsyncUnitOfWork,
+    client: AsyncClient,
+    as_user: Callable,
+    admin_user: Usuario,
+    operator_user: Usuario,
+) -> None:
+    cat = await make_category(uow, "ZQS")
+    await make_product(uow, cat, "ZQS004", "Referencia")
+    url = f"{PRODUCTS}/next-code?categoryId={cat.id}"
+    as_user(operator_user)
+    assert (await client.get(url)).json()["data"]["siguiente"] == "ZQS005"
+
+    as_user(admin_user)
+    assert (await client.get("/api/v1/config")).json()["data"]["sugerirCodigo"] is True
+    off = await client.patch("/api/v1/config", json={"sugerirCodigo": False})
+    assert off.json()["data"]["sugerirCodigo"] is False
+
+    as_user(operator_user)
+    assert (await client.get(url)).json()["data"] == {
+        "prefijo": "ZQS",
+        "siguiente": None,
+        "ultimos": [{"codigo": "ZQS004", "nombre": "Referencia"}],
+    }

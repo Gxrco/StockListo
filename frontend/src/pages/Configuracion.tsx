@@ -107,6 +107,7 @@ function SettingRow({
 
 // ── System config (Alertas + Autorizaciones tabs) ─────────────────────────────
 interface SysConfig {
+  sugerirCodigo: boolean;
   zonaHoraria: string;
   alertasStockActivas: boolean;
   alertasVencimientoActivas: boolean;
@@ -267,7 +268,8 @@ interface Categoria {
   prefijoCodigo: string | null;
 }
 
-function CategoriasSection() {
+function CategoriasSection({ config, onPatch }: { config?: SysConfig; onPatch: (patch: Partial<SysConfig>) => void }) {
+  const suggests = config?.sugerirCodigo ?? true;
   const [confirming, setConfirming] = useState<{ id: string; nombre: string } | null>(null);
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
@@ -301,7 +303,7 @@ function CategoriasSection() {
       setAddNombre("");
       setAddDesc("");
       setAddPrefijo(null);
-      toast.success(`Categoría creada. Su primer código será ${body.prefijoCodigo}001`);
+      toast.success(suggests ? `Categoría creada. Su primer código será ${body.prefijoCodigo}001` : "Categoría creada");
     },
     onError: (e: any) => toast.error(e?.problem?.detail ?? "Error al crear"),
   });
@@ -358,7 +360,7 @@ function CategoriasSection() {
   return (
     <Section
       title="Categorías"
-      description="Organiza tus productos. Cada categoría tiene un prefijo con el que se propone el código de sus productos"
+      description="Organiza tus productos. Cada categoría tiene un prefijo con el que empiezan los códigos de sus productos"
       action={
         <Button variant="outline" size="sm" onClick={() => { setAddOpen(true); setEditId(null); }}>
           <Plus size={13} />
@@ -367,6 +369,12 @@ function CategoriasSection() {
       }
     >
       <ConfirmDialog open={!!confirming} onClose={() => setConfirming(null)} onConfirm={() => { if (confirming) deleteMut.mutate(confirming.id); }} title="Desactivar categoría" description={`¿Desactivar «${confirmation.item?.nombre ?? ""}»? Dejará de estar disponible para nuevos registros.`} confirmLabel="Desactivar" destructive loading={deleteMut.isPending} />
+
+      {config && <div className="border-b border-gray-100">
+        <SettingRow label="Sugerir código al registrar productos" description="Al elegir la categoría se llena el código que sigue, y se puede cambiar. Si lo desactivas, se escribe a mano">
+          <Toggle checked={suggests} onChange={sugerirCodigo => onPatch({ sugerirCodigo })} />
+        </SettingRow>
+      </div>}
 
       {/* Add form */}
       {addOpen && (
@@ -410,7 +418,7 @@ function CategoriasSection() {
           </div>
           <p role="status" className={`mt-3 text-sm ${addProblem ? "text-[hsl(var(--error))]" : "text-gray-600"}`}>
             {addProblem ? <>Prefijo {newPrefix}: {addProblem}</>
-              : newPrefix ? <>Sus productos llevarán los códigos <strong className="font-medium text-gray-800">{newPrefix}001, {newPrefix}002, {newPrefix}003…</strong> El que sigue se propone solo al crear un producto.</>
+              : newPrefix ? <>Sus productos llevarán los códigos <strong className="font-medium text-gray-800">{newPrefix}001, {newPrefix}002, {newPrefix}003…</strong> {suggests ? "El que sigue se propone solo al crear un producto." : "La sugerencia está desactivada: se escriben a mano."}</>
               : "Escribe el nombre y se sugiere el prefijo con el que empezarán los códigos de sus productos."}
           </p>
         </div>
@@ -838,7 +846,7 @@ export default function Configuracion() {
           </Tabs.Content>
 
           <Tabs.Content value="categorias" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
-            <CategoriasSection />
+            <CategoriasSection config={config} onPatch={(p) => patchMut.mutate(p)} />
           </Tabs.Content>
 
           <Tabs.Content value="proveedores" className="animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
