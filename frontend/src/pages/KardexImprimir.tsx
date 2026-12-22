@@ -132,7 +132,8 @@ export default function KardexImprimir() {
         html, body, #root, #root > div, main { height: auto !important; min-height: 0 !important; overflow: visible !important; background: white !important; }
         main, main > div { max-width: none !important; padding: 0 !important; }
         #kardex-report { width: 100%; max-width: none; margin: 0; padding: 0; color: black; }
-        #kardex-report > * + * { margin-top: 5mm; }
+        #kardex-report .report-sheet { margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: white; }
+        #kardex-report .report-sheet > * + * { margin-top: 5mm; }
         #kardex-report .report-header, #kardex-report .report-summary { break-inside: avoid; }
         #kardex-report .report-header { padding-bottom: 3mm; }
         #kardex-report .report-kind { font-size: 10pt; }
@@ -155,7 +156,7 @@ export default function KardexImprimir() {
     </div>
     {query.isLoading && <p role="status">Cargando todos los movimientos…</p>}
     {query.error && <div role="alert" className="space-y-3"><p>{query.error instanceof ApiError ? query.error.problem.detail : "No se pudo cargar el Kardex completo."}</p><Button onClick={() => void query.refetch()}>Reintentar</Button></div>}
-    {report && !query.error && <>
+    {report && !query.error && <div className="report-sheet app-card space-y-5 p-4 sm:p-6">
       <header className="report-header break-words">
         <h1>{report.product.nombre}</h1>
         <p className="report-kind">Kardex de producto</p>
@@ -175,6 +176,6 @@ export default function KardexImprimir() {
         </table>
       </section>
       <footer className="report-footer">{footerText}</footer>
-    </>}
+    </div>}
   </article>;
 }

@@ -108,6 +108,9 @@ it.each([true, false])("prints all rows in a table with repeatable headers with 
   }
     expect(screen.getByRole("contentinfo")).toHaveTextContent("Generado con StockListo el");
   expect(screen.getByText("Kardex de producto")).toBeInTheDocument();
+  // One card on screen, no card on paper.
+  expect(table.closest(".app-card")).toHaveClass("report-sheet");
+  expect(styles).toHaveTextContent(".report-sheet { margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none;");
   fireEvent(window, new Event("beforeprint"));
   expect(screen.getByRole("table", { name: "Movimientos del Kardex" })).toBe(table);
   fireEvent(window, new Event("afterprint"));
