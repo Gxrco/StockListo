@@ -673,6 +673,9 @@ Solicitudes offers "Revisar". Use `<ButtonLink>` when a button navigates, not an
 or a flush card pass `embedded` so it drops its frame. Repeated row actions are short (`Devolver`, ghost
 button with icon), and a row with nothing left to do shows a chip instead of a disabled button.
 
+**Printed Kardex** (`KardexImprimir`) is a plain ledger: type and hairlines, no boxes, bands, zebra or
+pills. Up to five columns print A4 portrait, more print landscape; the screen shows the same width.
+
 **Products already in the cart** look the same in Tabla and Tarjetas (`CartMark` in `Despacho.tsx`): a
 grey plus that takes colour on hover, a filled check with the units once added, and a tinted row
 (`DataTable` `rowClassName`) or outlined card. Clicking an added product adds more.
