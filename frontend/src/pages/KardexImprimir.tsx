@@ -98,19 +98,19 @@ export default function KardexImprimir() {
   const salidas = rows.reduce((total, row) => total + Math.max(-row.cantidad, 0), 0);
   const closing = rows.length ? rows[rows.length - 1].saldo_calculado : report?.opening ?? 0;
   const footerText = `Generado con StockListo el ${printDateTime(generatedAt)} por ${user?.nombre ?? "Usuario autenticado"}`;
-  return <article id="kardex-report" className="min-w-0 space-y-5 text-gray-800">
+  return <article id="kardex-report" className="min-w-0 space-y-3 text-gray-800">
     <style>{`
-      #kardex-report { max-width: ${wide ? "1120px" : "800px"}; margin-inline: auto; }
-      #kardex-report .report-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: baseline; border-bottom: 2px solid #1f2937; padding-bottom: 14px; }
+      #kardex-report .report-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: baseline; border-bottom: 2px solid #1f2937; padding-bottom: 8px; }
       #kardex-report .report-kind { color: hsl(var(--primary)); font-size: 14px; font-weight: 600; }
       #kardex-report .report-header h1 { font-size: 20px; font-weight: 700; line-height: 1.25; }
-      #kardex-report .report-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 6px; font-size: 13px; }
+      #kardex-report .report-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 24px; font-size: 13px; }
       #kardex-report .report-meta > div { display: flex; gap: 6px; }
       #kardex-report dt { color: #4b5563; }
-      #kardex-report .report-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; font-size: 13px; }
-      #kardex-report .report-summary dd { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      #kardex-report .report-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; font-size: 13px; }
+      #kardex-report .report-summary > div { display: flex; align-items: baseline; gap: 6px; }
+      #kardex-report .report-summary dd { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
       #kardex-report table { width: 100%; border-collapse: collapse; }
-      #kardex-report th, #kardex-report td { padding: 7px 8px; font-size: 13px; text-align: left; vertical-align: top; white-space: nowrap; border-bottom: 1px solid #e5e7eb; }
+      #kardex-report th, #kardex-report td { padding: 4px 8px; font-size: 13px; text-align: left; vertical-align: top; white-space: nowrap; border-bottom: 1px solid #e5e7eb; }
       #kardex-report th:first-child, #kardex-report td:first-child { padding-left: 0; }
       #kardex-report th:last-child, #kardex-report td:last-child { padding-right: 0; }
       #kardex-report th { color: #4b5563; font-size: 12px; font-weight: 600; border-bottom-color: #6b7280; }
@@ -120,7 +120,7 @@ export default function KardexImprimir() {
       #kardex-report td.col-saldo { font-weight: 600; }
       #kardex-report .report-footer { font-size: 12px; color: #4b5563; }
       @media screen and (max-width: 639px) { #kardex-report .report-header { grid-template-columns: minmax(0, 1fr); } }
-      @page { size: A4 ${wide ? "landscape" : "portrait"}; margin: 14mm;
+      @page { size: A4 ${wide ? "landscape" : "portrait"}; margin: 12mm;
         @bottom-right { content: "Página " counter(page) " de " counter(pages); font-size: 8pt; color: #4b5563; }
       }
       @media print {
@@ -131,9 +131,9 @@ export default function KardexImprimir() {
         html, body, #root, #root > div, main { height: auto !important; min-height: 0 !important; overflow: visible !important; background: white !important; }
         main, main > div { max-width: none !important; padding: 0 !important; }
         #kardex-report { width: 100%; max-width: none; margin: 0; padding: 0; color: black; }
-        #kardex-report > * + * { margin-top: 5mm; }
+        #kardex-report > * + * { margin-top: 3mm; }
         #kardex-report .report-header, #kardex-report .report-summary { break-inside: avoid; }
-        #kardex-report .report-header { padding-bottom: 3mm; }
+        #kardex-report .report-header { padding-bottom: 2mm; }
         #kardex-report .report-kind { font-size: 10pt; }
         #kardex-report .report-header h1 { font-size: 14pt; }
         #kardex-report .report-meta, #kardex-report .report-summary { font-size: 9pt; }
@@ -142,13 +142,13 @@ export default function KardexImprimir() {
         #kardex-report table { display: table; }
         #kardex-report thead { display: table-header-group; }
         #kardex-report tr { break-inside: avoid; page-break-inside: avoid; }
-        #kardex-report th, #kardex-report td { padding: 1.3mm 1.5mm; font-size: 8.5pt; }
+        #kardex-report th, #kardex-report td { padding: .8mm 1.5mm; font-size: 8.5pt; }
         #kardex-report th { font-size: 8pt; }
         #kardex-report .report-footer { font-size: 8pt; break-inside: avoid; }
       }
     `}</style>
     <div className="no-print flex flex-wrap items-center gap-3">
-      <ButtonLink variant="ghost" to={`/kardex/${productoId}?${filters}`} className="mr-auto"><ArrowLeft size={16} aria-hidden="true" />Volver</ButtonLink>
+      <ButtonLink variant="ghost" to={`/kardex/${productoId}?${filters}`} className="-ml-4 mr-auto"><ArrowLeft size={16} aria-hidden="true" />Volver</ButtonLink>
       <ColumnPicker value={columns} onChange={value => { const next = new URLSearchParams(search); next.set("cols", value.join(",")); setSearch(next, { replace: true }); saveKardexColumns(value); }} />
       <Button disabled={!report || query.isFetching || !!query.error} onClick={() => window.print()}><Printer size={16} aria-hidden="true" />Imprimir / Guardar PDF</Button>
     </div>
