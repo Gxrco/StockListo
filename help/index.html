@@ -20,39 +20,60 @@
   CÓMO EDITAR ESTA PÁGINA
   Pregunta nueva: copia un bloque <details id="..."> completo y cambia el id, la pregunta y la respuesta.
     data-buscar agrega palabras con las que la gente podría buscarla.
-  Video nuevo: en la sección "Videos", pega el código de YouTube en data-youtube.
-    De https://youtu.be/AbC123xyz_0 el código es AbC123xyz_0. Mientras esté vacío dice "En preparación".
+  Video nuevo: copia un enlace con class="video" y cambia el código de YouTube en href y en data-youtube.
+    De https://youtu.be/AbC123xyz_0 el código es AbC123xyz_0. data-pasos es el id de la pregunta que lo explica.
+    Cada video está dos veces: en la portada (sección "videos") y dentro de su pregunta.
+  Tema nuevo: agrega su <section data-tema>, su enlace en "Temas" de la portada y en el menú lateral.
 -->
+<svg class="simbolos" width="0" height="0" aria-hidden="true">
+  <symbol id="i-layout-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+  <symbol id="i-arrow-down-to-line" viewBox="0 0 24 24"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></symbol>
+  <symbol id="i-arrow-up-from-line" viewBox="0 0 24 24"><path d="m18 9-6-6-6 6"/><path d="M12 3v14"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+  <symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+  <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+  <symbol id="i-chart-column" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-log-in" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></symbol>
+  <symbol id="i-panels-top-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+</svg>
 <a class="saltar" href="#contenido">Ir al contenido</a>
 
 <header class="portada">
   <div class="ancho">
     <div class="marca">
       <a href="#inicio" class="logo"><img src="icon.svg" alt="" width="36" height="36">StockListo <span>Ayuda</span></a>
-      <a class="abrir" href="https://stocklisto.io">Abrir StockListo</a>
+      <a class="abrir" href="https://stocklisto.io" target="_blank" rel="noopener">Abrir StockListo<svg class="icono" aria-hidden="true"><use href="#i-external-link"/></svg><span class="solo-lector"> (en otra pestaña)</span></a>
     </div>
     <h1 id="inicio">¿Qué necesitas hacer?</h1>
+    <div class="busqueda">
     <form id="buscador" role="search" hidden>
       <label for="q">Busca con tus palabras</label>
       <input id="q" type="search" autocomplete="off" placeholder="Por ejemplo: devolver un producto">
     </form>
-    <ul class="tareas">
+    <ul class="tareas" aria-label="Tareas sugeridas">
       <li><a href="#registrar-ingreso">Registrar lo que llegó</a></li>
       <li><a href="#hacer-despacho">Despachar productos</a></li>
       <li><a href="#devolver">Devolver algo despachado</a></li>
       <li><a href="#solicitud-devuelta">Corregir una solicitud</a></li>
       <li><a href="#ajustar">Corregir una cantidad</a></li>
     </ul>
+    </div>
   </div>
 </header>
 
 <div class="ancho cuerpo">
-  <nav aria-label="Temas" class="temas">
-    <h2>Temas</h2>
+  <nav aria-label="Temas" class="lateral">
     <ul>
-      <li><a href="#pantallas">Qué hace cada pantalla</a></li>
-      <li><a href="#videos">Videos</a></li>
       <li><a href="#empezar">Primeros pasos</a></li>
+      <li><a href="#pantallas">Qué hace cada pantalla</a></li>
       <li><a href="#ingreso">Ingreso</a></li>
       <li><a href="#despacho">Despacho y devoluciones</a></li>
       <li><a href="#solicitudes">Solicitudes</a></li>
@@ -65,36 +86,46 @@
 
   <main id="contenido" tabindex="-1">
     <p id="resultado" role="status"></p>
+    <a class="volver" href="#temas"><svg class="icono" aria-hidden="true"><use href="#i-arrow-left"/></svg>Todos los temas</a>
 
-    <section id="pantallas" data-fuera-de-busqueda>
-      <h2>Qué hace cada pantalla</h2>
-      <p>Los nombres son los mismos que ves en el menú. Si te falta alguna, <a href="#roles">depende de tu rol</a>.</p>
-      <dl class="pantallas">
-        <div><dt>Dashboard</dt><dd>El resumen del día: qué tiene poco stock y qué está por vencer.</dd></div>
-        <div><dt>Ingreso</dt><dd>Registras lo que llega, factura por factura.</dd></div>
-        <div><dt>Despacho</dt><dd>Eliges lo que sale y a dónde va.</dd></div>
-        <div><dt>Notas de despacho</dt><dd>El comprobante de cada salida. Aquí se imprime y se registran devoluciones.</dd></div>
-        <div><dt>Solicitudes</dt><dd>Lo que espera la aprobación de un administrador.</dd></div>
-        <div><dt>Alertas</dt><dd>Avisos de poco stock, vencimientos y solicitudes. <em>Solo administradores.</em></dd></div>
-        <div><dt>Inventario</dt><dd>Todos los productos, cuánto hay y en qué lotes.</dd></div>
-        <div><dt>Kardex</dt><dd>La historia de un producto: cada entrada y cada salida.</dd></div>
-        <div><dt>Reportes</dt><dd>Stock, movimientos, vencimientos y valor del inventario. <em>Solo administradores.</em></dd></div>
-        <div><dt>Usuarios</dt><dd>Quién puede entrar y qué puede hacer. <em>Solo administradores.</em></dd></div>
-        <div><dt>Configuración</dt><dd>Categorías, proveedores, alertas y qué necesita autorización. <em>Solo administradores.</em></dd></div>
-      </dl>
-    </section>
-
-    <section id="videos" data-fuera-de-busqueda>
-      <h2>Videos</h2>
+    <section id="videos" data-inicio>
+      <h2>Aprende en menos de un minuto</h2>
       <ul class="videos">
-        <li data-youtube="8drTYBsc-r8"><h3><a href="#registrar-ingreso">Registrar un ingreso</a></h3><p>De la factura al inventario.</p></li>
-        <li data-youtube="rVIdp6dChUk"><h3><a href="#hacer-despacho">Hacer un despacho</a></h3><p>Elegir productos, revisar el carrito y confirmar.</p></li>
-        <li data-youtube="u46VuSu2hLY"><h3><a href="#aprobar">Revisar solicitudes</a></h3><p>Aprobar, rechazar o devolver para corrección.</p></li>
-        <li data-youtube="5qQFuWl9T4k"><h3><a href="#ajustar">Corregir una cantidad</a></h3><p>Ajustar un lote y darlo de baja si venció.</p></li>
+        <li>
+          <a class="video" href="https://youtu.be/8drTYBsc-r8" data-youtube="8drTYBsc-r8" data-pasos="registrar-ingreso"><span class="solo-lector">Ver video: </span><b class="titulo">Registrar un ingreso</b><span class="duracion">45 segundos</span><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg></a>
+          <p>De la factura al inventario</p>
+        </li>
+        <li>
+          <a class="video" href="https://youtu.be/rVIdp6dChUk" data-youtube="rVIdp6dChUk" data-pasos="hacer-despacho"><span class="solo-lector">Ver video: </span><b class="titulo">Hacer un despacho</b><span class="duracion">26 segundos</span><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg></a>
+          <p>Elegir productos, revisar el carrito y confirmar</p>
+        </li>
+        <li>
+          <a class="video" href="https://youtu.be/u46VuSu2hLY" data-youtube="u46VuSu2hLY" data-pasos="aprobar"><span class="solo-lector">Ver video: </span><b class="titulo">Revisar solicitudes</b><span class="duracion">50 segundos</span><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg></a>
+          <p>Aprobar, rechazar o devolver para corrección</p>
+        </li>
+        <li>
+          <a class="video" href="https://youtu.be/5qQFuWl9T4k" data-youtube="5qQFuWl9T4k" data-pasos="ajustar"><span class="solo-lector">Ver video: </span><b class="titulo">Corregir una cantidad</b><span class="duracion">45 segundos</span><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg></a>
+          <p>Ajustar un lote y darlo de baja si venció</p>
+        </li>
       </ul>
     </section>
 
-    <section id="empezar">
+    <section id="temas" data-inicio>
+      <h2>Busca por tema</h2>
+      <ul class="temas">
+        <li><a href="#empezar"><svg class="icono" aria-hidden="true"><use href="#i-log-in"/></svg><span><b>Primeros pasos</b><span>Entrar, tu contraseña, tu rol y el teléfono</span></span></a></li>
+        <li><a href="#pantallas"><svg class="icono" aria-hidden="true"><use href="#i-panels-top-left"/></svg><span><b>Qué hace cada pantalla</b><span>El menú de StockListo, opción por opción</span></span></a></li>
+        <li><a href="#ingreso"><svg class="icono" aria-hidden="true"><use href="#i-arrow-down-to-line"/></svg><span><b>Ingreso</b><span>Registrar facturas, cajas y costos</span></span></a></li>
+        <li><a href="#despacho"><svg class="icono" aria-hidden="true"><use href="#i-arrow-up-from-line"/></svg><span><b>Despacho y devoluciones</b><span>El carrito, los lotes y las notas</span></span></a></li>
+        <li><a href="#solicitudes"><svg class="icono" aria-hidden="true"><use href="#i-clipboard-check"/></svg><span><b>Solicitudes</b><span>Aprobar, corregir y seguir lo pendiente</span></span></a></li>
+        <li><a href="#inventario"><svg class="icono" aria-hidden="true"><use href="#i-package"/></svg><span><b>Inventario y lotes</b><span>Conteos, ajustes, vencidos y stock mínimo</span></span></a></li>
+        <li><a href="#kardex"><svg class="icono" aria-hidden="true"><use href="#i-book-open"/></svg><span><b>Kardex y reportes</b><span>Quién movió qué, Excel y valor del inventario</span></span></a></li>
+        <li><a href="#alertas"><svg class="icono" aria-hidden="true"><use href="#i-bell"/></svg><span><b>Alertas</b><span>Cuándo avisan y cuándo se quitan</span></span></a></li>
+        <li><a href="#administrar"><svg class="icono" aria-hidden="true"><use href="#i-settings"/></svg><span><b>Administrar</b><span>Personas, autorizaciones y códigos</span></span></a></li>
+      </ul>
+    </section>
+
+    <section id="empezar" data-tema>
       <h2>Primeros pasos</h2>
 
       <details id="entrar" data-buscar="login iniciar sesion cuenta acceso">
@@ -135,11 +166,43 @@
       </details>
     </section>
 
-    <section id="ingreso">
+    <section id="pantallas" data-tema>
+      <h2>Qué hace cada pantalla</h2>
+      <p>Los nombres son los mismos que ves en el menú. Si te falta alguna, <a href="#roles">depende de tu rol</a>.</p>
+      <h3>Inicio</h3>
+      <dl class="pantallas">
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-layout-dashboard"/></svg>Dashboard</dt><dd>El resumen del día: qué tiene poco stock y qué está por vencer.</dd></div>
+      </dl>
+      <h3>Operaciones</h3>
+      <dl class="pantallas">
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-arrow-down-to-line"/></svg><a href="#ingreso">Ingreso</a></dt><dd>Registras lo que llega, factura por factura.</dd></div>
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-arrow-up-from-line"/></svg><a href="#despacho">Despacho</a></dt><dd>Eliges lo que sale y a dónde va.</dd></div>
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-file-text"/></svg><a href="#imprimir-nota">Notas de despacho</a></dt><dd>El comprobante de cada salida. Aquí se imprime y se registran devoluciones.</dd></div>
+      </dl>
+      <h3>Seguimiento</h3>
+      <dl class="pantallas">
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-clipboard-check"/></svg><a href="#solicitudes">Solicitudes</a></dt><dd>Lo que espera la aprobación de un administrador.</dd></div>
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-bell"/></svg><a href="#alertas">Alertas</a></dt><dd>Avisos de poco stock, vencimientos y solicitudes. <em>Solo administradores</em></dd></div>
+      </dl>
+      <h3>Consultas</h3>
+      <dl class="pantallas">
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-package"/></svg><a href="#inventario">Inventario</a></dt><dd>Todos los productos, cuánto hay y en qué lotes.</dd></div>
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-book-open"/></svg><a href="#kardex">Kardex</a></dt><dd>La historia de un producto: cada entrada y cada salida.</dd></div>
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-chart-column"/></svg><a href="#valor">Reportes</a></dt><dd>Stock, movimientos, vencimientos y valor del inventario. <em>Solo administradores</em></dd></div>
+      </dl>
+      <h3>Administración</h3>
+      <dl class="pantallas">
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-users"/></svg><a href="#crear-usuario">Usuarios</a></dt><dd>Quién puede entrar y qué puede hacer. <em>Solo administradores</em></dd></div>
+        <div><dt><svg class="icono" aria-hidden="true"><use href="#i-settings"/></svg><a href="#autorizaciones">Configuración</a></dt><dd>Categorías, proveedores, alertas y qué necesita autorización. <em>Solo administradores</em></dd></div>
+      </dl>
+    </section>
+
+    <section id="ingreso" data-tema>
       <h2>Ingreso</h2>
 
       <details id="registrar-ingreso" data-buscar="entrada compra factura recibir mercaderia agregar stock llego">
-        <summary>¿Cómo registro lo que llegó?</summary>
+        <summary>¿Cómo registro lo que llegó? <span class="marca-video">Video</span></summary>
+        <a class="video en-linea" href="https://youtu.be/8drTYBsc-r8" data-youtube="8drTYBsc-r8" data-pasos="registrar-ingreso"><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg><span class="solo-lector">Ver video: </span><b class="titulo">Registrar un ingreso</b><span class="duracion">45 segundos</span></a>
         <ol>
           <li>Entra a <b>Ingreso</b> y toca <b>Nuevo ingreso</b>.</li>
           <li>Llena los datos de la factura: proveedor, número y fecha.</li>
@@ -188,11 +251,12 @@
       </details>
     </section>
 
-    <section id="despacho">
+    <section id="despacho" data-tema>
       <h2>Despacho y devoluciones</h2>
 
       <details id="hacer-despacho" data-buscar="salida entregar sacar carrito enviar">
-        <summary>¿Cómo despacho productos?</summary>
+        <summary>¿Cómo despacho productos? <span class="marca-video">Video</span></summary>
+        <a class="video en-linea" href="https://youtu.be/rVIdp6dChUk" data-youtube="rVIdp6dChUk" data-pasos="hacer-despacho"><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg><span class="solo-lector">Ver video: </span><b class="titulo">Hacer un despacho</b><span class="duracion">26 segundos</span></a>
         <ol>
           <li>Entra a <b>Despacho</b> y busca el producto.</li>
           <li>En la tabla, pulsa <b>+</b> junto al producto. En la vista de tarjetas, toca la tarjeta.</li>
@@ -242,7 +306,7 @@
       </details>
     </section>
 
-    <section id="solicitudes">
+    <section id="solicitudes" data-tema>
       <h2>Solicitudes</h2>
 
       <details id="que-es-solicitud" data-buscar="autorizacion permiso aprobar esperar pendiente">
@@ -279,7 +343,8 @@
       </details>
 
       <details id="aprobar" data-buscar="autorizar rechazar administrador revisar">
-        <summary>¿Cómo apruebo o rechazo una solicitud?</summary>
+        <summary>¿Cómo apruebo o rechazo una solicitud? <span class="marca-video">Video</span></summary>
+        <a class="video en-linea" href="https://youtu.be/u46VuSu2hLY" data-youtube="u46VuSu2hLY" data-pasos="aprobar"><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg><span class="solo-lector">Ver video: </span><b class="titulo">Revisar solicitudes</b><span class="duracion">50 segundos</span></a>
         <p>Solo los administradores pueden hacerlo.</p>
         <ol>
           <li>Entra a <b>Solicitudes</b> y toca <b>Revisar</b>.</li>
@@ -291,7 +356,7 @@
       </details>
     </section>
 
-    <section id="inventario">
+    <section id="inventario" data-tema>
       <h2>Inventario y lotes</h2>
 
       <details id="lote" data-buscar="que es lote significado">
@@ -301,7 +366,8 @@
       </details>
 
       <details id="ajustar" data-buscar="conteo fisico no cuadra daño perdida diferencia ajuste">
-        <summary>El conteo físico no coincide</summary>
+        <summary>El conteo físico no coincide <span class="marca-video">Video</span></summary>
+        <a class="video en-linea" href="https://youtu.be/5qQFuWl9T4k" data-youtube="5qQFuWl9T4k" data-pasos="ajustar"><svg class="icono" aria-hidden="true"><use href="#i-play"/></svg><span class="solo-lector">Ver video: </span><b class="titulo">Corregir una cantidad</b><span class="duracion">45 segundos</span></a>
         <ol>
           <li>En <b>Inventario</b>, abre el menú del producto y elige <b>Ver lotes</b>.</li>
           <li>En el lote que no cuadra, elige <b>Ajustar</b>.</li>
@@ -330,7 +396,7 @@
       </details>
     </section>
 
-    <section id="kardex">
+    <section id="kardex" data-tema>
       <h2>Kardex y reportes</h2>
 
       <details id="que-es-kardex" data-buscar="historial movimientos quien saco historia">
@@ -351,7 +417,7 @@
       </details>
     </section>
 
-    <section id="alertas">
+    <section id="alertas" data-tema>
       <h2>Alertas</h2>
 
       <details id="alerta-sigue" data-buscar="leida no desaparece resolver quitar">
@@ -366,7 +432,7 @@
       </details>
     </section>
 
-    <section id="administrar">
+    <section id="administrar" data-tema>
       <h2>Administrar</h2>
       <p>Solo para administradores.</p>
 
@@ -394,7 +460,7 @@
       </details>
     </section>
 
-    <section class="contacto" id="contacto" data-fuera-de-busqueda>
+    <section class="contacto" id="contacto">
       <h2>¿No encontraste la respuesta?</h2>
       <p>Pregúntale a un administrador de StockListo en tu empresa. Cuéntale en qué pantalla estabas y qué mensaje apareció.</p>
       <p>Nunca compartas tu contraseña, ni siquiera para pedir ayuda.</p>
@@ -402,6 +468,12 @@
   </main>
 </div>
 
-<footer class="pie"><div class="ancho"><a href="https://stocklisto.io">Abrir StockListo</a><a href="#inicio">Volver arriba</a></div></footer>
+<footer class="pie"><div class="ancho"><a href="https://stocklisto.io">Abrir StockListo</a><a href="#inicio">Inicio de la ayuda</a></div></footer>
+
+<dialog id="reproductor" aria-labelledby="video-titulo">
+  <div class="barra"><h2 id="video-titulo"></h2><button type="button" id="cerrar"><svg class="icono" aria-hidden="true"><use href="#i-x"/></svg>Cerrar</button></div>
+  <div class="marco"></div>
+  <p class="opciones"><a id="video-pasos" href="#videos">Leer los pasos</a><a id="video-youtube" href="https://www.youtube.com/@Stocklisto">Ver en YouTube</a></p>
+</dialog>
 </body>
 </html>

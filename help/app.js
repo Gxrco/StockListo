@@ -1,4 +1,4 @@
-// La página funciona sin este archivo: aquí solo se agregan el buscador y los videos.
+// La página funciona sin este archivo: aquí se agregan el buscador, las vistas por tema y el reproductor.
 const plain = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const IGNORED = new Set("a al como con cual de del el en es la las lo los me mi mis no o para por que se si su un una y yo".split(" "));
 
@@ -23,64 +23,120 @@ function search() {
     node.hidden = !match;
     if (active && match) found++;
   }
-  for (const section of sections) {
-    section.hidden = active && section.id !== "contacto"
-      && ("fueraDeBusqueda" in section.dataset || !section.querySelector("details:not([hidden])"));
-  }
+  if (active) {
+    document.documentElement.dataset.vista = `${topic ? "tema" : "inicio"} busqueda`;
+    for (const section of sections) {
+      section.hidden = section.id !== "contacto" && !section.querySelector("details:not([hidden])");
+    }
+  } else show();
   status.textContent = !active ? "" : found === 0 ? "No hay respuestas con esas palabras. Prueba con otra, por ejemplo «lote» o «carrito»."
     : found === 1 ? "1 respuesta" : `${found} respuestas`;
 }
 
+/** Home shows videos and topics; a topic shows only its questions. Without this script the page is one long list. */
+const home = { scroll: 0 };
+let topic = null;
+
+function show() {
+  document.documentElement.dataset.vista = topic ? "tema" : "inicio";
+  for (const section of sections) {
+    if (section.id !== "contacto") section.hidden = topic ? section !== topic : !("inicio" in section.dataset);
+  }
+  for (const link of document.querySelectorAll(".lateral a")) {
+    if (topic && link.hash === `#${topic.id}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  document.title = topic ? `${topic.querySelector("h2").textContent} · Ayuda de StockListo` : "Ayuda de StockListo";
+}
+
+function route({ focus = true } = {}) {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (id === "contenido") return;
+  const target = document.getElementById(id);
+  if (!topic) home.scroll = lastScroll;
+  if (input.value) { input.value = ""; search(); }
+  topic = target?.closest("[data-tema]") ?? null;
+  show();
+  if (!target) scrollTo(0, home.scroll);
+  else if (id === "inicio" || target === topic) scrollTo(0, 0);
+  else {
+    if (target.matches("details")) target.open = true;
+    target.scrollIntoView({ block: "start" });
+  }
+  if (focus && target) (target.querySelector("summary, h2") ?? target).focus({ preventScroll: true });
+}
+
 form.hidden = false;
+for (const title of document.querySelectorAll("main h2, h1")) title.tabIndex = -1;
 input.addEventListener("input", search);
+
+// Touching the empty search box offers the usual tasks; typing replaces them with results.
+const box = document.querySelector(".busqueda");
+const tasks = [...box.querySelectorAll(".tareas a")];
+const offerTasks = open => box.classList.toggle("abierta", open && !input.value);
+input.addEventListener("focus", () => offerTasks(true));
+input.addEventListener("click", () => offerTasks(true));
+input.addEventListener("input", () => offerTasks(true));
+box.addEventListener("focusout", event => { if (!box.contains(event.relatedTarget)) offerTasks(false); });
+// Safari does not focus a clicked link, so the list would close before the click arrives.
+box.querySelector(".tareas").addEventListener("mousedown", event => event.preventDefault());
+box.querySelector(".tareas").addEventListener("click", () => offerTasks(false));
+box.addEventListener("keydown", event => {
+  if (!box.classList.contains("abierta")) return;
+  if (event.key === "Escape") { input.focus(); offerTasks(false); }
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  const next = tasks.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : -1);
+  if (next < 0) input.focus(); else tasks[Math.min(next, tasks.length - 1)].focus();
+});
+
 form.addEventListener("submit", event => {
   event.preventDefault();
   if (input.value.trim()) status.scrollIntoView({ block: "start" });
 });
 
-/** Links open their question and end the search, which could be hiding it. */
-function openTarget() {
-  const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
-  if (!target) return;
-  if (input.value) { input.value = ""; search(); }
-  if (target.matches("details")) target.open = true;
-  target.scrollIntoView({ block: "start" });
-}
-addEventListener("hashchange", openTarget);
+// The browser moves the page before "hashchange", so the place to come back to is kept while scrolling.
+let lastScroll = 0;
+history.scrollRestoration = "manual";
 document.addEventListener("click", event => {
+  lastScroll = scrollY;
   const link = event.target.closest?.('a[href^="#"]');
-  if (link && link.hash === location.hash) openTarget();
+  if (link && link.hash === location.hash) route();
+}, true);
+addEventListener("hashchange", () => route());
+route({ focus: false });
+
+// Opening a question puts its link in the address bar, ready to share.
+document.querySelector("main").addEventListener("click", event => {
+  const question = event.target.closest("summary")?.parentElement;
+  if (question && !question.open && !input.value) history.replaceState(null, "", `#${question.id}`);
 });
-if (location.hash) openTarget();
 
 // Nothing is requested from YouTube until someone asks for the video.
-for (const item of document.querySelectorAll(".videos li")) {
-  const id = item.dataset.youtube.trim();
-  const title = item.querySelector("h3").textContent;
-  const frame = document.createElement(id ? "button" : "div");
-  frame.className = "marco";
-  frame.textContent = id ? "Ver video" : "En preparación";
-  if (id) {
-    const direct = document.createElement("a");
-    direct.href = `https://youtu.be/${encodeURIComponent(id)}`;
-    direct.textContent = "Ver en YouTube";
-    direct.setAttribute("aria-label", `Ver en YouTube: ${title}`);
-    item.append(direct);
-    frame.type = "button";
-    frame.setAttribute("aria-label", `Ver video: ${title}`);
-    frame.addEventListener("click", () => {
-      const player = document.createElement("iframe");
-      player.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`;
-      player.title = title;
-      player.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
-      player.allowFullscreen = true;
-      player.referrerPolicy = "strict-origin-when-cross-origin";
-      const holder = document.createElement("div");
-      holder.className = "marco";
-      holder.append(player);
-      frame.replaceWith(holder);
-      player.focus();
-    });
-  }
-  item.prepend(frame);
+const player = document.getElementById("reproductor");
+const frame = player.querySelector(".marco");
+const steps = document.getElementById("video-pasos");
+for (const link of document.querySelectorAll("a[data-youtube]")) {
+  link.setAttribute("aria-haspopup", "dialog");
+  link.addEventListener("click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    const title = link.querySelector(".titulo").textContent;
+    document.getElementById("video-titulo").textContent = title;
+    document.getElementById("video-youtube").href = link.href;
+    steps.hash = link.dataset.pasos;
+    steps.hidden = link.classList.contains("en-linea");
+    const video = document.createElement("iframe");
+    video.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(link.dataset.youtube)}?autoplay=1&rel=0`;
+    video.title = title;
+    video.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    video.allowFullscreen = true;
+    video.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.replaceChildren(video);
+    player.showModal();
+  });
 }
+player.addEventListener("close", () => frame.replaceChildren());
+player.addEventListener("click", event => {
+  if (event.target === player || event.target.closest("#cerrar, .opciones a")) player.close();
+});
