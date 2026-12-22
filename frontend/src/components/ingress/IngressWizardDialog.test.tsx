@@ -51,7 +51,7 @@ async function addLine(cost: string) {
 }
 const inlineProduct = async () => {
   fireEvent.change(screen.getByLabelText("Código"), {target:{value:"N"}});
-  fireEvent.change(screen.getByLabelText("Nombre"), {target:{value:"Nuevo"}});
+  fireEvent.change(screen.getByLabelText("Nombre del producto"), {target:{value:"Nuevo"}});
   fireEvent.change(await screen.findByLabelText("Categoría"), {target:{value:"cat-1"}});
 };
 beforeEach(() => {

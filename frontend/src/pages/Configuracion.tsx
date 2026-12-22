@@ -1,3 +1,4 @@
+import { MAX_PREFIX, normalizePrefix, prefixProblem, suggestPrefix } from "@/lib/productCode";
 import { useDialogPresence } from "@/lib/useDialogPresence";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
@@ -263,6 +264,7 @@ interface Categoria {
   id: string;
   nombre: string;
   descripcion: string | null;
+  prefijoCodigo: string | null;
 }
 
 function CategoriasSection() {
@@ -271,31 +273,41 @@ function CategoriasSection() {
   const [addOpen, setAddOpen] = useState(false);
   const [addNombre, setAddNombre] = useState("");
   const [addDesc, setAddDesc] = useState("");
+  /** null: still following the prefix suggested from the name. */
+  const [addPrefijo, setAddPrefijo] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [editNombre, setEditNombre] = useState("");
   const [editDesc, setEditDesc] = useState("");
+  const [editPrefijo, setEditPrefijo] = useState("");
 
   const { data, isLoading } = useQuery({
     queryKey: ["categories"],
     queryFn: () => api.get<{ data: Categoria[] }>("/categories"),
   });
   const categorias = data?.data ?? [];
+  const prefixesExcept = (id?: string) => new Map(categorias.flatMap(cat => cat.prefijoCodigo && cat.id !== id ? [[cat.prefijoCodigo.toUpperCase(), cat.nombre] as const] : []));
+  const usedPrefixes = prefixesExcept();
+  const prefijo = addPrefijo ?? suggestPrefix(addNombre, usedPrefixes);
+  const newPrefix = normalizePrefix(prefijo);
+  const addProblem = prefixProblem(prefijo, usedPrefixes);
+  const editProblem = editId ? prefixProblem(editPrefijo, prefixesExcept(editId)) : null;
 
   const createMut = useMutation({
-    mutationFn: (body: { nombre: string; descripcion?: string }) =>
+    mutationFn: (body: { nombre: string; descripcion?: string; prefijoCodigo: string }) =>
       api.post("/categories", body),
-    onSuccess: () => {
+    onSuccess: (_, body) => {
       qc.invalidateQueries({ queryKey: ["categories"] });
       setAddOpen(false);
       setAddNombre("");
       setAddDesc("");
-      toast.success("Categoría creada");
+      setAddPrefijo(null);
+      toast.success(`Categoría creada. Su primer código será ${body.prefijoCodigo}001`);
     },
     onError: (e: any) => toast.error(e?.problem?.detail ?? "Error al crear"),
   });
 
   const updateMut = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { nombre?: string; descripcion?: string } }) =>
+    mutationFn: ({ id, body }: { id: string; body: { nombre?: string; descripcion?: string; prefijoCodigo?: string } }) =>
       api.patch(`/categories/${id}`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["categories"] });
@@ -319,6 +331,7 @@ function CategoriasSection() {
     setEditId(cat.id);
     setEditNombre(cat.nombre);
     setEditDesc(cat.descripcion ?? "");
+    setEditPrefijo(cat.prefijoCodigo ?? "");
     setAddOpen(false);
   }
 
@@ -327,23 +340,25 @@ function CategoriasSection() {
   }
 
   function saveEdit() {
-    if (!editId || !editNombre.trim()) return;
+    if (!editId || !editNombre.trim() || editProblem) return;
+    const next = normalizePrefix(editPrefijo);
+    const changed = next !== normalizePrefix(categorias.find(cat => cat.id === editId)?.prefijoCodigo ?? "");
     updateMut.mutate({
       id: editId,
-      body: { nombre: editNombre.trim(), descripcion: editDesc.trim() || undefined },
+      body: { nombre: editNombre.trim(), descripcion: editDesc.trim() || undefined, prefijoCodigo: changed && next ? next : undefined },
     });
   }
 
   function saveAdd() {
-    if (!addNombre.trim()) return;
-    createMut.mutate({ nombre: addNombre.trim(), descripcion: addDesc.trim() || undefined });
+    if (!addNombre.trim() || !newPrefix || addProblem) return;
+    createMut.mutate({ nombre: addNombre.trim(), descripcion: addDesc.trim() || undefined, prefijoCodigo: newPrefix });
   }
 
   const confirmation = useDialogPresence(confirming, item => item.id);
   return (
     <Section
       title="Categorías"
-      description="Organiza tus productos por categorías. Se requiere al menos una al registrar un producto"
+      description="Organiza tus productos. Cada categoría tiene un prefijo con el que se propone el código de sus productos"
       action={
         <Button variant="outline" size="sm" onClick={() => { setAddOpen(true); setEditId(null); }}>
           <Plus size={13} />
@@ -366,6 +381,14 @@ function CategoriasSection() {
               className="w-44"
             />
             <Input
+              required label="Prefijo de código"
+              value={prefijo}
+              maxLength={MAX_PREFIX}
+              onChange={(e) => setAddPrefijo(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && saveAdd()}
+              className="w-36 uppercase"
+            />
+            <Input
               label="Descripción"
               value={addDesc}
               onChange={(e) => setAddDesc(e.target.value)}
@@ -377,7 +400,7 @@ function CategoriasSection() {
               variant="primary"
               onClick={saveAdd}
               loading={createMut.isPending}
-              disabled={!addNombre.trim()}
+              disabled={!addNombre.trim() || !newPrefix || !!addProblem}
             >
               Guardar
             </Button>
@@ -385,6 +408,11 @@ function CategoriasSection() {
               Cancelar
             </Button>
           </div>
+          <p role="status" className={`mt-3 text-sm ${addProblem ? "text-[hsl(var(--error))]" : "text-gray-600"}`}>
+            {addProblem ? <>Prefijo {newPrefix}: {addProblem}</>
+              : newPrefix ? <>Sus productos llevarán los códigos <strong className="font-medium text-gray-800">{newPrefix}001, {newPrefix}002, {newPrefix}003…</strong> El que sigue se propone solo al crear un producto.</>
+              : "Escribe el nombre y se sugiere el prefijo con el que empezarán los códigos de sus productos."}
+          </p>
         </div>
       )}
 
@@ -406,6 +434,12 @@ function CategoriasSection() {
                   className="w-44"
                 />
                 <Input
+                  label="Prefijo de código" value={editPrefijo} maxLength={MAX_PREFIX}
+                  onChange={(e) => setEditPrefijo(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveEdit()}
+                  className="w-36 uppercase"
+                />
+                <Input
                   label="Descripción" value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && saveEdit()}
@@ -415,7 +449,7 @@ function CategoriasSection() {
                 <button
                   aria-label="Guardar cambios"
                   onClick={saveEdit}
-                  disabled={updateMut.isPending}
+                  disabled={updateMut.isPending || !!editProblem}
                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 grid h-9 w-9 shrink-0 place-items-center rounded-btn bg-[hsl(var(--primary))] text-white hover:bg-[hsl(var(--primary)/0.9)] disabled:opacity-50"
                 >
                   <Check size={14} />
@@ -426,6 +460,9 @@ function CategoriasSection() {
                 >
                   <X size={14} />
                 </button>
+                <p role="status" className={`basis-full text-sm ${editProblem ? "text-[hsl(var(--error))]" : "text-gray-600"}`}>
+                  {editProblem ? <>Prefijo {normalizePrefix(editPrefijo)}: {editProblem}</> : "Cambiar el prefijo solo afecta a los próximos productos; los códigos actuales no cambian."}
+                </p>
               </div>
             ) : (
               <div key={cat.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-gray-50 group">
@@ -435,6 +472,7 @@ function CategoriasSection() {
                     <p className="text-xs text-gray-500 truncate">{cat.descripcion}</p>
                   )}
                 </div>
+                <p className="shrink-0 text-xs text-gray-600">{cat.prefijoCodigo ? <>Prefijo <span className="font-medium text-gray-800">{cat.prefijoCodigo}</span></> : "Sin prefijo"}</p>
                 <div className="flex items-center gap-1 opacity-100">
                   <button
                     aria-label={`Editar categoría ${cat.nombre}`}

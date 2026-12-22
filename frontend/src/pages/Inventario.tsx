@@ -14,13 +14,14 @@ import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { Search, Plus, Pencil, PackageMinus, PackagePlus, ArrowDownToLine } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "@/lib/api";
 import { currency } from "@/lib/formatters";
 import { toast } from "@/components/ui/Toast";
 import { Modal, ModalHeader, ModalBody, ModalFooter, ModalTitle, ModalDescription } from "@/components/ui/Modal";
+import { HelpToggle } from "@/components/ui/HelpToggle";
+import { NewProductFields, productSchema, useNewProduct, type ProductForm } from "@/components/products/NewProductFields";
 import { IngressWizardDialog } from "@/components/ingress/IngressWizardDialog";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useUrlFilters } from "@/lib/useUrlFilters";
@@ -33,15 +34,6 @@ const STATUS_OPTIONS = [
     { value: "low", label: "Bajo stock" },
     { value: "out", label: "Sin stock" },
 ];
-const productSchema = z.object({
-    codigo: z.string().min(1, "Requerido").max(60),
-    nombre: z.string().min(1, "Requerido").max(200),
-    idCategoria: z.string().uuid("Selecciona una categoría"),
-    unidadBase: z.string().min(1),
-    stockMinimo: z.number().int().min(0),
-    descripcion: z.string().optional(),
-});
-type ProductForm = z.infer<typeof productSchema>;
 export default function Inventario() {
     const rol = useAuthStore(state => state.user?.rol);
     const canWrite = rol === "ADMIN" || rol === "OPERATOR";
@@ -103,24 +95,16 @@ export default function Inventario() {
     }, [linkedProduct, update]);
     const categories: any[] = catData?.data ?? [];
     const meta = data?.meta;
-    const createForm = useForm<ProductForm>({
-        resolver: zodResolver(productSchema),
-        defaultValues: { unidadBase: "unidad", stockMinimo: 0 },
-    });
     const editForm = useForm<ProductForm>({
         resolver: zodResolver(productSchema),
         defaultValues: { unidadBase: "unidad", stockMinimo: 0 },
     });
-    const createMut = useMutation({
-        mutationFn: (d: ProductForm) => api.post("/products", d),
-        onSuccess: () => {
-            qc.invalidateQueries({ queryKey: ["products"] });
-            toast.success("Producto creado");
-            setShowCreate(false);
-            createForm.reset();
-        },
-        onError: (e) => toast.error(e instanceof ApiError ? e.problem.detail : "No se pudo crear el producto"),
-    });
+    const [guided, setGuided] = useState(false);
+    const create = useNewProduct(() => { toast.success("Producto creado"); closeCreate(); }, message => toast.error(message));
+    function closeCreate() {
+        setShowCreate(false);
+        create.reset();
+    }
     const editMut = useMutation({
         mutationFn: ({ id, data }: {
             id: string;
@@ -209,32 +193,19 @@ export default function Inventario() {
       </div>
 
       {/* Create modal */}
-      <Modal open={showCreate} onClose={() => { setShowCreate(false); createForm.reset(); }} onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))}>
+      <Modal open={showCreate} onClose={closeCreate} onSubmit={create.submit}>
         <ModalHeader>
           <ModalTitle>Nuevo producto</ModalTitle>
           <ModalDescription>Define las características del producto</ModalDescription>
         </ModalHeader>
         <ModalBody>
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input required label="Código" error={createForm.formState.errors.codigo?.message} {...createForm.register("codigo")} placeholder="ej. PROD-001" />
-                <Select required label="Unidad base" error={createForm.formState.errors.unidadBase?.message} {...createForm.register("unidadBase")} options={unidadOptions}/>
-              </div>
-              <Input required label="Nombre del producto" error={createForm.formState.errors.nombre?.message} {...createForm.register("nombre")} placeholder="ej. Agua pura 500ml" />
-              <Select required label="Categoría" error={createForm.formState.errors.idCategoria?.message} {...createForm.register("idCategoria")} placeholder="Selecciona una categoría" options={categories.map(c => ({ value: c.id, label: c.nombre }))}/>
-              <Controller name="stockMinimo" control={createForm.control} render={({ field }) => <NumberField required label="Stock mínimo (alerta)" hint="Con 0 no se generan alertas de stock." min={0} error={createForm.formState.errors.stockMinimo?.message} name={field.name} ref={field.ref} onBlur={field.onBlur} value={field.value} onValueChange={field.onChange} />} />
-              <Textarea label="Descripción" {...createForm.register("descripcion")} rows={2} placeholder="Notas adicionales..." />
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="outline" type="button" onClick={() => { setShowCreate(false); createForm.reset(); }}>
-              Cancelar
-            </Button>
-            <Button variant="primary" loading={createMut.isPending} type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? "Creando..." : "Crear producto"}
-            </Button>
-          </ModalFooter>
-
+          <div className={`flex justify-end ${guided ? "" : "mb-4"}`}><HelpToggle guided={guided} onChange={setGuided} /></div>
+          <NewProductFields form={create.form} guided={guided} />
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="outline" type="button" onClick={closeCreate}>Cancelar</Button>
+          <Button variant="primary" type="submit" loading={create.pending}>{create.pending ? "Creando..." : "Crear producto"}</Button>
+        </ModalFooter>
       </Modal>
 
       {/* Edit modal */}

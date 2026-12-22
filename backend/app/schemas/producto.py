@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import CamelModel
 
@@ -17,6 +17,11 @@ class ProductoCreate(CamelModel):
     unidad_base: str = "unidad"
     stock_minimo: int = Field(default=0, ge=0)
     id_categoria: uuid.UUID
+
+    @field_validator("codigo", mode="before")
+    @classmethod
+    def strip_codigo(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class ProductoUpdate(CamelModel):
