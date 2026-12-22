@@ -9,7 +9,7 @@
 # than the whole directory, precisely so /app/node_modules is never shadowed.
 
 # ── deps ──────────────────────────────────────────────────────────────────────
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 
 WORKDIR /app
 
