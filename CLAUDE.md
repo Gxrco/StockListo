@@ -132,7 +132,7 @@ dcl exec api alembic downgrade -1
 
 Chain: `0001` → `0002` → `0003` (update_admin_email) → `0004_auth_alerts` →
 `0005_system_config` → `0006_alert_resolution` → `0007_alert_lots` → `0008_despachos` →
-`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria` → `0013_despacho_cierre`. Filenames and revision ids agree. Next free number is `0014`. `alembic/env.py` honours
+`0009_devoluciones` → `0010_solicitudes` → `0011_autoaprobacion` → `0012_zona_horaria` → `0013_despacho_cierre` → `0014_prefijo_codigo`. Filenames and revision ids agree. Next free number is `0015`. `alembic/env.py` honours
 an override URL (`ALEMBIC_DATABASE_URL` / a programmatically set `sqlalchemy.url`) so the
 test harness can migrate the test database; the `migrate` service and CLI still use
 `settings.DATABASE_URL`.
@@ -677,6 +677,17 @@ button with icon), and a row with nothing left to do shows a chip instead of a d
 pills. Up to five columns print A4 portrait, more print landscape. On screen it sits in one full-width card that disappears on paper.
 `referencia` is made readable when read (`kardex_repo._with_readable_reference`): "Nota #n" for dispatches
 and returns, the reason for adjustments, the invoice for ingress; the stored value never changes.
+
+**Product codes are proposed by the category.** `categorias.prefijo_codigo` ("INM", backfilled by `0014`
+from existing codes) starts its codes; `GET /products/next-code?categoryId=` returns the one after the
+highest number of that prefix over all products (inactive included, padding kept, gaps never reused, `001`
+when none) and the latest five. `GET /products/check-code` and the create conflict ignore case and spaces;
+`GET /products/similar?nombre=` finds close names (pg_trgm). All three are ADMIN + OPERATOR. The one
+create form is `components/products/NewProductFields` (`useNewProduct`), used by Inventario and the ingress
+dialog: it follows the suggestion until the user edits the code, and asks again after a 409. New categories
+require a prefix in Configuración (suggested from the name by `lib/productCode.ts`, unique, never ending
+in a digit; the API keeps it optional); changing it affects only future codes. `<FieldGroup>` and
+`<HelpToggle>` are the shared quick / "Ayuda" layouts.
 
 **Products already in the cart** look the same in Tabla and Tarjetas (`CartMark` in `Despacho.tsx`): a
 grey plus that takes colour on hover, a filled check with the units once added, and a tinted row
