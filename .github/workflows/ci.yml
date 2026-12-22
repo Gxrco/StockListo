@@ -2,6 +2,12 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Components to deploy
+        type: choice
+        default: all
+        options: [all, help, app]
   pull_request:
     branches: [main]
   push:
@@ -11,7 +17,88 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changes and validate help
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.scope.outputs.app }}
+      workflow: ${{ steps.scope.outputs.workflow }}
+      help: ${{ steps.scope.outputs.help }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        name: Select components
+        env:
+          BEFORE: ${{ github.event.before }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          workflow=false
+          app=true
+          help=true
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            case "$TARGET" in
+              app) help=false ;;
+              help) app=false ;;
+            esac
+          else
+            # The first parent of GitHub's PR merge commit is the tested base.
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              BEFORE=$(git rev-parse HEAD^1)
+            fi
+            # Unknown base (e.g. a force-push): validate both components.
+            if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              git diff --no-renames --name-only -z "$BEFORE" HEAD > "$RUNNER_TEMP/paths"
+              app=false
+              help=false
+              while IFS= read -r -d '' path; do
+                case "$path" in
+                  help/*) help=true ;;
+                  .github/workflows/ci.yml) workflow=true ;;
+                  *) app=true ;;
+                esac
+              done < "$RUNNER_TEMP/paths"
+            fi
+          fi
+          echo "workflow=$workflow" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "help=$help" >> "$GITHUB_OUTPUT"
+      - name: Check static site
+        if: steps.scope.outputs.help == 'true' || steps.scope.outputs.workflow == 'true'
+        run: |
+          set -euo pipefail
+          test -d help && test ! -L help
+          test -z "$(find help -type l -print -quit)"
+          for asset in index.html styles.css app.js icon.svg apple-touch-icon.png; do
+            test -s "help/$asset"
+          done
+          node --check help/app.js
+          python3 - <<'PYTHON'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import re
+          class Page(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  for key, value in attrs:
+                      if key == "id":
+                          assert value not in ids, value
+                          ids.add(value)
+                      elif key == "href" and value.startswith("#"):
+                          links.add(value[1:])
+                      elif key == "data-youtube" and value:
+                          assert re.fullmatch(r"[A-Za-z0-9_-]{11}", value), value
+          ids, links = set(), set()
+          Page().feed(Path("help/index.html").read_text())
+          assert ids and links <= ids, links - ids
+          PYTHON
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.workflow == 'true'
     name: Backend — lint, typecheck, tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,6 +149,8 @@ jobs:
           BOOTSTRAP_ADMIN_PASSWORD: Test1234!
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.workflow == 'true'
     name: Frontend — build, lint, tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -82,20 +171,27 @@ jobs:
 
   deploy:
     name: Deploy to production
-    needs: [backend, frontend]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [changes, backend, frontend]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.changes.result == 'success' &&
+      (needs.changes.outputs.app == 'true' || needs.changes.outputs.help == 'true') &&
+      ((needs.changes.outputs.app == 'false' && needs.changes.outputs.workflow == 'false') ||
+       (needs.backend.result == 'success' && needs.frontend.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: {}
     environment:
       name: production
-      url: https://stocklisto.io
+      url: ${{ needs.changes.outputs.app == 'true' && 'https://stocklisto.io' || 'https://help.stocklisto.io' }}
     concurrency:
       group: stocklisto-production
       cancel-in-progress: false
     steps:
       - name: Deploy approved commit
         env:
+          DEPLOY_APP: ${{ needs.changes.outputs.app }}
+          DEPLOY_HELP: ${{ needs.changes.outputs.help }}
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -107,8 +203,18 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
           printf '%s\n' "$KNOWN_HOSTS" > "$dir/hosts"
           unset DEPLOY_KEY KNOWN_HOSTS
-          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
-            -i "$dir/key" "root@$DEPLOY_HOST" "deploy $GITHUB_SHA"
+          deploy_component() {
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
+              -i "$dir/key" "root@$DEPLOY_HOST" "$1 $GITHUB_SHA"
+          }
+          if [[ "$DEPLOY_APP" == true ]]; then deploy_component deploy; fi
+          if [[ "$DEPLOY_HELP" == true ]]; then deploy_component deploy-help; fi
+      - name: Check public help
+        if: needs.changes.outputs.help == 'true'
+        run: |
+          curl -fsS --retry 5 --retry-all-errors --max-time 10 https://help.stocklisto.io/ -o "$RUNNER_TEMP/help.html"
+          grep -F "data-youtube=" "$RUNNER_TEMP/help.html" >/dev/null
       - name: Check public API
+        if: needs.changes.outputs.app == 'true'
         run: curl -fsS --retry 5 --retry-all-errors --max-time 10 https://stocklisto.io/health
